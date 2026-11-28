@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import ServiceWorkerRefresh from "./components/ServiceWorkerRefresh";
 
 // Scopes the installable-app identity (see public/manifest.json) to the
 // dashboard subtree only - the marketing site under app/layout.tsx isn't
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
-  return <>{children}</>;
+  return <>{children}<ServiceWorkerRefresh /></>;
 }
