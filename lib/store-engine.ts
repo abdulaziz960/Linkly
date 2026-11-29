@@ -95,7 +95,7 @@ export function renderOrderText(template: string, order: StoreOrder): string {
     name: order.customerName,
     company: order.shippingCompany ? `\nشركة الشحن: ${order.shippingCompany}` : "",
     tracking: order.trackingNumber ? `\nرقم التتبع: ${order.trackingNumber}` : "",
-    link: order.trackingUrl ? `\nتتبع الشحنة: ${order.trackingUrl}` : ""
+    link: order.trackingUrl ? `\nتتبع الشحنة: ${order.trackingUrl}` : order.orderUrl ? `\nتفاصيل الطلب: ${order.orderUrl}` : ""
   };
   return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (_match, key: string) => values[key] ?? "").trim();
 }
@@ -169,7 +169,7 @@ async function sendOrderNotification(tenantId: string, store: StoreKey, event: O
   const ref = `${order.id}:${event}`;
   if (await alreadyDone(tenantId, store, "notify", ref)) return "duplicate";
   if (settings.dailyCap > 0 && (await sentToday(tenantId, store)) >= settings.dailyCap) return "daily-cap";
-  const result = await sendWhatsAppTemplate(tenantId, order.customerPhone, item.template, "ar", order.customerName, "", false, "", [order.customerName || "عميلنا", order.reference, order.statusLabel || order.statusSlug, order.trackingUrl || "-"]);
+  const result = await sendWhatsAppTemplate(tenantId, order.customerPhone, item.template, "ar", order.customerName, "", false, "", [order.customerName || "عميلنا", order.reference, order.statusLabel || order.statusSlug, order.trackingUrl || order.orderUrl || "-"]);
   await logEvent(tenantId, store, "notify", ref, order.customerPhone, result.ok, result.ok ? "" : result.error);
   return result.ok ? "sent" : "failed";
 }

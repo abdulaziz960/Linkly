@@ -93,7 +93,7 @@ describe("buying from the WhatsApp catalog in a Zid store", () => {
       const target = String(url);
       if (target.includes("api.zid.sa")) {
         zidCalls.push({ url: target, method: String(init.method || "GET"), body: init.body ? JSON.parse(String(init.body)) : null });
-        if (target.endsWith("/managers/store/drafts")) return new Response(JSON.stringify({ status: "success", order: { id: 9001, code: "100777", payment_link: "https://pay.zid.test/abc" } }));
+        if (target.endsWith("/managers/store/drafts")) return new Response(JSON.stringify({ status: "success", order: { id: 9001, code: "AbC12xyz", payment_link: "https://pay.zid.test/abc" } }));
         if (target.includes("/managers/store/orders/9001/view")) return new Response(JSON.stringify({ order: { id: 9001, payment_status: { code: zidPaid ? "paid" : "pending" } } }));
         return new Response("{}", { status: 404 });
       }
@@ -118,7 +118,7 @@ describe("buying from the WhatsApp catalog in a Zid store", () => {
     expect(create?.body).toMatchObject({ products: [{ sku: "SKU1", quantity: 1 }], shipping_method: { type: "delivery", id: 432480 }, payment_method: { id: 555224 } });
     expect(create?.body.consignee.address).toMatchObject({ city_name: "الرياض", line_1: "حي الملقا، شارع التخصصي، مبنى 12" });
     expect(sentText.at(-1)).toContain("https://pay.zid.test/abc");
-    expect(sentText.at(-1)).toContain("100777");
+    expect(sentText.at(-1)).toContain("9001");
 
     const order = await prisma.catalogOrder.findFirst({ where: { tenantId, conversationId: "conv-zc" } });
     expect(order).toMatchObject({ status: "awaiting_payment", paymentId: "zid-9001", paymentUrl: "https://pay.zid.test/abc" });

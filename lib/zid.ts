@@ -176,13 +176,14 @@ export function normalizeZidOrder(raw: unknown): StoreOrder | null {
   const customer = obj(order.customer);
   const shipping = obj(order.shipping);
   const method = obj(shipping.method);
-  const tracking = obj(shipping.tracking ?? order.tracking);
+  const tracking = obj(method.tracking ?? shipping.tracking ?? order.tracking);
   const total = obj(order.order_total ?? order.total);
   const statusCode = first(status.code, status.slug, typeof order.order_status === "string" ? order.order_status : "");
   return {
     id,
-    // The number the customer knows is the order's "code"; fall back to the id.
-    reference: first(order.code, order.order_number, id),
+    // The number the merchant and the customer see is the invoice number (the same as the id). "code" is a random
+    // string used in the order page's address, not an order number.
+    reference: first(order.invoice_number, order.order_number, id),
     statusSlug: statusCode.toLowerCase(),
     statusLabel: first(status.name, status.display, statusCode),
     customerName: first(customer.name, [str(customer.first_name), str(customer.last_name)].filter(Boolean).join(" ")),
@@ -191,21 +192,24 @@ export function normalizeZidOrder(raw: unknown): StoreOrder | null {
     currency: first(order.currency_code, obj(order.currency).code, total.currency, order.currency) || "SAR",
     trackingNumber: first(tracking.number, tracking.tracking_number, shipping.tracking_number, method.tracking_number, order.tracking_number),
     trackingUrl: first(tracking.url, tracking.tracking_url, shipping.tracking_url, shipping.url, method.tracking_url, order.tracking_url),
-    shippingCompany: first(method.name, shipping.company, shipping.courier, order.shipping_company)
+    shippingCompany: first(method.name, shipping.company, shipping.courier, order.shipping_company),
+    orderUrl: first(order.order_url)
   };
 }
 
 export function normalizeZidCart(raw: unknown): StoreCart | null {
   const root = obj(raw);
-  const cart = Object.keys(obj(root.cart)).length ? obj(root.cart) : root;
+  // The view response wraps it as { abandoned_cart }, with the customer as flat customer_* fields.
+  const wrapped = obj(root.abandoned_cart ?? root.cart);
+  const cart = Object.keys(wrapped).length ? wrapped : root;
   const id = first(cart.id, cart.cart_id);
   if (!id) return null;
   const customer = obj(cart.customer);
   const total = obj(cart.cart_total ?? cart.total);
   return {
     id,
-    customerName: first(customer.name, [str(customer.first_name), str(customer.last_name)].filter(Boolean).join(" ")),
-    customerPhone: storePhone(customer.mobile_code ?? customer.country_code, first(customer.mobile, customer.phone)),
+    customerName: first(cart.customer_name, customer.name, [str(customer.first_name), str(customer.last_name)].filter(Boolean).join(" ")),
+    customerPhone: storePhone(customer.mobile_code ?? customer.country_code, first(cart.customer_mobile, customer.mobile, customer.phone)),
     total: num(total.value) || num(total.amount) || num(cart.cart_total) || num(cart.total),
     currency: first(cart.currency_code, obj(cart.currency).code, total.currency) || "SAR",
     url: first(cart.url, cart.cart_url, cart.checkout_url, cart.link, cart.recovery_url)
@@ -253,7 +257,7 @@ export function parseZidWebhook(event: string, body: unknown): StoreEvent {
     if (order) return { type: event === "order.create" ? "order.created" : "order.status.updated", merchantId: "", order };
   }
   if (event === "abandoned_cart.created") {
-    const cart = normalizeZidCart(payload.cart ?? payload.data ?? payload);
+    const cart = normalizeZidCart(payload.abandoned_cart ?? payload.cart ?? payload.data ?? payload);
     if (cart) return { type: "abandoned.cart", merchantId: "", cart };
   }
   return { type: "ignored", merchantId: "", event };
