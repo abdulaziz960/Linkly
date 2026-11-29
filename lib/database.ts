@@ -1,3 +1,4 @@
+import { stillAwaitsReply } from "./needs-reply";
 import { loadCampaignStats } from "./campaign-stats";
 import { emailBodyToText } from "./email-text";
 import { getXHandles } from "./x-handles";
@@ -3348,7 +3349,9 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
       leadKind: (formConversationIds.has(conversation.id) || adSources.get(conversation.id)?.matchedBy === "lead_form" ? "form" : "contact") as Conversation["leadKind"],
       isEscalated: (Boolean(conversation.escalatedForMessageId)
         && lastRealMessage?.id === conversation.escalatedForMessageId
-        && lastRealMessage?.direction === "in") || undefined
+        && lastRealMessage?.direction === "in"
+        // Also takes out conversations escalated before closing messages ("ok, thanks") stopped counting.
+        && stillAwaitsReply(conversation.messages)) || undefined
     };
   });
 }

@@ -6,6 +6,7 @@ import { notifyUsers } from "./push-notifications";
 import { getTenantPlanName } from "./plan-access-server";
 import { getTenantGrants } from "./plan-grants";
 import { isEscalationAllowedForPlan } from "./plan-access";
+import { stillAwaitsReply } from "./needs-reply";
 
 const DEFAULT_ESCALATION_MINUTES = 30;
 // The coarse, cheap "which tenants have anything overdue at all" filter
@@ -16,6 +17,8 @@ const DEFAULT_ESCALATION_MINUTES = 30;
 export const MIN_ESCALATION_MINUTES = 1;
 export const MAX_ESCALATION_MINUTES = 1440;
 const MAX_CONVERSATIONS_PER_TENANT = 100;
+/** How far back the customer's unanswered messages are read to decide whether they still expect a reply. */
+const MAX_PENDING_MESSAGES = 30;
 
 /**
  * Finds the team lead's UserAccount id for whoever a conversation is
@@ -77,7 +80,8 @@ async function escalateConversation(conversation: { id: string; tenantId: string
  * hours (lib/work-hours.ts) - customer service policy: "لو خدمة العملاء ما
  * ردوا على العميل خلال X دقيقة تصعد المحادثة للمشرف تبع الفريق والإدارة".
  * Runs off the existing campaigns cron tick, same batching pattern as
- * sendReengagementReminders (lib/reengagement.ts). Dedup is per unanswered
+ * sendReengagementReminders (lib/reengagement.ts). A customer who only
+ * closed the chat (thanks, "ok" to no question) is not escalated. Dedup is per unanswered
  * message: escalatedForMessageId only matches the customer's current last
  * message, so once an agent replies (last message becomes outbound) a later
  * unanswered gap escalates again.
@@ -132,12 +136,17 @@ export async function escalateUnansweredConversations() {
       // landing after the customer's message would otherwise become the
       // "last message" and permanently block escalation for a genuinely
       // still-unanswered conversation, since its direction is never "in".
-      const lastMessage = await prisma.message.findFirst({
+      const recent = await prisma.message.findMany({
         where: { conversationId: conversation.id, direction: { in: ["in", "out"] } },
-        orderBy: { createdAt: "desc" }
+        orderBy: { createdAt: "desc" },
+        take: MAX_PENDING_MESSAGES,
+        select: { id: true, direction: true, text: true, attachmentType: true }
       });
+      const lastMessage = recent[0];
       if (!lastMessage || lastMessage.direction !== "in") continue;
       if (conversation.escalatedForMessageId === lastMessage.id) continue;
+      // "ok, thanks" ends a conversation: only what still expects a reply is escalated (lib/needs-reply.ts).
+      if (!stillAwaitsReply([...recent].reverse())) continue;
 
       await escalateConversation(conversation, lastMessage.id, minutes);
       escalated += 1;
