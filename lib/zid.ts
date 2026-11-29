@@ -214,8 +214,15 @@ export function normalizeZidCart(raw: unknown): StoreCart | null {
 
 // ---------- webhook trust ----------
 
+/** The same secrets, in the same order, as the session signing (lib/auth.ts): production sets OAUTH_STATE_SECRET only. */
+function webhookSecret(): string {
+  return process.env.ZID_WEBHOOK_SECRET?.trim() || process.env.AUTH_SECRET?.trim() || process.env.OAUTH_STATE_SECRET?.trim() || "";
+}
+
 function webhookKey(): string {
-  const secret = process.env.ZID_WEBHOOK_SECRET || process.env.AUTH_SECRET || "";
+  const secret = webhookSecret();
+  // Never sign with an empty secret: anyone could compute that signature.
+  if (!secret) throw new Error("ZID_WEBHOOK_SECRET, AUTH_SECRET or OAUTH_STATE_SECRET must be configured");
   return createHash("sha256").update(`zid-webhook:${secret}`).digest("hex");
 }
 
@@ -225,7 +232,7 @@ export function signZidWebhook(tenantId: string, event: string): string {
 }
 
 export function verifyZidWebhook(tenantId: string, event: string, signature: string): boolean {
-  if (!tenantId || !event || !signature || !(process.env.ZID_WEBHOOK_SECRET || process.env.AUTH_SECRET)) return false;
+  if (!tenantId || !event || !signature || !webhookSecret()) return false;
   const expected = signZidWebhook(tenantId, event);
   return expected.length === signature.length && timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
 }
