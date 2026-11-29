@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import LandingNav from "./LandingNav";
-import ScrollReveal from "./ScrollReveal";
 import PricingPlanGrid from "./PricingPlanGrid";
 import PlanComparison from "./PlanComparison";
 import PricingNotes from "./PricingNotes";
@@ -155,7 +154,6 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
   return (
     <div className={s.page} dir={lang === "en" ? "ltr" : "rtl"} lang={lang}>
       <JsonLd data={jsonLd} />
-      <ScrollReveal />
       <LandingNav lang={lang} anchorBase={lang === "en" ? "/en" : "/"} skipTo="main-content" />
       <main id="main-content" tabIndex={-1}>
         <section className={`${s.section} ${s.pricing} ${c.dotGrid}`} id="pricing">
