@@ -14069,17 +14069,8 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 /* ===== Calm theme: one tinted frame, a white sheet, flat surfaces. Brand teal stays on actions and the active tab. ===== */
 .dashboard-shell { --frame: #f2f6f5; --frame-active: #dfeae7; --edge: #e4ebe9; --control-edge: #cfdad7; --calm-muted: #4d605d; background: var(--frame); }
 
-/* Frame: the top bar and the sidebar share one ground, with no rule between them. */
-.dashboard-shell .dashboard-sidebar, .dashboard-shell .dashboard-top-links { background: var(--frame) !important; box-shadow: none !important; border-color: transparent; }
-.dashboard-shell .dashboard-sidebar { color: var(--ink); }
-.dashboard-shell .dashboard-sidebar :is(b, span, small, strong, p, a, button, label):not([class*="badge"]) { color: var(--ink) !important; }
-.dashboard-shell .dashboard-sidebar :is(.dashboard-nav-group-label, .tenant-card > span, .ws-switcher-text span) { color: var(--calm-muted) !important; }
-.dashboard-shell .dashboard-sidebar svg { color: var(--calm-muted); }
-.dashboard-shell .dashboard-sidebar :is(.tenant-card, .sidebar-search-trigger, .sidebar-collapse-toggle, .ws-locked-add, .dashboard-drawer-head button) { background: #fff !important; border-color: var(--edge) !important; }
-.dashboard-shell .dashboard-sidebar .dashboard-nav-cluster { border-color: var(--control-edge) !important; }
-.dashboard-shell .dashboard-sidebar .dashboard-nav button:not(.sidebar-search-trigger):hover { background: #e8f0ee !important; }
-.dashboard-shell .dashboard-sidebar .dashboard-nav button.active { background: var(--frame-active) !important; box-shadow: none !important; }
-.dashboard-shell .dashboard-sidebar .dashboard-nav button.active svg { color: var(--brand-600); }
+/* Frame: the top bar sits on the light ground; the sidebar keeps its own dark teal. */
+.dashboard-shell .dashboard-top-links { background: var(--frame) !important; box-shadow: none !important; border-color: transparent; }
 .dashboard-shell .dashboard-top-links .sidebar-billing-link { background: transparent; color: var(--calm-muted); border-color: transparent; }
 .dashboard-shell .dashboard-top-links .sidebar-billing-link:hover { background: #e8f0ee; }
 .dashboard-shell .dashboard-top-links .top-action-label { color: var(--ink) !important; }
@@ -14261,9 +14252,9 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
   .dashboard-shell .dashboard-sidebar { overflow-y: auto; }
   .dashboard-shell .dashboard-sidebar > * { flex: 0 0 auto; }
   .dashboard-shell .dashboard-sidebar > .dashboard-nav { flex: 0 0 auto; overflow: visible; }
-  .dashboard-shell .dashboard-sidebar > .dashboard-drawer-head { position: sticky; top: -12px; z-index: 2; background: var(--frame); }
+  .dashboard-shell .dashboard-sidebar > .dashboard-drawer-head { position: sticky; top: -12px; z-index: 2; background: inherit; }
 }
-/* Desktop: tighter rows on short screens, and a scrollbar that can be seen on the light frame */
+/* Desktop: tighter rows on short screens, and a scrollbar that can be seen on the dark menu */
 @media (min-width: 1181px) {
   .dashboard-shell .dashboard-sidebar .dashboard-nav { scrollbar-width: thin; scrollbar-color: #8aa7a1 transparent; }
 }
