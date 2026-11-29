@@ -1520,3 +1520,67 @@
     flex: 1 1 100%;
   }
 }
+
+/* Hero with the channel network: the conversation on the reading side, the network across from it. */
+.leadNetwork {
+  /* Equal halves on top: the network's inbox needs about 540px to stay readable. */
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas:
+    "thread scene"
+    "copy act";
+}
+.leadNetwork .thread {
+  align-self: center;
+  min-width: 0;
+}
+/* The question starts at the reading side and the reply is set in from the other one, so the two read as a conversation. */
+.page .leadNetwork .msgIn {
+  max-width: 78%;
+  font-size: clamp(26px, 2.8vw, 38px);
+}
+.page .leadNetwork .msgOut {
+  max-width: 78%;
+  font-size: clamp(20px, 1.8vw, 25px);
+}
+.leadScene {
+  grid-area: scene;
+  align-self: center;
+  min-width: 0;
+  margin-bottom: 48px;
+}
+/* Too narrow for two halves: the network takes its own row under the words. */
+@media (min-width: 821px) and (max-width: 1100px) {
+  .leadNetwork {
+    grid-template-areas:
+      "thread thread"
+      "copy act"
+      "scene scene";
+  }
+  .leadScene {
+    justify-self: center;
+    width: 100%;
+    max-width: 620px;
+    margin: 48px 0 0;
+  }
+}
+@media (max-width: 820px) {
+  .leadNetwork {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "thread"
+      "copy"
+      "act"
+      "scene";
+  }
+  .page .leadNetwork .msgIn {
+    max-width: 85%;
+    font-size: 28px;
+  }
+  .page .leadNetwork .msgOut {
+    max-width: 85%;
+    font-size: 21px;
+  }
+  .leadScene {
+    margin: 32px 0 0;
+  }
+}
