@@ -16,6 +16,11 @@ substitutions:
   # themselves are broken - the gate is what keeps a failing build off
   # production, so every skipped run should be followed by a normal one.
   _SKIP_CHECKS: "false"
+  # The migrate step is OFF until the production database's migration history is repaired:
+  # it records a failed migration (20260828170000_tenant_isolation_integration_scope), so the
+  # step refuses to run and would stop every release. Meanwhile the app keeps its own schema up
+  # to date at start-up, as before. After the repair set this to "true".
+  _RUN_MIGRATIONS: "false"
   # The production database the migrate step tunnels to (docs/database-access.md).
   _CLOUD_SQL_INSTANCE: "linkly-prod:me-central2:linkly-pg"
   _CLOUD_SQL_PROXY_VERSION: "v2.14.1"
@@ -111,6 +116,7 @@ steps:
       - "-c"
       - |
         set -euo pipefail
+        if [ "$_RUN_MIGRATIONS" != "true" ]; then echo "Database migrations skipped (_RUN_MIGRATIONS is not true)."; exit 0; fi
         [ -d node_modules ] || npm ci --ignore-scripts
         curl -fsSL -o /tmp/cloud-sql-proxy "https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/$_CLOUD_SQL_PROXY_VERSION/cloud-sql-proxy.linux.amd64"
         chmod +x /tmp/cloud-sql-proxy

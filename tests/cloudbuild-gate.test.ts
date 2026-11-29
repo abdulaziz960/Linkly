@@ -17,6 +17,14 @@ describe("release gate (cloudbuild.yaml)", () => {
     expect(JSON.parse(pushWaitsFor ?? "[]")).toEqual(["build-image", "lint-typecheck", ...shards.map((shard) => `test-${shard[1]}`)]);
   });
 
+  // Off until the production migration history is repaired: turning it on is a deliberate change.
+  it("skips the migrate step, before touching the database, unless _RUN_MIGRATIONS is true", () => {
+    expect(config).toContain('_RUN_MIGRATIONS: "false"');
+    const migrate = config.match(/- id: migrate[\s\S]*?(?=\r?\n  - id: )/)?.[0] ?? "";
+    expect(migrate).toContain('if [ "$_RUN_MIGRATIONS" != "true" ]');
+    expect(migrate.indexOf("exit 0")).toBeLessThan(migrate.indexOf("cloud-sql-proxy"));
+  });
+
   // Users must never reach code whose migrations have not run, or a revision that has not passed its health check.
   it("migrates, deploys with no traffic, then promotes only after the health check", () => {
     const waitsFor = (id: string) => JSON.parse(config.match(new RegExp(`- id: ${id}\\r?\\n[\\s\\S]*?waitFor: (\\[.*\\])`))?.[1] ?? "[]");
