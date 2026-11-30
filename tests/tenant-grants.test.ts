@@ -29,6 +29,30 @@ async function subscribe(id: string, plan: string) {
   await prisma.subscription.create({ data: { id: `sub-${id}`, tenantId: id, companyName: id, ownerName: "O", ownerEmail: `${id}@x.sa`, plan, status: "نشط", renewalAt: now, createdAt: now, updatedAt: now } });
 }
 
+describe("Linkly's own workspace", () => {
+  const admin = async (id: string, tenant: string, isPlatformAdmin = 1) => {
+    const { ensureSchema } = await import("../lib/database");
+    const { prisma } = await import("../lib/prisma");
+    await ensureSchema();
+    await prisma.userAccount.create({ data: { id, name: id, email: `${id}@x.sa`, passwordHash: "", role: "مالك الحساب", tenantId: tenant, isPlatformAdmin, createdAt: new Date().toISOString() } });
+  };
+
+  it("opens the leads section to a platform admin's workspace that has no subscription, and to no one else", async () => {
+    await admin("u-platform", "tenant-platform-own");
+    await admin("u-plain", "tenant-no-subscription", 0);
+    await subscribe("tenant-customer-with-admin", "الباقة العادية");
+    await admin("u-staff", "tenant-customer-with-admin");
+    const { isViewLockedForTenant, getPlanAccessForTenant } = await import("../lib/plan-access-server");
+
+    expect(await isViewLockedForTenant("tenant-platform-own", "pipeline")).toBe(false);
+    expect((await getPlanAccessForTenant("tenant-platform-own")).hiddenViews).toEqual([]);
+    // A workspace without a subscription and without a platform admin keeps it hidden, and so does a subscriber.
+    expect(await isViewLockedForTenant("tenant-no-subscription", "pipeline")).toBe(true);
+    expect(await isViewLockedForTenant("tenant-customer-with-admin", "pipeline")).toBe(true);
+    expect((await getPlanAccessForTenant("tenant-customer-with-admin")).hiddenViews).toEqual(["pipeline"]);
+  });
+});
+
 describe("pages unlocked for one workspace", () => {
   it("only accepts pages the plan really locks, and ignores junk", async () => {
     await subscribe(tenantId, "الباقة العادية");
