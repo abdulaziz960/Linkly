@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Image from "next/image";
 import { getCurrentUser } from "../../../../lib/auth";
 import { prisma } from "../../../../lib/prisma";
+import { getAdminPermissions } from "../../../../lib/admin-permission-store";
 import { expectedHalalas } from "../../../../lib/subscriptions";
 import { PAYMENT_STATUS } from "../../../../lib/payment-status";
 import { cyclePriceFor, isBillingCycle, isSamePlanRenewalTooEarly, priceForCycle, type BillingCycle } from "../../../../lib/billing-pricing";
@@ -46,7 +47,7 @@ export default async function BillingPayPage({ params }: { params: Promise<{ pay
     // A platform admin opening the link they generated is signed in to their own
     // workspace, not the client's: show what the client will see instead of
     // silently bouncing to the plans page.
-    if (user.isPlatformAdmin === 1) {
+    if (user.isPlatformAdmin === 1 && (await getAdminPermissions(user.id)).includes("billing")) {
       const staged = await prisma.subscriptionPayment.findUnique({ where: { id: paymentId } });
       if (staged) {
         return notice(

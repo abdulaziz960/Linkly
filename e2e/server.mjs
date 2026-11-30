@@ -39,6 +39,12 @@ await prisma.userAccount.create({ data: {
   id: "browser-admin", name: "Browser Admin", email: "admin@browser.test", passwordHash,
   role: "مالك الحساب", tenantId: "browser-admin-workspace", isPlatformAdmin: 1, createdAt: new Date().toISOString()
 } });
+// A platform team member limited to content, for e2e/platform-team-access.spec.ts: the admin panel, not Linkly's workspace.
+await prisma.userAccount.create({ data: {
+  id: "browser-writer", name: "Browser Writer", email: "writer@browser.test", passwordHash,
+  role: "مالك الحساب", tenantId: "tenant-demo", isPlatformAdmin: 1, createdAt: new Date().toISOString()
+} });
+await prisma.platformAdminPermission.create({ data: { userId: "browser-writer", permissions: "content", updatedAt: new Date().toISOString(), updatedBy: "browser-admin" } });
 // Opt-in (E2E_WORKSPACES=1): an account that is switched on for projects, for e2e/workspaces.spec.ts. Everything else runs with the feature off.
 if (process.env.E2E_WORKSPACES === "1") {
   process.env.WORKSPACES_FEATURE = "1";

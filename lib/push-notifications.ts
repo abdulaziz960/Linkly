@@ -1,6 +1,8 @@
 import { randomUUID } from "crypto";
 import webpush from "web-push";
 import { prisma } from "./prisma";
+import { getAdminPermissions } from "./admin-permission-store";
+import { isRemovedPlatformMember, mayOpenLinklyWorkspace } from "./admin-permissions";
 
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY || "";
 const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY || "";
@@ -60,10 +62,28 @@ export type PushPayload = { title: string; body: string; url: string; /** Same t
 
 export async function notifyTenant(tenantId: string, payload: PushPayload): Promise<void> {
   if (!ensureConfigured()) return;
-  const subscriptions = await prisma.pushSubscription.findMany({ where: { tenantId } });
+  const subscriptions = await withoutRestrictedMembers(tenantId, await prisma.pushSubscription.findMany({ where: { tenantId } }));
   if (!subscriptions.length) return;
 
   await deliverToSubscriptions(subscriptions, payload);
+}
+
+/**
+ * A device registered before its owner lost access to Linkly's own workspace (a team member without the permission)
+ * must not keep receiving that workspace's messages.
+ */
+export async function withoutRestrictedMembers<T extends { userId: string }>(tenantId: string, subscriptions: T[]): Promise<T[]> {
+  if (!subscriptions.length) return subscriptions;
+  const members = await prisma.userAccount.findMany({
+    where: { tenantId, OR: [{ isPlatformAdmin: 1 }, { id: { startsWith: "user-platform-" } }] },
+    select: { id: true, tenantId: true, role: true, isPlatformAdmin: true }
+  });
+  const blocked = new Set<string>();
+  for (const member of members) {
+    if (isRemovedPlatformMember(member)) blocked.add(member.id);
+    else if (member.isPlatformAdmin === 1 && !mayOpenLinklyWorkspace(await getAdminPermissions(member.id))) blocked.add(member.id);
+  }
+  return blocked.size ? subscriptions.filter((subscription) => !blocked.has(subscription.userId)) : subscriptions;
 }
 
 /**

@@ -24,6 +24,7 @@ export const metadata = { title: { absolute: "الباقات والاشتراك 
 export default async function BillingPage({ searchParams }: { searchParams: Promise<{ expired?: string; shopify?: string }> }) {
   const user = await getCurrentUser({ allowExpired: true });
   if (!user) redirect("/login?next=/billing");
+  if (user.workspaceRestricted) redirect("/linkly-admin007");
   if (user.role !== "مالك الحساب") {
     // A non-owner with an expired subscription can't be sent back to
     // /dashboard - it immediately redirects them right back here, an
