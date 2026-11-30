@@ -8,7 +8,7 @@ import { channelLabel, parseAllowedChannels, type ChannelKey } from "./channel-c
 import { isUnlimitedMessageQuota, messageQuotaLabel } from "./message-quota";
 import { BY_AGREEMENT, planFeatures, usersLabel } from "./plan-features";
 import type { ViewKey } from "../app/dashboard/types";
-import { PENDING_MESSAGING_CHANNELS } from "./product-availability";
+import { PENDING_MESSAGING_CHANNELS, isHiddenChannel } from "./product-availability";
 
 /** true = included, false = not included, string = included with this note (a limit, a lighter version...). */
 export type ComparisonCell = boolean | { ar: string; en: string };
@@ -63,7 +63,7 @@ const SOON = { ar: "قريبًا", en: "Coming soon" } as const;
 
 // The channels worth listing, in the order a customer cares about them (the website chat widget is on every plan, so it's not a row).
 const CHANNEL_ROW_KEYS: ChannelKey[] = ["whatsapp", "instagram", "telegram", "email", "facebook", "google_maps", "meta_leads", "tiktok", "youtube", "linkedin", "snapchat", "sms", "x"];
-const CHANNEL_ROWS: ComparisonRow[] = CHANNEL_ROW_KEYS.map((key) => ({ ar: channelLabel(key, "ar"), en: channelLabel(key, "en"), channel: key }));
+const CHANNEL_ROWS: ComparisonRow[] = CHANNEL_ROW_KEYS.filter((key) => !isHiddenChannel(key)).map((key) => ({ ar: channelLabel(key, "ar"), en: channelLabel(key, "en"), channel: key }));
 
 export const COMPARISON_ROWS: ComparisonRow[] = [
   { ar: "الأساسيات", en: "Essentials", heading: true },
