@@ -28,13 +28,13 @@ function page(path: string, fields: Omit<PageSeoDefault, "canonicalUrl" | "ogIma
 
 export const DEFAULT_PAGE_SEO: Record<string, PageSeoDefault> = {
   "/": page("/", {
-    metaTitle: "Linkly | صندوق موحّد لواتساب وإنستقرام وكل قنوات عملائك",
+    metaTitle: "صندوق وارد موحّد لواتساب وإنستقرام وكل قنواتك | Linkly",
     metaDescription: "منصة سعودية تجمع محادثات واتساب وإنستقرام وفيسبوك وتيليجرام والبريد في صندوق واحد، مع توزيع المحادثات والأتمتة والتقارير. جرّب مجانًا 3 أيام.",
     ogTitle: "Linkly | كل محادثات عملائك في مكان واحد",
     ogDescription: "صندوق وارد موحّد لفريقك: توزيع للمحادثات، ردود آلية، حملات وتقارير. ابدأ تجربتك المجانية الآن."
   }),
   "/en": page("/en", {
-    metaTitle: "Linkly | One inbox for WhatsApp, Instagram and every channel",
+    metaTitle: "Shared Inbox for WhatsApp, Instagram and More | Linkly",
     metaDescription: "Bring WhatsApp, Instagram, Facebook, Telegram and email into one shared inbox. Route conversations, automate replies and track your team. Free 3-day trial.",
     ogTitle: "Linkly | Every customer conversation in one place",
     ogDescription: "One shared inbox for your team: conversation routing, auto-replies, campaigns and reports. Start your free trial today."
@@ -53,7 +53,7 @@ export const DEFAULT_PAGE_SEO: Record<string, PageSeoDefault> = {
   }),
   "/faq": page("/faq", {
     metaTitle: "الأسئلة الشائعة عن Linkly: واتساب والباقات والأمان | Linkly",
-    metaDescription: "إجابات واضحة عن ربط واتساب وإنستغرام، الباقات والاشتراك ورسوم Meta، الأمان وحماية البيانات، وواجهة البرمجة للمطورين، قبل أن تبدأ تجربتك المجانية.",
+    metaDescription: "إجابات واضحة عن ربط واتساب وإنستقرام، الباقات والاشتراك ورسوم Meta، الأمان وحماية البيانات، وواجهة البرمجة للمطورين، قبل أن تبدأ تجربتك المجانية.",
     ogTitle: "الأسئلة الشائعة عن Linkly",
     ogDescription: "كل ما تحتاج معرفته عن ربط القنوات والباقات والأمان قبل أن تبدأ."
   }),
@@ -77,7 +77,7 @@ export const DEFAULT_PAGE_SEO: Record<string, PageSeoDefault> = {
   }),
   "/contact": page("/contact", {
     metaTitle: "تواصل مع Linkly | المبيعات والدعم الفني",
-    metaDescription: "تواصل مع فريق Linkly للمبيعات والدعم الفني، واحصل على مساعدة في تجهيز قنوات خدمة عملائك وربط واتساب وإنستغرام وبدء تجربتك المجانية.",
+    metaDescription: "تواصل مع فريق Linkly للمبيعات والدعم الفني، واحصل على مساعدة في تجهيز قنوات خدمة عملائك وربط واتساب وإنستقرام وبدء تجربتك المجانية.",
     ogTitle: "تواصل مع فريق Linkly",
     ogDescription: "فريق المبيعات والدعم جاهز لمساعدتك في تجهيز قنوات خدمة عملائك."
   }),

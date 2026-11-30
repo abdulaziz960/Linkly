@@ -244,7 +244,7 @@ const SEARCH_COPY: Record<string, { ar: { title: string; description: string }; 
     en: { title: "Shared WhatsApp Inbox for Customer Support Teams", description: "Set up a shared WhatsApp inbox for your support team: connection requirements, plan capacity, assigning conversations and messaging costs before launch." }
   },
   "instagram-customer-service": {
-    ar: { title: "إدارة رسائل إنستغرام لفريق المبيعات والدعم", description: "حوّل استفسارات إنستغرام إلى متابعة واضحة لفريق المبيعات والدعم: متطلبات الربط والصلاحيات، توزيع المحادثات، والاختبار قبل الإطلاق." },
+    ar: { title: "إدارة رسائل إنستقرام لفريق المبيعات والدعم", description: "حوّل استفسارات إنستقرام إلى متابعة واضحة لفريق المبيعات والدعم: متطلبات الربط والصلاحيات، توزيع المحادثات، والاختبار قبل الإطلاق." },
     en: { title: "Instagram Customer Service Inbox for Teams", description: "Turn Instagram enquiries into a clear workflow for sales and support: connection permissions, team routing, testing and plan capacity before launch." }
   },
   "salla-whatsapp-notifications": {
