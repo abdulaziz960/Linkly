@@ -14,9 +14,15 @@ import StageManager from "../components/StageManager";
 import ProjectsTab from "../components/ProjectsTab";
 import VisitsTab from "../components/VisitsTab";
 import { PageHero } from "../components/PageHero";
+import ClinicSchedule from "../components/clinic/ClinicSchedule";
+import ClinicDoctors from "../components/clinic/ClinicDoctors";
+import ClinicPatients from "../components/clinic/ClinicPatients";
+import { clinicSettingsChanged, useClinic } from "../hooks/use-clinic";
+import { stageDisplayLabel } from "../stage-labels";
 import { useLanguage } from "../i18n";
 import QuickWelcomeTemplate from "../components/QuickWelcomeTemplate";
 import CustomSelect from "../../components/CustomSelect";
+import { confirmDialog } from "../../../lib/ui-dialogs";
 
 type PipelineViewProps = {
   conversations: Conversation[];
@@ -26,7 +32,7 @@ type PipelineViewProps = {
   onRefreshData: () => Promise<void>;
 };
 
-type PipelineTab = "external" | "internal" | "links" | "projects" | "visits" | "stats";
+type PipelineTab = "external" | "internal" | "links" | "projects" | "visits" | "doctors" | "patients" | "stats";
 
 function stageLabel(stage: PipelineStage, t: (ar: string, en: string) => string) {
   const labels: Record<string, [string, string]> = {
@@ -41,6 +47,17 @@ function stageLabel(stage: PipelineStage, t: (ar: string, en: string) => string)
   const entry = labels[stage];
   // A custom stage is shown exactly as the workspace named it.
   return entry ? t(entry[0], entry[1]) : stage;
+}
+
+/** The stage names in the words of this workspace: a clinic talks about patients and appointments. */
+function useStageLabel() {
+  const { enabled } = useClinic();
+  return (stage: PipelineStage, t: (ar: string, en: string) => string) => {
+    if (!enabled) return stageLabel(stage, t);
+    const clinic: Record<string, [string, string]> = { "جديد": ["استفسار جديد", "New inquiry"], "مهتم": ["مهتم", "Interested"], "عرض سعر": ["عرض سعر", "Offer"] };
+    const own = clinic[stage];
+    return own ? t(own[0], own[1]) : t(stageDisplayLabel(stage, "ar"), stageDisplayLabel(stage, "en"));
+  };
 }
 
 function CardBody({
@@ -78,6 +95,7 @@ function CardBody({
 }) {
   const stages = useStages();
   const openDetail = useOpenLeadDetail();
+  const label = useStageLabel();
   const showDealValue = pipelineStagesWithDealValue.includes((conversation.pipelineStage ?? "جديد") as PipelineStage);
   const [dealInput, setDealInput] = useState(String(conversation.dealValue ?? 0));
 
@@ -108,7 +126,7 @@ function CardBody({
           ariaLabel={t("مرحلة الليد", "Lead stage")}
           value={conversation.pipelineStage || "جديد"}
           onChange={(value) => onMove(conversation.id, value as PipelineStage)}
-          options={stages.map((stage) => ({ value: stage, label: stageLabel(stage, t) }))}
+          options={stages.map((stage) => ({ value: stage, label: label(stage, t) }))}
         />
       </div> : null}
       {conversation.tags?.length ? (
@@ -180,10 +198,11 @@ function DraggableCard(props: Parameters<typeof CardBody>[0]) {
 
 function Column({ stage, children, t, count }: { stage: PipelineStage; children: React.ReactNode; t: (ar: string, en: string) => string; count: number }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage });
+  const label = useStageLabel();
   return (
     <div ref={setNodeRef} className={`pipeline-column ${isOver ? "over" : ""}`}>
       <div className="pipeline-column-head">
-        <b>{stageLabel(stage, t)}</b>
+        <b>{label(stage, t)}</b>
         <span>{count}</span>
       </div>
       <div className="pipeline-column-body">{children}</div>
@@ -648,11 +667,13 @@ function InternalLeadsTable({
 }) {
   const stages = useStages();
   const openDetail = useOpenLeadDetail();
+  const label = useStageLabel();
+  const { enabled: clinic } = useClinic();
   return (
     <section className="lead-table-panel">
       <div className="lead-table-head">
-        <h3>{t("جدول الليد", "Lead table")}</h3>
-        <span>{t(`${conversations.length} عميل محتمل`, `${conversations.length} leads`)}</span>
+        <h3>{clinic ? t("جدول المراجعين", "Patient table") : t("جدول الليد", "Lead table")}</h3>
+        <span>{clinic ? t(`${conversations.length} مراجع`, `${conversations.length} patients`) : t(`${conversations.length} عميل محتمل`, `${conversations.length} leads`)}</span>
       </div>
       <div className="lead-table-wrap">
         <table className="lead-table">
@@ -662,7 +683,7 @@ function InternalLeadsTable({
               <th>{t("المرحلة", "Stage")}</th>
               <th>{t("المصدر", "Source")}</th>
               <th>{t("الموظف", "Assignee")}</th>
-              <th>{t("قيمة الوحدة", "Unit value")}</th>
+              <th>{clinic ? t("قيمة الخدمة", "Service value") : t("قيمة الوحدة", "Unit value")}</th>
               <th>{t("إجراء", "Action")}</th>
             </tr>
           </thead>
@@ -678,7 +699,7 @@ function InternalLeadsTable({
                       ariaLabel={t("مرحلة الليد", "Lead stage")}
                       value={stage}
                       onChange={(value) => onMove(conversation.id, value as PipelineStage)}
-                      options={stages.map((item) => ({ value: item, label: stageLabel(item, t) }))}
+                      options={stages.map((item) => ({ value: item, label: label(item, t) }))}
                     />
                   </td>
                   <td data-label={t("المصدر", "Source")}>{conversation.attrUtmSource || conversation.channel || t("مباشر", "Direct")}</td>
@@ -714,7 +735,10 @@ export default function PipelineView({ conversations, automationRules, templates
   const [stages, setStages] = useLoadedStages();
   const [manageOpen, setManageOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<PipelineTab>("external");
+  const clinic = useClinic();
+  // Until someone picks a tab, a clinic opens on its appointments and everyone else on the platform links.
+  const [pickedTab, setActiveTab] = useState<PipelineTab | null>(null);
+  const activeTab: PipelineTab = pickedTab ?? (clinic.enabled ? "visits" : "external");
   const [layout, setLayout] = useState<"board" | "table">("board");
   const [localStages, setLocalStages] = useState<Record<string, PipelineStage>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -811,24 +835,54 @@ export default function PipelineView({ conversations, automationRules, templates
   return (
     <StagesProvider stages={stages}>
     <OpenLeadDetailProvider open={setDetailId}>
-    <section className="pipeline-view">
+    <section className={clinic.enabled ? "pipeline-view clinic" : "pipeline-view"}>
       <PageHero
         eyebrow={t("العمل اليومي", "DAILY WORK")}
-        title={t("العملاء المحتملون", "Leads")}
-        description={t("استقبل الليدات من منصة خارجية أو تابع العملاء المحتملين داخل لنكلي حسب المرحلة.", "Receive leads from an external platform or track leads inside Linkly by stage.")}
-        chips={[t(`${conversations.length} ليد`, `${conversations.length} leads`), t(`${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} تم بيعها`, `${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} sold`)]}
+        title={clinic.enabled ? t("المراجعون والمواعيد", "Patients and appointments") : t("العملاء المحتملون", "Leads")}
+        description={clinic.enabled ? t("مواعيد الأطباء وملفات المراجعين ومتابعة المستفسرين حتى زيارتهم.", "Doctors' appointments, patient files, and following enquiries until the visit.") : t("استقبل الليدات من منصة خارجية أو تابع العملاء المحتملين داخل لنكلي حسب المرحلة.", "Receive leads from an external platform or track leads inside Linkly by stage.")}
+        chips={clinic.enabled
+          ? [t(`${conversations.length} مراجع`, `${conversations.length} patients`), t(`${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} تمت زيارتهم`, `${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} visited`)]
+          : [t(`${conversations.length} ليد`, `${conversations.length} leads`), t(`${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} تم بيعها`, `${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} sold`)]}
       />
       <div className="pipeline-head">
-        <div className="pipeline-tabs" role="tablist" aria-label={t("تبويبات العملاء المحتملين", "Leads tabs")}>
+        <div className={clinic.enabled ? "pipeline-tabs clinic-tabs" : "pipeline-tabs"} role="tablist" aria-label={t("تبويبات العملاء المحتملين", "Leads tabs")}>
+          {clinic.enabled ? (
+            <>
+              <button type="button" role="tab" aria-selected={activeTab === "visits"} onClick={() => setActiveTab("visits")}>{t("المواعيد", "Appointments")}</button>
+              <button type="button" role="tab" aria-selected={activeTab === "doctors"} onClick={() => setActiveTab("doctors")}>{t("الأطباء", "Doctors")}</button>
+              {clinic.medical ? <button type="button" role="tab" aria-selected={activeTab === "patients"} onClick={() => setActiveTab("patients")}>{t("ملفات المراجعين", "Patient files")}</button> : null}
+            </>
+          ) : null}
           <button type="button" role="tab" aria-selected={activeTab === "external"} onClick={() => setActiveTab("external")}>{t("ربط منصة خارجية", "External platform")}</button>
           <button type="button" role="tab" aria-selected={activeTab === "links"} onClick={() => setActiveTab("links")}>{t("روابط الإعلانات", "Ad links")}</button>
           <button type="button" role="tab" aria-selected={activeTab === "internal"} onClick={() => setActiveTab("internal")}>{t("داخل المنصة", "Inside platform")}</button>
-          <button type="button" role="tab" aria-selected={activeTab === "projects"} onClick={() => setActiveTab("projects")}>{t("المشاريع", "Projects")}</button>
-          <button type="button" role="tab" aria-selected={activeTab === "visits"} onClick={() => setActiveTab("visits")}>{t("المواعيد", "Visits")}</button>
+          {clinic.enabled ? null : (
+            <>
+              <button type="button" role="tab" aria-selected={activeTab === "projects"} onClick={() => setActiveTab("projects")}>{t("المشاريع", "Projects")}</button>
+              <button type="button" role="tab" aria-selected={activeTab === "visits"} onClick={() => setActiveTab("visits")}>{t("المواعيد", "Visits")}</button>
+            </>
+          )}
           <button type="button" role="tab" aria-selected={activeTab === "stats"} onClick={() => setActiveTab("stats")}>{t("الإحصائيات", "Stats")}</button>
         </div>
       </div>
-      {activeTab === "stats" ? <LeadStatsTab /> : activeTab === "projects" ? <ProjectsTab /> : activeTab === "visits" ? <VisitsTab /> : activeTab === "links" ? <WaLinksTab t={t} /> : activeTab === "external" ? <ExternalLeadsTab t={t} onShowInternal={() => setActiveTab("internal")} onRefresh={onRefreshData} /> : (
+      {clinic.enabled && activeTab === "visits" ? <ClinicSchedule onManageDoctors={() => setActiveTab("doctors")} />
+        : clinic.enabled && activeTab === "doctors" ? <ClinicDoctors />
+        : clinic.enabled && clinic.medical && activeTab === "patients" ? <ClinicPatients />
+        : activeTab === "stats" ? <LeadStatsTab /> : activeTab === "projects" ? <ProjectsTab /> : activeTab === "visits" ? (
+          <>
+            {clinic.loaded && clinic.owner ? (
+              <div className="clinic-offer">
+                <span>{t("نشاطك عيادة؟ فعّل نظام العيادة: أطباء وأوقات مواعيد بلا تعارض وملفات مراجعين.", "Running a clinic? Switch on doctors, conflict-free time slots and patient files.")}</span>
+                <button type="button" className="btn" onClick={async () => {
+                  if (!(await confirmDialog(t("تفعيل نظام العيادة؟ تحل شاشات العيادة محل المشاريع والزيارات، ويتوقف مساعد المبيعات الآلي. تبقى بياناتك محفوظة ويمكنك الإيقاف لاحقًا.", "Switch the clinic on? Clinic screens replace projects and visits, and the automatic sales assistant stops. Your data is kept and you can switch it off later.")))) return;
+                  const response = await fetch("/api/clinic/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: true }) }).catch(() => null);
+                  if (response?.ok) { clinicSettingsChanged(); setActiveTab("visits"); }
+                }}>{t("تفعيل نظام العيادة", "Switch the clinic on")}</button>
+              </div>
+            ) : null}
+            <VisitsTab />
+          </>
+        ) : activeTab === "links" ? <WaLinksTab t={t} /> : activeTab === "external" ? <ExternalLeadsTab t={t} onShowInternal={() => setActiveTab("internal")} onRefresh={onRefreshData} /> : (
         <div className="lead-internal">
           <div className="pipeline-tabs lead-layout-switch" role="group" aria-label={t("طريقة العرض", "View")}>
             <button type="button" aria-pressed={layout === "board"} onClick={() => setLayout("board")}>{t("لوحة", "Board")}</button>

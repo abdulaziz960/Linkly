@@ -12,6 +12,7 @@ import { textSimilarity } from "./text-similarity";
 import { formatMessageTime } from "./time";
 import { listProjects, matchProject, projectProfileText, type CrmProject } from "./crm-projects";
 import { listUnits, matchUnit, setConversationUnit, unitsBrief, type CrmUnit } from "./crm-units";
+import { isClinic } from "./clinic";
 import { AI_BOOKER, availableDays, bookVisit, isValidDate, isValidTime, todayInRiyadh, upcomingVisitForCustomer, type DayAvailability } from "./crm-visits";
 
 /**
@@ -191,7 +192,9 @@ async function addNote(conversationId: string, text: string) {
  */
 export async function startCrmAiThread(tenantId: string, conversationId: string, employee: string): Promise<boolean> {
   const settings = await getCrmAiSettings(tenantId);
-  if (!settings.enabled) return false;
+  // A clinic books against doctors' time slots (lib/clinic.ts); the sales assistant speaks as a real-estate
+  // sales team and books bare visits, so it stays off for clinics.
+  if (!settings.enabled || (await isClinic(tenantId))) return false;
   const now = new Date().toISOString();
   const existing = await readThread(conversationId);
   if (existing) {
@@ -330,6 +333,10 @@ export function parseSalesReply(raw: string): { text: string; note: string; hand
 export async function handleCrmAiReply(input: { tenantId: string; conversationId: string; phone: string }): Promise<boolean> {
   const thread = await readThread(input.conversationId);
   if (!thread || thread.active !== 1) return false;
+  if (await isClinic(input.tenantId)) {
+    await endThread(input.conversationId, "clinic");
+    return false;
+  }
 
   // A team member answered since this AI session began: the AI stays out - the customer never gets both.
   if (await humanHasJoined(input.conversationId, thread.started_at)) {

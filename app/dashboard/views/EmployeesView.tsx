@@ -22,6 +22,7 @@ type EmployeeFormState = {
 export const permissionOptions = [
   "المحادثات",
   "العملاء",
+  "المواعيد",
   "قنوات التواصل",
   "الوسوم",
   "الرد الآلي",
@@ -38,6 +39,7 @@ export function permissionLabel(permission: string, t: (ar: string, en: string) 
   const labels: Record<string, string> = {
     "المحادثات": t("المحادثات", "Conversations"),
     "العملاء": t("العملاء", "Customers"),
+    "المواعيد": t("المواعيد والعملاء المحتملون", "Appointments & leads"),
     "قنوات التواصل": t("قنوات التواصل", "Channels"),
     "الوسوم": t("الوسوم", "Tags"),
     "الرد الآلي": t("الرد الآلي", "Auto-Reply"),

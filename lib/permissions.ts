@@ -41,6 +41,8 @@ export const permissionViewMap: Array<{ keyword: string; views: ViewKey[] }> = [
   { keyword: "أتمتة", views: ["automations"] },
   { keyword: "حملات", views: ["campaigns", "emailPromotions", "segments", "pipeline"] },
   { keyword: "ساعات", views: ["workHours"] },
+  // Reception staff of a clinic: the appointments live in the leads section, without needing campaigns.
+  { keyword: "مواعيد", views: ["pipeline"] },
   { keyword: "تقارير", views: ["reports"] },
   { keyword: "فرق", views: ["teams"] },
   { keyword: "موظفين", views: ["employees"] },

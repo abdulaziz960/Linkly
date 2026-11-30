@@ -64,7 +64,7 @@ const SMALL_ORG_VIEWS: ViewKey[] = [...REGULAR_VIEWS, "automations", "knowledgeB
 const LARGE_ORG_VIEWS: ViewKey[] = [...SMALL_ORG_VIEWS, "developers", "catalog"];
 
 // What the AI-free bot may use. AI and Knowledge Base steps arrive with the AI assistant (small enterprises); the catalog step with the catalog (large).
-const BOT_STEPS_BASIC = ["إرسال رسالة", "إرسال صورة", "إرسال فيديو", "إرسال مستند", "إرسال قائمة قصيرة", "إرسال قائمة طويلة", "أقرب فرع", "تحويل لفريق", "تحويل لموظف", "إغلاق المحادثة"];
+const BOT_STEPS_BASIC = ["إرسال رسالة", "إرسال صورة", "إرسال فيديو", "إرسال مستند", "إرسال قائمة قصيرة", "إرسال قائمة طويلة", "أقرب فرع", "حجز موعد", "تحويل لفريق", "تحويل لموظف", "إغلاق المحادثة"];
 
 // Only the plans listed here are limited, each to exactly its own features.
 // Enterprise (and any unknown/custom plan) is fully open. Channels are
@@ -75,7 +75,7 @@ export const RESTRICTED_PLANS: Record<string, PlanRestriction> = {
     // reports - plus settings (to connect WhatsApp) and the employees page
     // (to see the single-user limit and upgrade).
     views: INDIVIDUALS_VIEWS,
-    botNodeTypes: ["إرسال رسالة", "إرسال قائمة قصيرة", "تحويل لموظف", "إغلاق المحادثة"],
+    botNodeTypes: ["إرسال رسالة", "إرسال قائمة قصيرة", "حجز موعد", "تحويل لموظف", "إغلاق المحادثة"],
     botMaxSteps: 6,
     basicReports: true,
     // A single-user plan has nobody to escalate to.

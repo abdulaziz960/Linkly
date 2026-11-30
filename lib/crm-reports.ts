@@ -1,5 +1,5 @@
 import { prisma } from "./prisma";
-import { todayInRiyadh } from "./crm-visits";
+import { todayInRiyadh, ensureVisitTables } from "./crm-visits";
 import { inventoryByProject } from "./crm-units";
 import { listProjects } from "./crm-projects";
 
@@ -34,7 +34,9 @@ export async function getVisitReport(tenantId: string, daysBack = 30, now: Date 
   const to = todayInRiyadh(now);
   const from = new Date(new Date(`${to}T00:00:00Z`).getTime() - (span - 1) * 86_400_000).toISOString().slice(0, 10);
 
-  const visits = await prisma.$queryRaw<Array<{ project_name: string; conversation_id: string; customer_phone: string; employee: string; status: string; booked_by: string }>>`SELECT project_name, conversation_id, customer_phone, employee, status, booked_by FROM crm_visits WHERE tenant_id = ${tenantId} AND visit_date >= ${from} AND visit_date <= ${to}`.catch(() => []);
+  // The doctor columns exist only once the visits table has been prepared.
+  await ensureVisitTables();
+  const visits = await prisma.$queryRaw<Array<{ project_name: string; doctor_name: string; conversation_id: string; customer_phone: string; employee: string; status: string; booked_by: string }>>`SELECT project_name, doctor_name, conversation_id, customer_phone, employee, status, booked_by FROM crm_visits WHERE tenant_id = ${tenantId} AND visit_date >= ${from} AND visit_date <= ${to}`.catch(() => []);
 
   // Who is in the closing stage now (by conversation, or by phone for visits booked without a conversation).
   const conversationIds = [...new Set(visits.map((visit) => visit.conversation_id).filter(Boolean))];
@@ -63,7 +65,8 @@ export async function getVisitReport(tenantId: string, daysBack = 30, now: Date 
     const customerKey = visit.conversation_id || visit.customer_phone;
     const isSold = (soldConversations.has(visit.conversation_id) || (!visit.conversation_id && soldPhones.has(visit.customer_phone))) && visit.status === "تم الحضور" && !counted.has(customerKey);
     if (isSold) counted.add(customerKey);
-    const projectName = visit.project_name || NONE_PROJECT;
+    // A clinic appointment is grouped by its doctor.
+    const projectName = visit.project_name || visit.doctor_name || NONE_PROJECT;
     const employeeName = visit.employee || NONE_EMPLOYEE;
     add(projects.get(projectName) ?? projects.set(projectName, blank(projectName)).get(projectName)!, visit.status, isSold);
     add(employees.get(employeeName) ?? employees.set(employeeName, blank(employeeName)).get(employeeName)!, visit.status, isSold);

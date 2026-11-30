@@ -1,0 +1,50 @@
+/* minmax(0, 1fr): a wide table or day strip scrolls inside its own box instead of widening the page. */
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; grid-auto-rows: max-content; }
+.card { border: 1px solid var(--line, #dfe7e5); border-radius: 14px; background: var(--surface, #fff); padding: 14px 16px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.stats small { display: block; opacity: 0.7; }
+.stats b { font-size: 26px; line-height: 1.2; }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.toolbar .grow { margin-inline-start: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.days { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.day { border: 1px solid var(--line, #dfe7e5); background: var(--surface, #fff); color: inherit; font: inherit; border-radius: 10px; padding: 7px 14px; cursor: pointer; min-width: 96px; flex: none; display: grid; }
+.day small { opacity: 0.7; }
+.day[aria-pressed="true"] { border-color: #0f766e; box-shadow: inset 0 0 0 1px #0f766e; }
+.field { width: 100%; min-height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line, #cfd9d6); background: var(--surface, #fff); color: inherit; font: inherit; }
+textarea.field { min-height: 84px; padding: 10px 12px; line-height: 1.7; }
+.scroll { overflow-x: auto; border: 1px solid var(--line, #dfe7e5); border-radius: 14px; background: var(--surface, #fff); }
+.grid { width: 100%; border-collapse: collapse; }
+.grid th, .grid td { border-bottom: 1px solid var(--line, #e6eceb); border-inline-start: 1px solid var(--line, #e6eceb); padding: 6px; text-align: start; vertical-align: middle; }
+.grid th { padding: 10px; min-width: 160px; }
+.grid th:first-child { min-width: 84px; width: 84px; }
+.grid th small { display: block; font-weight: 400; opacity: 0.7; }
+.time { text-align: center; opacity: 0.75; white-space: nowrap; }
+.slot { width: 100%; min-height: 44px; border-radius: 8px; padding: 5px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font: inherit; text-align: start; color: #12302d; }
+.free { border: 1.5px dashed #9cc9c3; background: transparent; color: var(--brand, #0f766e); justify-content: center; cursor: pointer; }
+.free:hover { background: rgba(15, 118, 110, 0.08); }
+.none { justify-content: center; font-size: 12px; opacity: 0.55; background: repeating-linear-gradient(135deg, rgba(120, 140, 138, 0.12), rgba(120, 140, 138, 0.12) 6px, transparent 6px, transparent 12px); color: inherit; }
+.taken { border: 0; cursor: pointer; }
+.booked { background: #e0f2f1; }
+.came { background: #dcfce7; }
+.missed { background: #fef3c7; }
+.cancelled { background: #f1f5f9; opacity: 0.75; }
+.badge { font-size: 11px; background: #fff; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.cell { display: grid; gap: 4px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.cards h3, .head h3 { margin: 0; font-size: 16px; }
+.row { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line, #e6eceb); padding: 8px 0; }
+.row > span:first-child { opacity: 0.7; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.chip { border: 1px solid var(--line, #cfd9d6); background: transparent; color: inherit; font: inherit; border-radius: 999px; padding: 3px 12px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: #0f766e; border-color: #0f766e; color: #fff; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.head { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; }
+.label { display: grid; gap: 6px; font-weight: 700; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.list { display: grid; gap: 8px; }
+.item { display: flex; justify-content: space-between; gap: 10px; align-items: center; width: 100%; text-align: start; font: inherit; color: inherit; cursor: pointer; }
+.error { margin: 0; color: #b42318; }
+.muted { margin: 0; opacity: 0.7; line-height: 1.7; }
+.empty { text-align: center; opacity: 0.8; padding: 28px; }
+.note { border-inline-start: 3px solid #0f766e; padding: 6px 10px; white-space: pre-wrap; }
+.modalBody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; grid-auto-rows: max-content; align-content: start; }

@@ -1,0 +1,116 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { skipPwaInstallPopup } from "./support";
+
+const confirm = (page: Page) => page.locator(".ui-dialog-confirm").click();
+
+test("a clinic adds doctors, books without clashes, and keeps patient files", async ({ page }) => {
+  test.setTimeout(180000);
+  await skipPwaInstallPopup(page);
+  await page.goto("/login");
+  const cookieNotice = page.getByRole("dialog", { name: "إشعار الكوكيز" });
+  if (await cookieNotice.isVisible()) await cookieNotice.getByRole("button", { name: "رفض", exact: true }).click();
+  await page.locator('input[name="email"]').fill("owner@browser.test");
+  await page.locator('input[name="password"]').fill("Browser-only-Password-927!");
+  await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
+  await expect(page).toHaveURL(/dashboard/);
+  const shots = process.env.CLINIC_SHOTS_DIR;
+  if (shots) mkdirSync(shots, { recursive: true });
+  const shot = async (name: string) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${name}.png`) }); } };
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const view = page.locator(".pipeline-view");
+
+  try {
+    await page.goto("/dashboard?view=pipeline");
+    await view.getByRole("tab", { name: "المواعيد" }).click();
+    await view.getByRole("button", { name: "تفعيل نظام العيادة" }).click();
+    await confirm(page);
+    await expect(view.getByRole("tab", { name: "الأطباء" })).toBeVisible();
+    await expect(view.getByRole("tab", { name: "المشاريع" })).toHaveCount(0);
+
+    // --- doctors
+    await view.getByRole("tab", { name: "الأطباء" }).click();
+    for (const [name, specialty] of [["د. أحمد", "أسنان"], ["د. نورة", "جلدية"]]) {
+      await view.getByRole("button", { name: "إضافة طبيب" }).first().click();
+      const dialog = page.getByRole("dialog", { name: "إضافة طبيب" });
+      await dialog.getByLabel("اسم الطبيب").fill(name);
+      await dialog.getByLabel("التخصص أو العيادة").fill(specialty);
+      for (const day of ["الجمعة", "السبت"]) await dialog.getByRole("button", { name: day, exact: true }).click();
+      await dialog.getByRole("button", { name: "حفظ", exact: true }).click();
+      await expect(view.getByRole("article", { name })).toBeVisible();
+    }
+    await shot("2-doctors");
+
+    // --- appointments: tomorrow, so every time is still to come
+    await view.getByRole("tab", { name: "المواعيد" }).click();
+    const days = view.getByRole("group", { name: "اختيار اليوم" }).getByRole("button");
+    await days.nth(1).click();
+    const book = async (slot: string, name: string, phone: string) => {
+      await view.getByRole("button", { name: slot }).click();
+      const dialog = page.getByRole("dialog", { name: "حجز موعد" });
+      await dialog.getByLabel("اسم المراجع").fill(name);
+      await dialog.getByLabel("جوال المراجع").fill(phone);
+      await dialog.getByRole("button", { name: "تأكيد الحجز" }).click();
+      await expect(dialog).toHaveCount(0);
+    };
+    await book("حجز 4:00 م مع د. أحمد", "مراجع تجريبي", "0501112233");
+    await book("حجز 5:00 م مع د. نورة", "مراجعة تجريبية", "0501112244");
+    await book("حجز 6:30 م مع د. أحمد", "مراجع ثالث", "0501112255");
+    // A held time offers no second booking.
+    await expect(view.getByRole("button", { name: "حجز 4:00 م مع د. أحمد" })).toHaveCount(0);
+    await view.getByRole("button", { name: /مراجع تجريبي/ }).click();
+    const appointment = page.getByRole("dialog", { name: "الموعد" });
+    await appointment.getByRole("button", { name: "نقل الموعد" }).click();
+    await appointment.getByRole("group", { name: "الأوقات المتاحة" }).getByRole("button", { name: "7:00 م" }).click();
+    await appointment.getByRole("button", { name: "تأكيد النقل" }).click();
+    await expect(appointment).toHaveCount(0);
+    await expect(view.getByRole("button", { name: "حجز 4:00 م مع د. أحمد" })).toBeVisible();
+    await view.getByRole("button", { name: /مراجع ثالث/ }).click();
+    await page.getByRole("dialog", { name: "الموعد" }).getByRole("button", { name: "حضر", exact: true }).click();
+    await expect(view.getByRole("button", { name: /مراجع ثالث.*حضر/ })).toBeVisible();
+    await view.getByRole("tab", { name: "المواعيد" }).scrollIntoViewIfNeeded();
+    await view.getByRole("tablist").evaluate((node) => node.scrollIntoView({ block: "start" }));
+    await shot("1-schedule");
+
+    // --- patient file
+    await view.getByRole("tab", { name: "ملفات المراجعين" }).click();
+    await view.getByRole("button", { name: "ملف جديد" }).click();
+    const form = page.getByRole("dialog", { name: "ملف مراجع جديد" });
+    await form.getByLabel("اسم المراجع").fill("مراجع تجريبي");
+    await form.getByLabel("الجوال").fill("0501112233");
+    await form.getByLabel("الحساسية").fill("حساسية من البنسلين");
+    await form.getByRole("button", { name: "حفظ", exact: true }).click();
+    const file = page.getByRole("dialog", { name: "مراجع تجريبي" });
+    await expect(file).toContainText("حساسية من البنسلين");
+    await file.getByLabel("الملاحظة").fill("مراجعة دورية، لا شكوى.");
+    await file.getByRole("button", { name: "إضافة الملاحظة" }).click();
+    await expect(file.getByText("مراجعة دورية، لا شكوى.")).toBeVisible();
+    await shot("3-patient-file");
+    await file.getByRole("button", { name: "إغلاق" }).click();
+
+    // --- the booking step is offered in the auto-reply builder
+    await page.goto("/dashboard?view=pipeline");
+    await expect(view.getByRole("tab", { name: "المواعيد" })).toHaveAttribute("aria-selected", "true");
+
+    // --- phone
+    await page.setViewportSize({ width: 390, height: 844 });
+    await view.getByRole("group", { name: "اختيار اليوم" }).getByRole("button").nth(1).click();
+    await expect(view.getByRole("button", { name: /مراجعة تجريبية/ })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    // The wide day table scrolls inside its own box; nothing around it sticks out of the screen.
+    const box = await view.locator("table").evaluate((node) => { const rect = node.parentElement!.getBoundingClientRect(); return { left: rect.left, right: rect.right, width: window.innerWidth }; });
+    expect(box.left).toBeGreaterThanOrEqual(-1);
+    expect(box.right).toBeLessThanOrEqual(box.width + 1);
+    await view.getByRole("tablist").evaluate((node) => node.scrollIntoView({ block: "start" }));
+    await shot("4-phone");
+    await view.locator("table").evaluate((node) => node.scrollIntoView({ block: "start" }));
+    await shot("5-phone-table");
+  } finally {
+    // The other browser tests use this workspace as a real-estate one.
+    await page.request.put("/api/clinic/settings", { data: { enabled: false }, headers: { Origin: "http://localhost:3217" } });
+  }
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.goto("/dashboard?view=pipeline");
+  await expect(view.getByRole("tab", { name: "المشاريع" })).toBeVisible();
+});

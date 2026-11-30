@@ -24,6 +24,7 @@ import EmailPromotionsView from "./EmailPromotionsView";
 import EmployeesView from "./EmployeesView";
 import IntegrationsView from "./IntegrationsView";
 import PipelineView from "./PipelineView";
+import { useClinic } from "../hooks/use-clinic";
 import QuickRepliesView from "./QuickRepliesView";
 import ViewTabs from "./ViewTabs";
 import OperationsView from "./OperationsView";
@@ -119,6 +120,7 @@ export default function DashboardViewRouter({
   view
 }: DashboardViewRouterProps) {
   const { t } = useLanguage();
+  const clinic = useClinic(view === "contacts" || view === "tags" || view === "pipeline");
   if (view === "operations" || view === "reports") {
     return (
       <ViewTabs
@@ -138,7 +140,7 @@ export default function DashboardViewRouter({
         ariaLabel={t("العملاء والعملاء المحتملون والوسوم", "Customers, leads and tags")}
         tabs={[
           { viewKey: "contacts", label: t("العملاء", "Customers"), available: view === "contacts" || canViewContacts, content: <ContactsView customers={customers} tagList={tags} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> },
-          { viewKey: "pipeline", label: t("العملاء المحتملون", "Leads"), available: view === "pipeline" || canViewPipeline, content: <PipelineView conversations={conversations} automationRules={automationRules} templates={templates} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> },
+          { viewKey: "pipeline", label: clinic.enabled ? t("المراجعون والمواعيد", "Patients and appointments") : t("العملاء المحتملون", "Leads"), available: view === "pipeline" || canViewPipeline, content: <PipelineView conversations={conversations} automationRules={automationRules} templates={templates} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> },
           { viewKey: "tags", label: t("الوسوم", "Tags"), available: view === "tags" || canViewTags, content: <TagsView conversations={conversations} tags={tags} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> }
         ]}
       />

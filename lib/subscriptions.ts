@@ -1282,6 +1282,12 @@ export async function createTenantWithSubscription(input: CreateTenantInput) {
     });
   });
 
+  // A healthcare business starts with the clinic appointments (doctors, time slots, patient files) switched on.
+  if (input.businessType === "healthcare") {
+    const { saveClinicSettings } = await import("./clinic");
+    await saveClinicSettings(tenantId, { enabled: true }).catch((error) => console.error("Could not switch the clinic on at signup", error));
+  }
+
   const origin = process.env.NODE_ENV === "production"
     ? "https://linklysa.io"
     : process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";

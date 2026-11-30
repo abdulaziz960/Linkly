@@ -7,6 +7,7 @@ import type { WorkspaceAssignee } from "../../../lib/workspaces/types";
 import { DragEvent, FormEvent, PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../i18n";
 import { usePlanAccess } from "../plan-access-context";
+import { useClinic } from "../hooks/use-clinic";
 import { BOT_STEP_BLURBS } from "../../../lib/feature-blurbs";
 import { upgradeTargetForBotStep, REGULAR_PLAN } from "../../../lib/plan-access";
 import CustomSelect from "../../components/CustomSelect";
@@ -26,6 +27,7 @@ type BotNodeContent =
   | { kind: "aiReply"; next: string | null }
   | { kind: "catalog"; text: string; next: string | null }
   | { kind: "branch"; text: string; next: string | null }
+  | { kind: "booking"; text: string; next: string | null }
   | { kind: "media"; mediaId: string; mediaName: string; caption: string; next: string | null };
 
 type BotNode = {
@@ -59,7 +61,7 @@ type ReadyStep = {
   kind?: "flow" | "step";
 };
 
-const nodeTypes = ["إرسال رسالة", "إرسال صورة", "إرسال فيديو", "إرسال مستند", "إرسال قائمة قصيرة", "إرسال قائمة طويلة", "رد من قاعدة المعرفة", "رد AI تلقائي", "عرض الكتالوج", "تتبع الطلب", "أقرب فرع", "تحويل لفريق", "تحويل لموظف", "إغلاق المحادثة"];
+const nodeTypes = ["إرسال رسالة", "إرسال صورة", "إرسال فيديو", "إرسال مستند", "إرسال قائمة قصيرة", "إرسال قائمة طويلة", "رد من قاعدة المعرفة", "رد AI تلقائي", "عرض الكتالوج", "تتبع الطلب", "أقرب فرع", "حجز موعد", "تحويل لفريق", "تحويل لموظف", "إغلاق المحادثة"];
 const LIST_NODE_TYPES = new Set(["إرسال قائمة قصيرة", "إرسال قائمة طويلة"]);
 const TERMINAL_NODE_TYPES = new Set(["تحويل لفريق", "تحويل لموظف", "إغلاق المحادثة"]);
 
@@ -75,6 +77,7 @@ const nodeTypeLabelsEn: Record<string, string> = {
   "عرض الكتالوج": "Show the catalog",
   "تتبع الطلب": "Track the order",
   "أقرب فرع": "Nearest branch",
+  "حجز موعد": "Book an appointment",
   "تحويل لفريق": "Transfer to a team",
   "تحويل لموظف": "Transfer to an employee",
   "إغلاق المحادثة": "Close the conversation"
@@ -201,6 +204,7 @@ function emptyContentFor(type: string): BotNodeContent {
   if (type === "رد AI تلقائي") return { kind: "aiReply", next: null };
   if (type === "عرض الكتالوج") return { kind: "catalog", text: "", next: null };
   if (type === "أقرب فرع") return { kind: "branch", text: "", next: null };
+  if (type === "حجز موعد") return { kind: "booking", text: "", next: null };
   if (mediaKindByType[type]) return { kind: "media", mediaId: "", mediaName: "", caption: "", next: null };
   return { kind: "message", text: "", next: null };
 }
@@ -214,7 +218,7 @@ const START_POSITION = { x: 24, y: 160 };
 const DRAG_CLICK_THRESHOLD = 5;
 
 function outgoingLinks(node: BotNode): Array<{ from: string; to: string }> {
-  if ((node.content.kind === "message" || node.content.kind === "knowledgeBase" || node.content.kind === "aiReply" || node.content.kind === "catalog" || node.content.kind === "branch" || node.content.kind === "media") && node.content.next) return [{ from: node.id, to: node.content.next }];
+  if ((node.content.kind === "message" || node.content.kind === "knowledgeBase" || node.content.kind === "aiReply" || node.content.kind === "catalog" || node.content.kind === "branch" || node.content.kind === "booking" || node.content.kind === "media") && node.content.next) return [{ from: node.id, to: node.content.next }];
   if (node.content.kind === "list") {
     return node.content.options.filter((option) => option.next).map((option) => ({ from: `${node.id}:${option.id}`, to: option.next as string }));
   }
@@ -225,7 +229,7 @@ function outgoingLinks(node: BotNode): Array<{ from: string; to: string }> {
 // which node/option it belongs to - shared by both the dot rendering and the
 // hit-testing that resolves a drag-to-connect drop.
 function connectorAnchors(node: BotNode): Array<{ key: string; optionId: string | null; x: number; y: number }> {
-  if (node.content.kind === "message" || node.content.kind === "knowledgeBase" || node.content.kind === "aiReply" || node.content.kind === "catalog" || node.content.kind === "branch" || node.content.kind === "media") {
+  if (node.content.kind === "message" || node.content.kind === "knowledgeBase" || node.content.kind === "aiReply" || node.content.kind === "catalog" || node.content.kind === "branch" || node.content.kind === "booking" || node.content.kind === "media") {
     return [{ key: node.id, optionId: null, x: node.x + NODE_WIDTH, y: node.y + 28 }];
   }
   if (node.content.kind === "list") {
@@ -252,6 +256,7 @@ export default function BotView({ teams, employees }: { teams: Team[]; employees
   }, [workspacesOn]);
   const { t } = useLanguage();
   const { access, requestUpgrade } = usePlanAccess();
+  const clinic = useClinic();
   const isStepTypeLocked = (type: string) => access.botNodeTypes !== "*" && !access.botNodeTypes.includes(type);
   const stepTypeUpgradePlan = (type: string) => upgradeTargetForBotStep(type);
   const [channel, setChannel] = useState<BotChannel>("whatsapp");
@@ -474,7 +479,7 @@ export default function BotView({ teams, employees }: { teams: Team[]; employees
   // deleting a step can never leave a dangling reference behind.
   function pruneLinksTo(list: BotNode[], removedId: string): BotNode[] {
     return list.map((node) => {
-      if ((node.content.kind === "message" || node.content.kind === "knowledgeBase" || node.content.kind === "aiReply" || node.content.kind === "catalog" || node.content.kind === "branch" || node.content.kind === "media") && node.content.next === removedId) {
+      if ((node.content.kind === "message" || node.content.kind === "knowledgeBase" || node.content.kind === "aiReply" || node.content.kind === "catalog" || node.content.kind === "branch" || node.content.kind === "booking" || node.content.kind === "media") && node.content.next === removedId) {
         return { ...node, content: { ...node.content, next: null } };
       }
       if (node.content.kind === "list") {
@@ -644,7 +649,7 @@ export default function BotView({ teams, employees }: { teams: Team[]; employees
       if (source.optionId && node.content.kind === "list") {
         return { ...node, content: { ...node.content, options: node.content.options.map((option) => (option.id === source.optionId ? { ...option, next: targetNode.id } : option)) } };
       }
-      if (!source.optionId && (node.content.kind === "message" || node.content.kind === "knowledgeBase" || node.content.kind === "aiReply" || node.content.kind === "catalog" || node.content.kind === "branch" || node.content.kind === "media")) {
+      if (!source.optionId && (node.content.kind === "message" || node.content.kind === "knowledgeBase" || node.content.kind === "aiReply" || node.content.kind === "catalog" || node.content.kind === "branch" || node.content.kind === "booking" || node.content.kind === "media")) {
         return { ...node, content: { ...node.content, next: targetNode.id } };
       }
       return node;
@@ -824,9 +829,10 @@ export default function BotView({ teams, employees }: { teams: Team[]; employees
               {node.content.kind === "knowledgeBase" ? <small>{t("يرد من قاعدة المعرفة حسب رسالة العميل", "Replies from the Knowledge Base based on the customer's message")}</small> : null}
               {node.content.kind === "media" ? <small>{node.content.mediaName ? <><LineIcon name="attach" /> {node.content.mediaName}</> : t("لم يُرفع ملف بعد", "No file uploaded yet")}{node.content.caption ? ` — ${node.content.caption}` : ""}</small> : null}
               {node.content.kind === "branch" ? <small>{node.content.text || t("يطلب موقع العميل ويرسل له أقرب فرع", "Asks for the customer's location and sends the nearest branch")}</small> : null}
+              {node.content.kind === "booking" ? <small>{node.content.text || t("يحجز العميل موعده: التخصص والطبيب واليوم والوقت", "The customer books: specialty, doctor, day and time")}</small> : null}
               {node.content.kind === "catalog" ? <small>{node.content.text || t("يعرض منتجات الكتالوج ويتيح الشراء من الواتساب", "Shows the catalog products and lets customers buy in chat")}</small> : null}
               {node.content.kind === "aiReply" ? <small>{t("يرد تلقائيًا بالذكاء الاصطناعي على كل رسالة، بدون مراجعة موظف", "Automatically replies with AI to every message, no agent review needed")}</small> : null}
-              {node.content.kind === "message" || node.content.kind === "knowledgeBase" || node.content.kind === "aiReply" || node.content.kind === "catalog" || node.content.kind === "branch" || node.content.kind === "media" ? (
+              {node.content.kind === "message" || node.content.kind === "knowledgeBase" || node.content.kind === "aiReply" || node.content.kind === "catalog" || node.content.kind === "branch" || node.content.kind === "booking" || node.content.kind === "media" ? (
                 <button
                   className={`bot-connector ${node.content.next ? "linked" : ""}`}
                   type="button"
@@ -881,7 +887,7 @@ export default function BotView({ teams, employees }: { teams: Team[]; employees
                     <CustomSelect
                       value={nodeType}
                       onChange={changeNodeType}
-                      options={nodeTypes.map((type) => ({ value: type, label: `${isStepTypeLocked(type) ? "🔒 " : ""}${nodeTypeLabel(type, t)}` }))}
+                      options={nodeTypes.filter((type) => type !== "حجز موعد" || clinic.enabled || nodeType === type).map((type) => ({ value: type, label: `${isStepTypeLocked(type) ? "🔒 " : ""}${nodeTypeLabel(type, t)}` }))}
                     />
                   </label>
                   <label>
@@ -974,6 +980,19 @@ export default function BotView({ teams, employees }: { teams: Team[]; employees
                   </label>
                 ) : null}
 
+                {draftContent.kind === "booking" ? (
+                  <label>
+                    <span>{t("رسالة تمهيدية (اختياري)", "Intro message (optional)")}</span>
+                    <textarea
+                      value={draftContent.text}
+                      onChange={(event) => setDraftContent({ kind: "booking", next: draftContent.next, text: event.target.value })}
+                      placeholder={t("مثال: أهلًا بك، لنحجز موعدك", "Example: Hi, let's book your appointment")}
+                      rows={3}
+                    />
+                    <small className="field-hint">{t("يختار العميل التخصص والطبيب واليوم والوقت من قوائم واتساب، ولا يظهر له إلا المتاح. أضف الأطباء من «المراجعون والمواعيد». بعد الحجز تنتقل المحادثة للخطوة المربوطة.", "The customer picks specialty, doctor, day and time from WhatsApp lists, seeing only free times. Add doctors under Patients and appointments. After booking, the linked step runs.")}</small>
+                  </label>
+                ) : null}
+
                 {draftContent.kind === "catalog" ? (
                   <label>
                     <span>{t("رسالة تمهيدية (اختياري)", "Intro message (optional)")}</span>
@@ -991,7 +1010,7 @@ export default function BotView({ teams, employees }: { teams: Team[]; employees
                   <small className="field-hint">{t("يرد على العميل بالذكاء الاصطناعي حسب إعدادات \"مساعد AI\" (الأسلوب والصلاحيات والحدود اليومية)، بدون أي مراجعة بشرية قبل الإرسال. يعمل بمفتاح API الخاص بحسابك فقط (المساعد المُدار من Linkly للموظفين فقط). ويجيب من قاعدة المعرفة فقط، وإن لم يجد إجابة يمرّر المحادثة للخطوة التالية. اربط خطوة تالية (مثل تحويل لموظف) تُستخدم عندما يتعذر الرد (معطّل أو تجاوز الحد أو لا إجابة).", "Replies to the customer with AI per the \"AI Copilot\" settings (style, key, daily limits) - no human review before sending. It runs only with your own API key (the Linkly-managed assistant is for employees only) and answers from the knowledge base only; if nothing matches, the chat goes to the next step. Link a next step (e.g. transfer to an employee) used when the AI can't reply (disabled, over its limit or no answer).")}</small>
                 ) : null}
 
-                {(draftContent.kind === "message" || draftContent.kind === "knowledgeBase" || draftContent.kind === "aiReply" || draftContent.kind === "catalog" || draftContent.kind === "branch" || draftContent.kind === "media") ? (
+                {(draftContent.kind === "message" || draftContent.kind === "knowledgeBase" || draftContent.kind === "aiReply" || draftContent.kind === "catalog" || draftContent.kind === "branch" || draftContent.kind === "booking" || draftContent.kind === "media") ? (
                   <label>
                     <span>{t("ربط بخطوة", "Connect to step")}</span>
                     <CustomSelect value={draftContent.next || ""} onChange={(value) => setDraftContent({ ...draftContent, next: value || null })} options={[{ value: "", label: t("بدون ربط", "No connection") }, ...nodes.filter((node) => node.id !== editingNodeId).map((node) => ({ value: node.id, label: node.title }))]} />

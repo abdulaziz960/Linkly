@@ -19,6 +19,7 @@ import { logAssignmentMessage } from "./conversation-system-messages";
 import { isEmployeeUnavailable } from "./crm-assignment";
 import { handleCatalogReply, openCatalog, type CatalogCtx } from "./catalog-bot";
 import { handleBranchReply, startBranchStep, type BranchCtx, type Coordinates } from "./branch-bot";
+import { CLINIC_WAITING, clinicSessionStartedAt, endClinicSession, handleClinicReply, isClinicAction, startClinicBooking, type ClinicCtx } from "./clinic-bot";
 
 export type BotChannel = "whatsapp" | "telegram" | "instagram" | "facebook" | "x" | "website";
 
@@ -56,6 +57,10 @@ export type BotNodeContent =
   // message; `next` runs after the customer got their branch (or when the
   // tenant has no branches yet).
   | { kind: "branch"; text: string; next: string | null }
+  // The customer books a clinic appointment themselves: specialty, doctor, day,
+  // time (lib/clinic-bot.ts). Stays "waiting" here while they choose; `next`
+  // runs after the booking, or at once when there is nothing to book.
+  | { kind: "booking"; text: string; next: string | null }
   // A picture or video the workspace uploaded (lib/automation-media.ts) with an
   // optional caption; sent on WhatsApp, other channels get the caption as text.
   | { kind: "media"; mediaId: string; mediaName: string; caption: string; next: string | null };
@@ -104,6 +109,7 @@ const AI_REPLY_NODE_TYPE = "رد AI تلقائي";
 const CATALOG_NODE_TYPE = "عرض الكتالوج";
 const TRACK_ORDER_NODE_TYPE = "تتبع الطلب";
 const BRANCH_NODE_TYPE = "أقرب فرع";
+const BOOKING_NODE_TYPE = "حجز موعد";
 const MEDIA_NODE_TYPES: Record<string, "image" | "video" | "document"> = { "إرسال صورة": "image", "إرسال فيديو": "video", "إرسال مستند": "document" };
 
 function settingsId(tenantId: string, channel: BotChannel) {
@@ -206,7 +212,7 @@ export async function getBotNodes(tenantId = "tenant-demo", channel: BotChannel 
 }
 
 function remapNodeLinks(content: BotNodeContent, idMap: Map<string, string>): BotNodeContent {
-  if (content.kind === "message" || content.kind === "knowledgeBase" || content.kind === "aiReply" || content.kind === "catalog" || content.kind === "branch" || content.kind === "media") {
+  if (content.kind === "message" || content.kind === "knowledgeBase" || content.kind === "aiReply" || content.kind === "catalog" || content.kind === "branch" || content.kind === "booking" || content.kind === "media") {
     return { ...content, next: content.next ? idMap.get(content.next) || content.next : null };
   }
   if (content.kind === "list") {
@@ -470,6 +476,24 @@ function catalogContext(channel: BotChannel, ctx: { tenantId: string; conversati
   };
 }
 
+function clinicContext(channel: BotChannel, ctx: { tenantId: string; conversationId: string; recipientId: string } & BotPersonalization): ClinicCtx {
+  return {
+    channel,
+    tenantId: ctx.tenantId,
+    conversationId: ctx.conversationId,
+    recipientId: ctx.recipientId,
+    customerName: ctx.customerName,
+    customerPhone: ctx.customerPhone,
+    sendText: (text) => sendBotText(channel, { ...ctx, text })
+  };
+}
+
+/** A booking chat asked for a person: the conversation goes back to the team's queue and the customer is told. */
+async function handClinicChatToTeam(channel: BotChannel, ctx: { tenantId: string; conversationId: string; recipientId: string }) {
+  await prisma.conversation.updateMany({ where: { id: ctx.conversationId, status: "closed" }, data: { status: "unassigned", assignee: "بدون موظف" } });
+  await sendBotText(channel, { ...ctx, text: "تم تحويلك لأحد موظفينا، سيتواصل معك قريبًا." });
+}
+
 // Runs a single step, then follows its explicit "next" connection (drawn on
 // the canvas) rather than falling through array order - a step with no
 // outgoing connection simply stops there instead of guessing.
@@ -613,6 +637,16 @@ async function executeFrom(
       continue;
     }
 
+    if (node.type === BOOKING_NODE_TYPE && node.content.kind === "booking") {
+      // Shown, so the flow waits here while the customer chooses.
+      if (await startClinicBooking(clinicContext(channel, ctx), renderBotVariables(node.content.text, ctx))) {
+        await prisma.conversation.update({ where: { id: ctx.conversationId }, data: { botWaitingNodeId: node.id } });
+        return;
+      }
+      currentId = node.content.next;
+      continue;
+    }
+
     if (node.type === AI_REPLY_NODE_TYPE && node.content.kind === "aiReply") {
       const suggestion = await getAiReplyText(ctx.tenantId, ctx.conversationId);
       if (suggestion) {
@@ -718,6 +752,35 @@ export async function runChannelBot(
   input: { tenantId: string; conversationId: string; recipientId: string; incomingText?: string; replyId?: string; location?: Coordinates }
 ) {
   const tenantId = input.tenantId || "tenant-demo";
+
+  // A clinic: the buttons of an appointment reminder, and a booking chat opened from them, work with or without a bot flow.
+  const clinicChat = await prisma.conversation.findFirst({ where: { id: input.conversationId, tenantId }, select: { botWaitingNodeId: true, customer: { select: { name: true, phone: true } } } });
+  const standalone = clinicChat?.botWaitingNodeId === CLINIC_WAITING;
+  if (clinicChat && (standalone || isClinicAction({ id: input.replyId, text: input.incomingText }))) {
+    const { isClinic } = await import("./clinic");
+    if (await isClinic(tenantId)) {
+      const base = { tenantId, conversationId: input.conversationId, recipientId: input.recipientId, customerName: clinicChat.customer.name, customerPhone: clinicChat.customer.phone };
+      const clinic = clinicContext(channel, base);
+      const startedAt = await clinicSessionStartedAt(clinic);
+      // A team member stepped into the booking chat: typed words are theirs to answer (a tapped button still works).
+      if (standalone && !input.replyId && startedAt && (await humanHasJoined(input.conversationId, startedAt))) {
+        await endClinicSession(clinic);
+        await prisma.conversation.updateMany({ where: { id: input.conversationId, botWaitingNodeId: CLINIC_WAITING }, data: { botWaitingNodeId: "" } });
+        return;
+      }
+      // A tap that belongs to the booking step of a flow is left to that step below.
+      const inFlowStep = !standalone && Boolean(clinicChat.botWaitingNodeId) && (await getBotNodes(tenantId, channel)).some((node) => node.id === clinicChat.botWaitingNodeId && node.content.kind === "booking");
+      if (!inFlowStep || /^cl_(conf|re|cx|cxy|keep):/.test(input.replyId ?? "")) {
+        const outcome = await handleClinicReply(clinic, { id: input.replyId, text: input.incomingText || "" });
+        if (outcome !== "ignored") {
+          await prisma.conversation.updateMany({ where: { id: input.conversationId }, data: { botWaitingNodeId: outcome === "handled" ? CLINIC_WAITING : "" } });
+          if (outcome === "agent") await handClinicChatToTeam(channel, base);
+          return;
+        }
+        if (standalone) await prisma.conversation.updateMany({ where: { id: input.conversationId, botWaitingNodeId: CLINIC_WAITING }, data: { botWaitingNodeId: "" } });
+      }
+    }
+  }
 
   // A lead a CRM assigned to an employee: the AI keeps the chat going as that employee until a person steps in.
   if (channel === "whatsapp" && input.incomingText && !input.replyId) {
@@ -830,6 +893,31 @@ export async function runChannelBot(
       });
       if (claimed.count === 0) return;
       await handleBranchReply(branchContext(channel, ctx), input.location);
+      if (waitingNode.content.next) await executeFrom(channel, nodes, waitingNode.content.next, ctx);
+      return;
+    }
+
+    if (waitingNode.content.kind === "booking") {
+      const clinic = clinicContext(channel, ctx);
+      const startedAt = await clinicSessionStartedAt(clinic);
+      if (!input.replyId && startedAt && (await humanHasJoined(input.conversationId, startedAt))) {
+        await endClinicSession(clinic);
+        await prisma.conversation.updateMany({ where: { id: input.conversationId, botWaitingNodeId: waitingId }, data: { botWaitingNodeId: "" } });
+        return;
+      }
+      const outcome = await handleClinicReply(clinic, { id: input.replyId, text: input.incomingText || "" });
+      if (outcome === "handled") return;
+      // The session expired and the customer typed: start the questions again.
+      if (outcome === "ignored") {
+        if (!(input.incomingText || "").trim()) return;
+        if (await startClinicBooking(clinic, waitingNode.content.text)) return;
+      }
+      const claimed = await prisma.conversation.updateMany({ where: { id: input.conversationId, botWaitingNodeId: waitingId }, data: { botWaitingNodeId: "" } });
+      if (claimed.count === 0) return;
+      if (outcome === "agent") {
+        await handClinicChatToTeam(channel, ctx);
+        return;
+      }
       if (waitingNode.content.next) await executeFrom(channel, nodes, waitingNode.content.next, ctx);
       return;
     }

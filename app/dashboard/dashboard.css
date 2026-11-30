@@ -14317,3 +14317,14 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .dashboard-shell .inbox-page .conversation-empty-actions button.reply-oldest { background: var(--brand-600); border-color: var(--brand-600); color: var(--surface); }
 /* The cookie notice takes its own room instead of covering the reply box */
 .dashboard-shell .dashboard-main .inbox-page { box-sizing: border-box; padding-bottom: var(--cookie-bar-h, 0px); }
+
+/* The offer to switch the clinic on, above the visits schedule. */
+.clinic-offer { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; padding: 10px 14px; border: 1px dashed var(--line, #cfd9d6); border-radius: 12px; }
+
+/* The clinic's day table is wider than a phone: it scrolls inside its own box instead of widening the page. */
+.pipeline-view.clinic { grid-template-columns: minmax(0, 1fr); }
+/* A clinic opens this page for its appointments: on a phone its tabs scroll sideways instead of pushing the day below them. */
+@media (max-width: 700px) {
+  .pipeline-view .pipeline-tabs.clinic-tabs { display: flex; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; }
+  .pipeline-view .pipeline-tabs.clinic-tabs > button { flex: 0 0 auto; width: auto; }
+}

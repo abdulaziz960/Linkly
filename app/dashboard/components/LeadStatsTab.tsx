@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLanguage } from "../i18n";
 import { stageDisplayLabel } from "../stage-labels";
+import { useClinic } from "../hooks/use-clinic";
 
 type Day = { date: string; newCustomers: number; visitsBooked: number; visitsScheduled: number; attended: number };
 type Stats = { days: Day[]; totals: Omit<Day, "date">; stages: Array<{ stage: string; count: number }> };
@@ -16,6 +17,7 @@ const monthDay = (date: string) => new Intl.DateTimeFormat("ar-SA-u-nu-latn", { 
 /** Daily numbers: customers who arrived, visits booked, visits scheduled for the day and how many came. */
 export default function LeadStatsTab() {
   const { t, language } = useLanguage();
+  const { enabled: clinic } = useClinic();
   const lang = language === "en" ? "en" : "ar";
   const [range, setRange] = useState(14);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -97,9 +99,9 @@ export default function LeadStatsTab() {
             {tile(t("زيارات محجوزة", "Booked"), report.totals.booked, t(`حجز الذكاء الاصطناعي ${report.totals.byAi} · الموظفون ${report.totals.byStaff}`, `AI ${report.totals.byAi} · staff ${report.totals.byStaff}`))}
             {tile(t("حضروا", "Came"), report.totals.attended, report.attendanceRate === null ? t("لا بيانات بعد", "no data yet") : t(`نسبة الحضور ${Math.round(report.attendanceRate * 100)}٪`, `attendance ${Math.round(report.attendanceRate * 100)}%`))}
             {tile(t("لم يحضروا", "No-show"), report.totals.noShow, t(`ملغاة ${report.totals.cancelled}`, `cancelled ${report.totals.cancelled}`))}
-            {tile(t("اشتروا بعد الزيارة", "Bought after a visit"), report.totals.sold, report.saleRate === null ? t("لا بيانات بعد", "no data yet") : t(`من الحاضرين ${Math.round(report.saleRate * 100)}٪`, `of those who came ${Math.round(report.saleRate * 100)}%`))}
+            {clinic ? null : tile(t("اشتروا بعد الزيارة", "Bought after a visit"), report.totals.sold, report.saleRate === null ? t("لا بيانات بعد", "no data yet") : t(`من الحاضرين ${Math.round(report.saleRate * 100)}٪`, `of those who came ${Math.round(report.saleRate * 100)}%`))}
           </div>
-          {report.inventory.length ? (
+          {!clinic && report.inventory.length ? (
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 420 }}>
                 <thead>
@@ -119,11 +121,11 @@ export default function LeadStatsTab() {
               </table>
             </div>
           ) : null}
-          {[{ title: t("حسب المشروع", "By project"), rows: report.byProject }, { title: t("حسب الموظف", "By employee"), rows: report.byEmployee }].map((group) => (
+          {[{ title: clinic ? t("حسب الطبيب", "By doctor") : t("حسب المشروع", "By project"), rows: report.byProject }, { title: t("حسب الموظف", "By employee"), rows: report.byEmployee }].map((group) => (
             <div key={group.title} style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 520 }}>
                 <thead>
-                  <tr>{[group.title, t("محجوزة", "Booked"), t("حضروا", "Came"), t("لم يحضروا", "No-show"), t("ملغاة", "Cancelled"), t("اشتروا", "Bought")].map((heading) => <th key={heading} style={{ textAlign: "start", padding: "8px 10px", fontWeight: 600, opacity: 0.75 }}>{heading}</th>)}</tr>
+                  <tr>{[group.title, t("محجوزة", "Booked"), t("حضروا", "Came"), t("لم يحضروا", "No-show"), t("ملغاة", "Cancelled"), ...(clinic ? [] : [t("اشتروا", "Bought")])].map((heading) => <th key={heading} style={{ textAlign: "start", padding: "8px 10px", fontWeight: 600, opacity: 0.75 }}>{heading}</th>)}</tr>
                 </thead>
                 <tbody>
                   {group.rows.map((row) => (
@@ -133,10 +135,10 @@ export default function LeadStatsTab() {
                       <td style={{ padding: "8px 10px" }}>{row.attended}</td>
                       <td style={{ padding: "8px 10px" }}>{row.noShow}</td>
                       <td style={{ padding: "8px 10px" }}>{row.cancelled}</td>
-                      <td style={{ padding: "8px 10px" }}>{row.sold}</td>
+                      {clinic ? null : <td style={{ padding: "8px 10px" }}>{row.sold}</td>}
                     </tr>
                   ))}
-                  {!group.rows.length ? <tr><td colSpan={6} style={{ padding: 12, opacity: 0.7 }}>{t("لا توجد زيارات في هذه الفترة.", "No visits in this period.")}</td></tr> : null}
+                  {!group.rows.length ? <tr><td colSpan={clinic ? 5 : 6} style={{ padding: 12, opacity: 0.7 }}>{t("لا توجد زيارات في هذه الفترة.", "No visits in this period.")}</td></tr> : null}
                 </tbody>
               </table>
             </div>
