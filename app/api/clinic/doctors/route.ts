@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   const auth = await clinicUser(request);
   if (auth.error) return auth.error;
   const [doctors, branches] = await Promise.all([listDoctors(auth.user!.tenantId), listClinicBranches(auth.user!.tenantId)]);
-  return jsonOk({ doctors, branches: branches.map((branch) => branch.name) });
+  return jsonOk({ doctors, branches });
 }
 
 /** Doctors and their hours are managed by the owner or a supervisor. */

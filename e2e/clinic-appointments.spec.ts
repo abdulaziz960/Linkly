@@ -79,6 +79,19 @@ test("a clinic adds doctors, books without clashes, and keeps patient files", as
     }
     await shot("2-doctors");
 
+    // Branches saved earlier are listed by name in the doctor's window, and one can be picked.
+    await view.getByRole("article", { name: "د. نورة" }).getByRole("button", { name: "تعديل" }).click();
+    const edit = page.getByRole("dialog", { name: "تعديل طبيب" });
+    await edit.getByRole("button", { name: "الفرع", exact: true }).click();
+    await expect(page.getByRole("option", { name: "فرع العليا" })).toBeVisible();
+    await expect(page.getByRole("option", { name: "فرع الشمال" })).toBeVisible();
+    await expect(page.getByRole("option")).toHaveText(["بدون فرع", "فرع العليا", "فرع الشمال"]);
+    await shot("9-pick-existing-branch");
+    await page.getByRole("option", { name: "فرع الشمال" }).click();
+    await edit.getByRole("button", { name: "حفظ", exact: true }).click();
+    await expect(edit).toHaveCount(0);
+    await expect(view.getByRole("article", { name: "د. نورة" })).toContainText("فرع الشمال");
+
     await view.getByRole("tab", { name: "فروع العيادة" }).click();
     await expect(view.getByRole("article", { name: "فرع العليا" })).toBeVisible();
     await view.getByRole("article", { name: "فرع العليا" }).getByRole("button", { name: "حذف" }).click();
