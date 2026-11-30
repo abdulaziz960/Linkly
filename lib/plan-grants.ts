@@ -10,7 +10,7 @@ import type { ViewKey } from "../app/dashboard/types";
  * unlocks pages per subscription, so it has no way to open the leads section (where a clinic's appointments
  * live) for this one; it is open to it instead. A customer always has a subscription, so none is affected.
  */
-async function isPlatformWorkspace(tenantId: string): Promise<boolean> {
+export async function isPlatformWorkspace(tenantId: string): Promise<boolean> {
   const admin = await prisma.userAccount.findFirst({ where: { tenantId, isPlatformAdmin: 1 }, select: { id: true } });
   if (!admin) return false;
   return !(await prisma.subscription.findUnique({ where: { tenantId }, select: { id: true } }));

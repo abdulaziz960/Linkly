@@ -870,7 +870,7 @@ export default function PipelineView({ conversations, automationRules, templates
         : clinic.enabled && clinic.medical && activeTab === "patients" ? <ClinicPatients />
         : activeTab === "stats" ? <LeadStatsTab /> : activeTab === "projects" ? <ProjectsTab /> : activeTab === "visits" ? (
           <>
-            {clinic.loaded && clinic.owner ? (
+            {clinic.loaded && clinic.canSwitch ? (
               <div className="clinic-offer">
                 <span>{t("نشاطك عيادة؟ فعّل نظام العيادة: أطباء وأوقات مواعيد بلا تعارض وملفات مراجعين.", "Running a clinic? Switch on doctors, conflict-free time slots and patient files.")}</span>
                 <button type="button" className="btn" onClick={async () => {

@@ -117,9 +117,9 @@ export default function ClinicDoctors() {
             </div>
           </div>
           <p className={styles.muted}>{t("ليحجز المراجع بنفسه: افتح «الرد الآلي» وأضف خطوة «حجز موعد» أو اربطها بخيار في القائمة.", "To let patients book: open Auto reply and add the “Book an appointment” step, or link it from a menu option.")}</p>
-          <div className={styles.actions}>
+          {clinic.canSwitch ? <div className={styles.actions}>
             <button type="button" className="btn" onClick={async () => { if (await confirmDialog(t("إيقاف نظام العيادة؟ تبقى البيانات محفوظة وتعود عند التفعيل.", "Switch the clinic off? Its data is kept and returns when switched on."))) await saveSettings({ enabled: false }); }}>{t("إيقاف نظام العيادة", "Switch the clinic off")}</button>
-          </div>
+          </div> : null}
         </section>
       ) : null}
 

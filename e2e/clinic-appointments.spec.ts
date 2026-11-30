@@ -5,16 +5,41 @@ import { skipPwaInstallPopup } from "./support";
 
 const confirm = (page: Page) => page.locator(".ui-dialog-confirm").click();
 
-test("a clinic adds doctors, books without clashes, and keeps patient files", async ({ page }) => {
-  test.setTimeout(180000);
+async function signIn(page: Page, email: string, landing: RegExp) {
   await skipPwaInstallPopup(page);
   await page.goto("/login");
   const cookieNotice = page.getByRole("dialog", { name: "إشعار الكوكيز" });
   if (await cookieNotice.isVisible()) await cookieNotice.getByRole("button", { name: "رفض", exact: true }).click();
-  await page.locator('input[name="email"]').fill("owner@browser.test");
+  await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill("Browser-only-Password-927!");
   await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
-  await expect(page).toHaveURL(/dashboard/);
+  await expect(page).toHaveURL(landing);
+}
+
+test("a customer is never offered the clinic switch", async ({ page }) => {
+  await signIn(page, "owner@browser.test", /dashboard/);
+  await page.goto("/dashboard?view=pipeline");
+  const view = page.locator(".pipeline-view");
+  const settings = page.waitForResponse((response) => response.url().endsWith("/api/clinic/settings"));
+  await page.reload();
+  await settings;
+  await view.getByRole("tab", { name: "المواعيد" }).click();
+  await expect(view.getByRole("group", { name: "امتلاء الأيام القادمة" })).toBeVisible();
+  await expect(view.getByRole("button", { name: "تفعيل نظام العيادة" })).toHaveCount(0);
+  const shots = process.env.CLINIC_SHOTS_DIR;
+  if (shots) {
+    mkdirSync(shots, { recursive: true });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(shots, "customer.png") });
+  }
+  const refused = await page.request.put("/api/clinic/settings", { data: { enabled: true }, headers: { Origin: "http://localhost:3217" } });
+  expect(refused.status()).toBe(403);
+});
+
+test("a clinic adds doctors, books without clashes, and keeps patient files", async ({ page }) => {
+  test.setTimeout(180000);
+  // Linkly's own account: the one that is offered the switch.
+  await signIn(page, "admin@browser.test", /linkly-admin007/);
   const shots = process.env.CLINIC_SHOTS_DIR;
   if (shots) mkdirSync(shots, { recursive: true });
   const shot = async (name: string) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${name}.png`) }); } };
@@ -107,7 +132,7 @@ test("a clinic adds doctors, books without clashes, and keeps patient files", as
     await view.locator("table").evaluate((node) => node.scrollIntoView({ block: "start" }));
     await shot("5-phone-table");
   } finally {
-    // The other browser tests use this workspace as a real-estate one.
+    // The other browser tests expect this workspace as they found it.
     await page.request.put("/api/clinic/settings", { data: { enabled: false }, headers: { Origin: "http://localhost:3217" } });
   }
   await page.setViewportSize({ width: 1360, height: 900 });
