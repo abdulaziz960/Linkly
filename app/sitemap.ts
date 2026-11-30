@@ -3,6 +3,7 @@ import { getPublicPosts, listCategories } from "../lib/blog-store";
 import { getNoindexPaths } from "../lib/page-seo";
 import { solutionPath } from "../lib/solution-content";
 import { getPublicSolutions } from "../lib/solution-store";
+import { customPagePath, getPublicPages, hasLanguage } from "../lib/custom-page-store";
 
 const baseUrl = "https://linklysa.io";
 
@@ -32,7 +33,7 @@ const pages: Array<{ ar: string; en: string; changeFrequency: MetadataRoute.Site
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Published blog posts (managed from the admin panel) appear here automatically; /en only for posts that have an English version.
-  const [allPosts, noindexPaths, solutions] = await Promise.all([getPublicPosts(), getNoindexPaths(), getPublicSolutions()]);
+  const [allPosts, noindexPaths, solutions, ownPages] = await Promise.all([getPublicPosts(), getNoindexPaths(), getPublicSolutions(), getPublicPages()]);
   const postPages: PageEntry[] = allPosts.filter((post) => !post.seo.noindex).map((post) => ({
     ar: `/blog/${post.slug}`,
     en: post.en ? `/en/blog/${post.slug}` : undefined,
@@ -56,7 +57,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
     lastModified: item.slug === "salla-whatsapp-notifications" ? STORE_GUIDE_UPDATED : ORIGINAL_GUIDES_UPDATED
   }));
-  return ([...fixedPages, ...solutionPages, ...postPages, ...categoryPages] as PageEntry[]).flatMap((page) => {
+  // Published custom pages; a noindex one is left out (per language).
+  const customEntries: PageEntry[] = ownPages.filter((page) => !noindexPaths.has(customPagePath(page.slug, "ar"))).map((page) => ({
+    ar: customPagePath(page.slug, "ar"),
+    en: hasLanguage(page, "en") && !noindexPaths.has(customPagePath(page.slug, "en")) ? customPagePath(page.slug, "en") : undefined,
+    changeFrequency: "monthly",
+    priority: 0.6,
+    lastModified: new Date(page.updatedAt)
+  }));
+  return ([...fixedPages, ...solutionPages, ...postPages, ...categoryPages, ...customEntries] as PageEntry[]).flatMap((page) => {
     const { ar, en, changeFrequency, priority } = page;
     const { lastModified } = page;
     if (!en) return [{ url: `${baseUrl}${ar}`, lastModified, changeFrequency, priority }];

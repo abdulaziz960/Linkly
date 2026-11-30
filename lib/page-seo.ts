@@ -5,6 +5,7 @@ import { cleanUrl } from "./blog-store";
 import { DEFAULT_PAGE_SEO, type PageSeoDefault } from "./page-seo-defaults";
 import { solutions as builtInSolutions, solutionPath, solutionSeo, type Solution } from "./solution-content";
 import { getPublicSolutions } from "./solution-store";
+import { customPageMetadata, customPagePath, hasLanguage, listAdminPages, type CustomPage } from "./custom-page-store";
 import { cleanCustomJsonLd } from "./json-ld";
 
 /**
@@ -49,9 +50,40 @@ function guidePages(guides: Solution[]): Array<{ path: string; label: string }> 
   ]);
 }
 
-/** Every page the admin panel can set SEO for right now (the guides come from the admin panel's own list). */
+/** The team's own pages (/p/...), drafts included so their search settings can be written before publishing. */
+async function customPages(): Promise<CustomPage[]> {
+  return listAdminPages().catch((error) => {
+    console.error("Custom pages read failed", error);
+    return [];
+  });
+}
+
+function customPageEntries(pages: CustomPage[]): Array<{ path: string; label: string }> {
+  return pages.flatMap((page) => [
+    { path: customPagePath(page.slug, "ar"), label: `صفحة: ${page.titleAr} (عربي)` },
+    ...(hasLanguage(page, "en") ? [{ path: customPagePath(page.slug, "en"), label: `Page: ${page.titleEn} (English)` }] : [])
+  ]);
+}
+
+/** What a custom page shows when nothing is saved for it: its own title and description. */
+function customPageDefaults(pages: CustomPage[]): Record<string, PageSeoDefault> {
+  const result: Record<string, PageSeoDefault> = {};
+  for (const page of pages) {
+    for (const lang of ["ar", "en"] as const) {
+      if (!hasLanguage(page, lang)) continue;
+      const path = customPagePath(page.slug, lang);
+      const meta = customPageMetadata(page, lang);
+      const title = (meta.title as { absolute: string }).absolute;
+      const description = meta.description ?? "";
+      result[path] = { metaTitle: title, metaDescription: description, ogTitle: title, ogDescription: description, canonicalUrl: `https://linklysa.io${path}`, ogImage: "https://linklysa.io/opengraph-image?v=3" };
+    }
+  }
+  return result;
+}
+
+/** Every page the admin panel can set SEO for right now (the guides and custom pages come from the admin panel's own lists). */
 export async function editablePages(): Promise<Array<{ path: string; label: string }>> {
-  return [...KNOWN_PAGES, ...PRICING_PAGES, ...guidePages(await getPublicSolutions())];
+  return [...KNOWN_PAGES, ...PRICING_PAGES, ...guidePages(await getPublicSolutions()), ...customPageEntries(await customPages())];
 }
 
 /** The built-in set (fixed pages, pricing and the built-in guides): what an input is checked against when no list is given. */
@@ -78,8 +110,8 @@ type Stored = Omit<PageSeoRow, "label">;
 const blank = (path: string): Stored => ({ path, metaTitle: "", metaDescription: "", canonicalUrl: "", noindex: false, ogTitle: "", ogDescription: "", ogImage: "", jsonLd: "" });
 
 /** Stored values first, then the built-in defaults, per field. */
-function withDefaults(path: string, stored: Stored, guides: Solution[] = []): Stored {
-  const fallback = builtInDefault(path, guides);
+function withDefaults(path: string, stored: Stored, guides: Solution[] = [], own: Record<string, PageSeoDefault> = {}): Stored {
+  const fallback = own[path] ?? builtInDefault(path, guides);
   if (!fallback) return stored;
   const pick = (value: string, fallbackValue: string) => value.trim() || fallbackValue;
   return {
@@ -168,7 +200,8 @@ export async function applyPageSeo(path: string, base: Metadata): Promise<Metada
 export async function listPageSeo(): Promise<PageSeoRow[]> {
   const rows = await loadRowsFresh();
   const guides = await getPublicSolutions();
-  return (await editablePages()).map((page) => ({ ...withDefaults(page.path, rows.get(page.path) ?? blank(page.path), guides), label: page.label }));
+  const own = customPageDefaults(await customPages());
+  return (await editablePages()).map((page) => ({ ...withDefaults(page.path, rows.get(page.path) ?? blank(page.path), guides, own), label: page.label }));
 }
 
 async function loadRowsFresh() {

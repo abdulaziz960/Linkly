@@ -5,7 +5,7 @@ import { Breadcrumbs, withLinks } from "./content-links";
 import { IMAGE_LINE } from "../lib/blog-body";
 
 /** One paragraph of a guide: a sub-heading ("### "), a picture (![alt](address "WxH")) or text with links. */
-function Paragraph({ text }: { text: string }) {
+export function Paragraph({ text }: { text: string }) {
   if (text.startsWith("### ")) return <h3>{text.slice(4).trim()}</h3>;
   const image = IMAGE_LINE.exec(text);
   if (image) {

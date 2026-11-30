@@ -129,6 +129,7 @@
 
 .legal-page h3 { margin: 22px 0 8px; font-size: 19px; color: #0f5f59; }
 
+.page-draft { padding: 10px 14px; border: 1px dashed #b45309; border-radius: 12px; background: #fff7ed; color: #7c2d12; font-weight: 700; }
 .post-figure { margin: 0 0 22px; }
 .post-figure img { display: block; max-width: 100%; height: auto; border-radius: 12px; }
 

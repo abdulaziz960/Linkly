@@ -18,10 +18,10 @@ async function signIn(page: Page, email: string, landing: RegExp) {
 
 test("a customer is never offered the clinic switch", async ({ page }) => {
   await signIn(page, "owner@browser.test", /dashboard/);
-  await page.goto("/dashboard?view=pipeline");
   const view = page.locator(".pipeline-view");
+  // The page must have heard whether it is offered the switch before its absence means anything.
   const settings = page.waitForResponse((response) => response.url().endsWith("/api/clinic/settings"));
-  await page.reload();
+  await page.goto("/dashboard?view=pipeline");
   await settings;
   await view.getByRole("tab", { name: "المواعيد" }).click();
   await expect(view.getByRole("group", { name: "امتلاء الأيام القادمة" })).toBeVisible();
