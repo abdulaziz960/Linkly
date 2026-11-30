@@ -62,10 +62,29 @@ test("a clinic adds doctors, books without clashes, and keeps patient files", as
       await dialog.getByLabel("اسم الطبيب").fill(name);
       await dialog.getByLabel("التخصص أو العيادة").fill(specialty);
       for (const day of ["الجمعة", "السبت"]) await dialog.getByRole("button", { name: day, exact: true }).click();
+      // A branch is added from the doctor's own window and is chosen for them.
+      const branch = name === "د. أحمد" ? "فرع العليا" : "فرع الشمال";
+      await dialog.getByRole("button", { name: "＋ إضافة فرع" }).click();
+      const branchDialog = page.getByRole("dialog", { name: "إضافة فرع للعيادة" });
+      await branchDialog.getByLabel("اسم الفرع").fill(branch);
+      await branchDialog.getByLabel(/العنوان \(اختياري\)/).fill("الرياض");
+      await branchDialog.getByLabel(/خرائط Google/).fill("https://maps.app.goo.gl/example");
+      if (name === "د. أحمد") await shot("6-branch-form");
+      await branchDialog.getByRole("button", { name: "حفظ الفرع" }).click();
+      await expect(branchDialog).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "الفرع", exact: true })).toContainText(branch);
+      if (name === "د. أحمد") await shot("7-doctor-with-branch");
       await dialog.getByRole("button", { name: "حفظ", exact: true }).click();
       await expect(view.getByRole("article", { name })).toBeVisible();
     }
     await shot("2-doctors");
+
+    await view.getByRole("tab", { name: "فروع العيادة" }).click();
+    await expect(view.getByRole("article", { name: "فرع العليا" })).toBeVisible();
+    await view.getByRole("article", { name: "فرع العليا" }).getByRole("button", { name: "حذف" }).click();
+    await confirm(page);
+    await expect(view.getByRole("alert")).toContainText("انقلهم");
+    await shot("8-branches");
 
     // --- appointments: tomorrow, so every time is still to come
     await view.getByRole("tab", { name: "المواعيد" }).click();

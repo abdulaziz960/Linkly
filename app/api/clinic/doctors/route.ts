@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
-import { deleteDoctor, listDoctors, saveDoctor, setTimeOff, type DoctorInput } from "../../../../lib/clinic";
-import { listBranches } from "../../../../lib/branches";
+import { deleteDoctor, listClinicBranches, listDoctors, saveDoctor, setTimeOff, type DoctorInput } from "../../../../lib/clinic";
 import { jsonError, jsonOk } from "../../_utils/json";
 import { clinicUser, OWNER_ROLE } from "../_access";
 
@@ -9,7 +8,7 @@ export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   const auth = await clinicUser(request);
   if (auth.error) return auth.error;
-  const [doctors, branches] = await Promise.all([listDoctors(auth.user!.tenantId), listBranches(auth.user!.tenantId, { activeOnly: true })]);
+  const [doctors, branches] = await Promise.all([listDoctors(auth.user!.tenantId), listClinicBranches(auth.user!.tenantId)]);
   return jsonOk({ doctors, branches: branches.map((branch) => branch.name) });
 }
 

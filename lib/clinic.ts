@@ -49,6 +49,18 @@ function ensureTables() {
       off_date TEXT NOT NULL,
       PRIMARY KEY (doctor_id, off_date)
     )`);
+    // The clinic's own branches, apart from the shop's branches (lib/branches.ts, used by the catalog and "nearest branch").
+    await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS clinic_branches (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      address TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      map_url TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`);
+    await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS clinic_branches_tenant ON clinic_branches (tenant_id)`);
   })().catch((error) => {
     ready = null;
     throw error;
@@ -76,6 +88,54 @@ export async function saveClinicSettings(tenantId: string, input: { enabled?: un
   await prisma.$executeRaw`DELETE FROM clinic_settings WHERE tenant_id = ${tenantId}`;
   await prisma.$executeRaw`INSERT INTO clinic_settings (tenant_id, enabled, booking_days, updated_at) VALUES (${tenantId}, ${enabled ? 1 : 0}, ${bookingDays}, ${new Date().toISOString()})`;
   return { ok: true, settings: { enabled, bookingDays } };
+}
+
+// ---- Branches
+
+export const MAX_BRANCHES = 50;
+export type ClinicBranch = { id: string; name: string; address: string; phone: string; mapUrl: string; doctors: number };
+export type ClinicBranchInput = { name?: unknown; address?: unknown; phone?: unknown; mapUrl?: unknown };
+
+export async function listClinicBranches(tenantId: string): Promise<ClinicBranch[]> {
+  await ensureTables();
+  const [rows, doctors] = await Promise.all([
+    prisma.$queryRaw<Array<{ id: string; name: string; address: string; phone: string; map_url: string }>>`SELECT id, name, address, phone, map_url FROM clinic_branches WHERE tenant_id = ${tenantId} ORDER BY created_at ASC LIMIT 100`,
+    prisma.$queryRaw<Array<{ branch_name: string }>>`SELECT branch_name FROM clinic_doctors WHERE tenant_id = ${tenantId}`
+  ]);
+  return rows.map((row) => ({ id: row.id, name: row.name, address: row.address, phone: row.phone, mapUrl: row.map_url, doctors: doctors.filter((doctor) => doctor.branch_name === row.name).length }));
+}
+
+/** Adds a branch, or updates one when an id is given. Its doctors follow a new name. */
+export async function saveClinicBranch(tenantId: string, input: ClinicBranchInput, id?: string): Promise<{ ok: true; branch: ClinicBranch } | { ok: false; error: string }> {
+  const branches = await listClinicBranches(tenantId);
+  const current = id !== undefined ? branches.find((branch) => branch.id === id) : undefined;
+  if (id !== undefined && !current) return { ok: false, error: "الفرع غير موجود" };
+  if (!current && branches.length >= MAX_BRANCHES) return { ok: false, error: `الحد الأقصى ${MAX_BRANCHES} فرعًا` };
+  const name = clean(input.name, 80);
+  if (name.length < 2) return { ok: false, error: "اكتب اسم الفرع" };
+  if (branches.some((branch) => branch.name === name && branch.id !== current?.id)) return { ok: false, error: "يوجد فرع بالاسم نفسه" };
+  const mapUrl = clean(input.mapUrl, 500);
+  if (mapUrl && !/^https:\/\/[^\s]+$/.test(mapUrl)) return { ok: false, error: "رابط الخريطة يجب أن يبدأ بـ https://" };
+  const address = clean(input.address, 200);
+  const phone = clean(input.phone, 30);
+  const now = new Date().toISOString();
+  const branchId = current?.id ?? `cbr-${randomUUID()}`;
+  if (current) {
+    await prisma.$executeRaw`UPDATE clinic_branches SET name = ${name}, address = ${address}, phone = ${phone}, map_url = ${mapUrl}, updated_at = ${now} WHERE id = ${branchId} AND tenant_id = ${tenantId}`;
+    if (current.name !== name) await prisma.$executeRaw`UPDATE clinic_doctors SET branch_name = ${name}, updated_at = ${now} WHERE tenant_id = ${tenantId} AND branch_name = ${current.name}`;
+  } else {
+    await prisma.$executeRaw`INSERT INTO clinic_branches (id, tenant_id, name, address, phone, map_url, created_at, updated_at) VALUES (${branchId}, ${tenantId}, ${name}, ${address}, ${phone}, ${mapUrl}, ${now}, ${now})`;
+  }
+  return { ok: true, branch: (await listClinicBranches(tenantId)).find((branch) => branch.id === branchId)! };
+}
+
+/** A branch with doctors is not deleted: they are moved first, so no patient is sent to a place that no longer shows. */
+export async function deleteClinicBranch(tenantId: string, id: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const branch = (await listClinicBranches(tenantId)).find((item) => item.id === id);
+  if (!branch) return { ok: false, error: "الفرع غير موجود" };
+  if (branch.doctors) return { ok: false, error: `في هذا الفرع ${branch.doctors === 1 ? "طبيب واحد" : `${branch.doctors} أطباء`}. انقلهم إلى فرع آخر أولًا.` };
+  await prisma.$executeRaw`DELETE FROM clinic_branches WHERE id = ${id} AND tenant_id = ${tenantId}`;
+  return { ok: true };
 }
 
 // ---- Doctors

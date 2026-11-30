@@ -17,6 +17,7 @@ import { PageHero } from "../components/PageHero";
 import ClinicSchedule from "../components/clinic/ClinicSchedule";
 import ClinicDoctors from "../components/clinic/ClinicDoctors";
 import ClinicPatients from "../components/clinic/ClinicPatients";
+import ClinicBranches from "../components/clinic/ClinicBranches";
 import { clinicSettingsChanged, useClinic } from "../hooks/use-clinic";
 import { stageDisplayLabel } from "../stage-labels";
 import { useLanguage } from "../i18n";
@@ -32,7 +33,7 @@ type PipelineViewProps = {
   onRefreshData: () => Promise<void>;
 };
 
-type PipelineTab = "external" | "internal" | "links" | "projects" | "visits" | "doctors" | "patients" | "stats";
+type PipelineTab = "external" | "internal" | "links" | "projects" | "visits" | "doctors" | "branches" | "patients" | "stats";
 
 function stageLabel(stage: PipelineStage, t: (ar: string, en: string) => string) {
   const labels: Record<string, [string, string]> = {
@@ -850,6 +851,7 @@ export default function PipelineView({ conversations, automationRules, templates
             <>
               <button type="button" role="tab" aria-selected={activeTab === "visits"} onClick={() => setActiveTab("visits")}>{t("المواعيد", "Appointments")}</button>
               <button type="button" role="tab" aria-selected={activeTab === "doctors"} onClick={() => setActiveTab("doctors")}>{t("الأطباء", "Doctors")}</button>
+              <button type="button" role="tab" aria-selected={activeTab === "branches"} onClick={() => setActiveTab("branches")}>{t("فروع العيادة", "Clinic branches")}</button>
               {clinic.medical ? <button type="button" role="tab" aria-selected={activeTab === "patients"} onClick={() => setActiveTab("patients")}>{t("ملفات المراجعين", "Patient files")}</button> : null}
             </>
           ) : null}
@@ -867,6 +869,7 @@ export default function PipelineView({ conversations, automationRules, templates
       </div>
       {clinic.enabled && activeTab === "visits" ? <ClinicSchedule onManageDoctors={() => setActiveTab("doctors")} />
         : clinic.enabled && activeTab === "doctors" ? <ClinicDoctors />
+        : clinic.enabled && activeTab === "branches" ? <ClinicBranches />
         : clinic.enabled && clinic.medical && activeTab === "patients" ? <ClinicPatients />
         : activeTab === "stats" ? <LeadStatsTab /> : activeTab === "projects" ? <ProjectsTab /> : activeTab === "visits" ? (
           <>

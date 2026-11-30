@@ -2,7 +2,7 @@ import { prisma } from "./prisma";
 import { sendWhatsAppIdButtons, sendWhatsAppRowList } from "./whatsapp-send";
 import { updateVisitStatus, todayInRiyadh, type Visit } from "./crm-visits";
 import {
-  addDays, announce, bookAppointment, confirmAppointment, freeSlots, getAppointment, getClinicSettings, getDoctor, listDoctors,
+  addDays, announce, bookAppointment, confirmAppointment, freeSlots, getAppointment, getClinicSettings, getDoctor, listClinicBranches, listDoctors,
   moveAppointment, upcomingForPatient, weekdayOf, type Doctor
 } from "./clinic";
 
@@ -41,7 +41,9 @@ const PAGE = 7;
 
 type Option = { id: string; title: string };
 type Session = {
-  step: "specialty" | "doctor" | "day" | "time" | "name" | "confirm" | "cancel";
+  step: "branch" | "specialty" | "doctor" | "day" | "time" | "name" | "confirm" | "cancel";
+  /** The branch the customer chose ("" when the clinic's doctors are all in one place). */
+  branch: string;
   specialty: string;
   doctorId: string;
   date: string;
@@ -73,7 +75,7 @@ function ensureTable() {
 }
 
 const nowOf = (ctx: ClinicCtx) => ctx.now ?? new Date();
-const blank = (ctx: ClinicCtx): Session => ({ step: "specialty", specialty: "", doctorId: "", date: "", time: "", patientName: "", visitId: "", options: [], misses: 0, startedAt: nowOf(ctx).toISOString() });
+const blank = (ctx: ClinicCtx): Session => ({ step: "specialty", branch: "", specialty: "", doctorId: "", date: "", time: "", patientName: "", visitId: "", options: [], misses: 0, startedAt: nowOf(ctx).toISOString() });
 
 async function readSession(ctx: ClinicCtx): Promise<Session | null> {
   await ensureTable();
@@ -135,9 +137,21 @@ async function bookable(ctx: ClinicCtx): Promise<Doctor[]> {
   return doctors.filter((doctor) => doctor.workDays.length && doctor.periods.length);
 }
 
+/** The doctors of the chosen branch; one without a branch is offered in every branch. */
+const atBranch = (doctors: Doctor[], branch: string) => (branch ? doctors.filter((doctor) => !doctor.branchName || doctor.branchName === branch) : doctors);
+
+/** Where to start: the branch, when the doctors are spread over more than one, then the specialty. */
 async function askSpecialty(ctx: ClinicCtx, session: Session, intro: string): Promise<boolean> {
-  const doctors = await bookable(ctx);
-  if (!doctors.length) return false;
+  const all = await bookable(ctx);
+  if (!all.length) return false;
+  const branches = [...new Set(all.map((doctor) => doctor.branchName).filter(Boolean))];
+  const chosen = branches.includes(session.branch) ? session.branch : "";
+  if (branches.length > 1 && !chosen) {
+    await ask(ctx, { ...session, step: "branch", branch: "", specialty: "", doctorId: "" }, `${intro}\nاختر الفرع:`.trim(), [...branches.slice(0, 9).map((name) => ({ id: `cl_b:${name}`, title: name.slice(0, 24) })), AGENT]);
+    return true;
+  }
+  const doctors = atBranch(all, chosen);
+  session = { ...session, branch: chosen };
   const specialties = [...new Set(doctors.map((doctor) => doctor.specialty))];
   if (specialties.length === 1) return askDoctor(ctx, { ...session, specialty: specialties[0] }, intro);
   await ask(ctx, { ...session, step: "specialty" }, `${intro}\nاختر العيادة:`.trim(), [...specialties.slice(0, 9).map((name) => ({ id: `cl_s:${name}`, title: name.slice(0, 24) })), AGENT]);
@@ -145,7 +159,7 @@ async function askSpecialty(ctx: ClinicCtx, session: Session, intro: string): Pr
 }
 
 async function askDoctor(ctx: ClinicCtx, session: Session, intro = ""): Promise<boolean> {
-  const doctors = (await bookable(ctx)).filter((doctor) => doctor.specialty === session.specialty);
+  const doctors = atBranch(await bookable(ctx), session.branch).filter((doctor) => doctor.specialty === session.specialty);
   if (!doctors.length) return askSpecialty(ctx, { ...session, specialty: "" }, intro);
   if (doctors.length === 1) return askDay(ctx, { ...session, doctorId: doctors[0].id }, intro);
   await ask(ctx, { ...session, step: "doctor" }, `${intro}\nاختر الطبيب:`.trim(), [...doctors.slice(0, 9).map((doctor) => ({ id: `cl_d:${doctor.id}`, title: doctor.name.slice(0, 24) })), AGENT]);
@@ -341,6 +355,7 @@ export async function handleClinicReply(ctx: ClinicCtx, reply: { id?: string; te
   }
 
   const next: Session = { ...session, misses: 0 };
+  if (verb === "cl_b") { await askSpecialty(ctx, { ...next, branch: value, specialty: "", doctorId: "" }, ""); return "handled"; }
   if (verb === "cl_s") { await askDoctor(ctx, { ...next, specialty: value, doctorId: "" }); return "handled"; }
   if (verb === "cl_d") {
     const doctor = await getDoctor(ctx.tenantId, value);
@@ -352,7 +367,7 @@ export async function handleClinicReply(ctx: ClinicCtx, reply: { id?: string; te
   if (verb === "cl_tm" && next.date) { await askTime(ctx, next, Number(value) || 0); return "handled"; }
   if (verb === "cl_t" && next.doctorId && next.date) { await askConfirm(ctx, { ...next, time: value }); return "handled"; }
   if (verb === "cl_redo" && next.doctorId) { await askDay(ctx, { ...next, date: "", time: "" }); return "handled"; }
-  if (verb === "cl_back") { await askSpecialty(ctx, { ...next, specialty: "", doctorId: "" }, ""); return "handled"; }
+  if (verb === "cl_back") { await askSpecialty(ctx, { ...next, branch: "", specialty: "", doctorId: "" }, ""); return "handled"; }
   if (verb === "cl_name") { await askName(ctx, next); return "handled"; }
 
   if (verb === "cl_ok" && next.step === "confirm" && next.doctorId && next.date && next.time) {
@@ -365,7 +380,7 @@ export async function handleClinicReply(ctx: ClinicCtx, reply: { id?: string; te
       : await bookAppointment({ tenantId: ctx.tenantId, doctorId: next.doctorId, date: next.date, time: next.time, patientName: next.patientName, patientPhone: ctx.customerPhone, conversationId: ctx.conversationId, bookedBy: "المراجع", now: nowOf(ctx) });
     if (result.ok) {
       await endClinicSession(ctx);
-      await ctx.sendText(`✅ ${next.visitId ? "تم نقل موعدك إلى" : "تم حجز موعدك:"} ${dayTitle(result.visit.date, nowOf(ctx))} الساعة ${timeTitle(result.visit.time)} مع ${result.visit.doctorName}.`);
+      await ctx.sendText(`✅ ${next.visitId ? "تم نقل موعدك إلى" : "تم حجز موعدك:"} ${dayTitle(result.visit.date, nowOf(ctx))} الساعة ${timeTitle(result.visit.time)} مع ${result.visit.doctorName}.${await branchLines(ctx, next.doctorId)}`);
       return "done";
     }
     if (result.reason === "taken" || result.reason === "past" || result.reason === "not_a_slot") {
@@ -386,6 +401,14 @@ export async function handleClinicReply(ctx: ClinicCtx, reply: { id?: string; te
   }
   await ask(ctx, { ...session, misses: session.misses + 1 }, "من فضلك اختر من القائمة:", session.options);
   return "handled";
+}
+
+/** Where to go: the doctor's branch with its address and map, when the clinic wrote them. */
+async function branchLines(ctx: ClinicCtx, doctorId: string): Promise<string> {
+  const doctor = await getDoctor(ctx.tenantId, doctorId);
+  if (!doctor?.branchName) return "";
+  const branch = (await listClinicBranches(ctx.tenantId)).find((item) => item.name === doctor.branchName);
+  return [`\n📍 ${doctor.branchName}`, branch?.address, branch?.mapUrl].filter(Boolean).join("\n");
 }
 
 /** Whether a booking chat of this conversation started after `since` is still open (and when it began). */

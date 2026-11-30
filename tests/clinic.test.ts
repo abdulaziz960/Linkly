@@ -70,6 +70,30 @@ describe("clinic doctors and slots", () => {
   });
 });
 
+describe("clinic branches", () => {
+  it("are the clinic's own, keep their doctors through a rename, and are not deleted under them", async () => {
+    const clinicLib = await import("../lib/clinic");
+    const { listBranches } = await import("../lib/branches");
+    await clinic("c-br1");
+    expect(await clinicLib.saveClinicBranch("c-br1", { name: " " })).toMatchObject({ ok: false });
+    expect(await clinicLib.saveClinicBranch("c-br1", { name: "العليا", mapUrl: "javascript:alert(1)" })).toMatchObject({ ok: false });
+    const saved = await clinicLib.saveClinicBranch("c-br1", { name: "فرع العليا", mapUrl: "https://maps.app.goo.gl/abc" });
+    if (!saved.ok) throw new Error(saved.error);
+    expect(await clinicLib.saveClinicBranch("c-br1", { name: "فرع العليا" })).toMatchObject({ ok: false });
+    // Nothing appears among the shop's branches, and another workspace sees nothing.
+    expect(await listBranches("c-br1")).toEqual([]);
+    expect(await clinicLib.listClinicBranches("c-br2")).toEqual([]);
+    expect(await clinicLib.saveClinicBranch("c-br2", { name: "سرقة" }, saved.branch.id)).toMatchObject({ ok: false });
+
+    const doctor = await clinic("c-br1", { name: "د. فرع", branchName: "فرع العليا" });
+    expect(await clinicLib.saveClinicBranch("c-br1", { name: "فرع العليا الجديد" }, saved.branch.id)).toMatchObject({ ok: true, branch: { doctors: 1 } });
+    expect((await clinicLib.getDoctor("c-br1", doctor.id))!.branchName).toBe("فرع العليا الجديد");
+    expect(await clinicLib.deleteClinicBranch("c-br1", saved.branch.id)).toMatchObject({ ok: false });
+    await clinicLib.saveDoctor("c-br1", { ...doctor, branchName: "" }, doctor.id);
+    expect(await clinicLib.deleteClinicBranch("c-br1", saved.branch.id)).toEqual({ ok: true });
+  });
+});
+
 describe("clinic booking", () => {
   it("refuses a time outside the hours, in the past, or already held", async () => {
     const doctor = await clinic("c-b1");
@@ -161,6 +185,24 @@ describe("booking in the chat", () => {
     expect(await say("تأكيد الحجز")).toBe("done");
     expect(last()).toContain("✅ تم حجز موعدك");
     expect(await listAppointments("c-c1", { from: "2026-11-11", to: "2026-11-11" })).toMatchObject([{ customerName: "سارة", time: "16:00", bookedBy: "المراجع", conversationId: "conv-1" }]);
+  });
+
+  it("asks for the branch first when the doctors are in more than one, and sends its map afterwards", async () => {
+    const { saveClinicBranch } = await import("../lib/clinic");
+    await saveClinicBranch("c-c7", { name: "العليا", address: "شارع التحلية", mapUrl: "https://maps.app.goo.gl/olaya" });
+    await saveClinicBranch("c-c7", { name: "الشمال" });
+    await clinic("c-c7", { name: "د. العليا", branchName: "العليا" });
+    await clinic("c-c7", { name: "د. الشمال", specialty: "جلدية", branchName: "الشمال" });
+    const { bot, ctx, say, last } = await chat("c-c7");
+    await bot.startClinicBooking(ctx, "");
+    expect(last()).toContain("اختر الفرع");
+    await say("العليا");
+    expect(last()).toContain("د. العليا: اختر اليوم"); // only that branch's specialty and doctor
+    expect(last()).not.toContain("د. الشمال");
+    await say("", `cl_day:${THURSDAY}`);
+    await say("", "cl_t:16:00");
+    expect(await say("", "cl_ok")).toBe("done");
+    expect(last()).toContain("📍 العليا\nشارع التحلية\nhttps://maps.app.goo.gl/olaya");
   });
 
   it("books under another name, and offers new times when someone got there first", async () => {

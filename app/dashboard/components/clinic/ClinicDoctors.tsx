@@ -7,6 +7,7 @@ import { useLanguage } from "../../i18n";
 import { clinicSettingsChanged, useClinic } from "../../hooks/use-clinic";
 import VisitReminderCard from "../VisitReminderCard";
 import ClinicModal from "./ClinicModal";
+import ClinicBranchForm, { NEW_BRANCH, type Branch } from "./ClinicBranchForm";
 import { clinicApi, clockLabel, monthDay, riyadhToday, weekdayName } from "./api";
 import styles from "./clinic.module.css";
 
@@ -23,7 +24,8 @@ export default function ClinicDoctors() {
   const { t, language } = useLanguage();
   const clinic = useClinic();
   const [doctors, setDoctors] = useState<Doctor[] | null>(null);
-  const [branches, setBranches] = useState<string[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [addingBranch, setAddingBranch] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [away, setAway] = useState<Doctor | null>(null);
   const [awayDate, setAwayDate] = useState("");
@@ -32,7 +34,7 @@ export default function ClinicDoctors() {
   const days = language === "en" ? DAYS_EN : DAYS_AR;
 
   const load = useCallback(async () => {
-    const result = await clinicApi<{ doctors: Doctor[]; branches: string[] }>("/api/clinic/doctors");
+    const result = await clinicApi<{ doctors: Doctor[]; branches: Branch[] }>("/api/clinic/doctors");
     if (!result.ok) return setError(result.error);
     setDoctors(result.data.doctors);
     setBranches(result.data.branches);
@@ -130,7 +132,17 @@ export default function ClinicDoctors() {
         </>}>
           <label className={styles.label}>{t("اسم الطبيب", "Doctor name")}<input className={styles.field} autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
           <label className={styles.label}>{t("التخصص أو العيادة", "Specialty")}<input className={styles.field} maxLength={24} value={draft.specialty} placeholder={t("مثال: أسنان", "e.g. Dental")} onChange={(event) => setDraft({ ...draft, specialty: event.target.value })} /></label>
-          {branches.length ? <div className={styles.label}>{t("الفرع (اختياري)", "Branch (optional)")}<CustomSelect ariaLabel={t("الفرع", "Branch")} value={draft.branchName} onChange={(branchName) => setDraft({ ...draft, branchName })} options={[{ value: "", label: t("بدون فرع", "No branch") }, ...branches.map((name) => ({ value: name, label: name }))]} /></div> : null}
+          <div className={styles.label}>{t("الفرع (اختياري)", "Branch (optional)")}
+            <div className={styles.actions}>
+              {branches.length || draft.branchName ? (
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  {/* A branch typed before the clinic had its own list stays selectable. */}
+                  <CustomSelect ariaLabel={t("الفرع", "Branch")} value={draft.branchName} onChange={(branchName) => setDraft({ ...draft, branchName })} options={[{ value: "", label: t("بدون فرع", "No branch") }, ...[...new Set([...branches.map((branch) => branch.name), ...(draft.branchName ? [draft.branchName] : [])])].map((name) => ({ value: name, label: name }))]} />
+                </div>
+              ) : null}
+              <button type="button" className="btn" onClick={() => setAddingBranch(true)}>{t("＋ إضافة فرع", "＋ Add branch")}</button>
+            </div>
+          </div>
           <div className={styles.label}>{t("أيام العمل", "Working days")}
             <div className={styles.chips} style={{ justifyContent: "flex-start" }} role="group" aria-label={t("أيام العمل", "Working days")}>
               {days.map((name, index) => <button key={name} type="button" className={styles.chip} aria-pressed={draft.workDays.includes(index)} onClick={() => setDraft({ ...draft, workDays: draft.workDays.includes(index) ? draft.workDays.filter((day) => day !== index) : [...draft.workDays, index] })}>{name}</button>)}
@@ -148,6 +160,9 @@ export default function ClinicDoctors() {
           {error ? <p role="alert" className={styles.error}>{error}</p> : null}
         </ClinicModal>
       ) : null}
+
+      {/* Opened over the doctor's window; the new branch is chosen for the doctor being edited. */}
+      {draft && addingBranch ? <ClinicBranchForm branch={NEW_BRANCH} onClose={() => setAddingBranch(false)} onSaved={(saved) => { setAddingBranch(false); setBranches((current) => [...current, saved]); setDraft((current) => (current ? { ...current, branchName: saved.name } : current)); }} /> : null}
 
       {away ? (
         <ClinicModal title={t(`إجازة ${away.name}`, `${away.name}: days away`)} onClose={() => { setAway(null); setNotice(""); }}>
