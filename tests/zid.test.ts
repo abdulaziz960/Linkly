@@ -39,7 +39,9 @@ afterAll(async () => {
 
 const zidOrder = (overrides: Record<string, unknown> = {}) => ({
   id: 7001,
-  code: "100245",
+  invoice_number: 100245,
+  code: "fRezGVFE13",
+  order_url: "https://store.zid.store/o/fRezGVFE13/inv",
   order_status: { code: "indelivery", name: "جاري التوصيل" },
   customer: { name: "سارة العتيبي", mobile: "0500000111", email: "a@b.sa" },
   order_total: 350,
@@ -60,6 +62,15 @@ describe("Zid status mapping", () => {
 });
 
 describe("Zid normalising and trust", () => {
+  it("names an order by its number, never by the random code in its page address", async () => {
+    const { normalizeZidOrder } = await import("../lib/zid");
+    const { renderOrderText } = await import("../lib/store-engine");
+    // A new order as Zid sends it: no shipment yet, so the order page is the link to follow.
+    const order = normalizeZidOrder(zidOrder({ id: 62451877, invoice_number: undefined, shipping: {} }))!;
+    expect(order).toMatchObject({ reference: "62451877", trackingUrl: "", orderUrl: "https://store.zid.store/o/fRezGVFE13/inv" });
+    expect(renderOrderText("{{order}}{{link}}", order)).toBe("62451877\nتفاصيل الطلب: https://store.zid.store/o/fRezGVFE13/inv");
+  });
+
   it("normalises an order, whether wrapped or at the top level", async () => {
     const { normalizeZidOrder } = await import("../lib/zid");
     const expected = { id: "7001", reference: "100245", statusSlug: "indelivery", customerPhone: "966500000111", total: 350, currency: "SAR", trackingNumber: "TRK1", trackingUrl: "https://track.example/TRK1", shippingCompany: "سمسا" };

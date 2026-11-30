@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "crypto";
+import { createHash, createHmac, randomInt, timingSafeEqual } from "crypto";
 import { readStoreTokens, saveStoreTokens } from "./store-connections";
 import { storePhone, type StoreCart, type StoreEvent, type StoreOrder } from "./salla";
 
@@ -22,7 +22,8 @@ export const ZID_TOKEN_URL = "https://oauth.zid.sa/oauth/token";
 export const ZID_API = "https://api.zid.sa/v1";
 
 /** Events we subscribe each connected store to. The event name travels in our own callback URL. */
-export const ZID_EVENTS = ["order.create", "order.status.update", "order.payment_status.update", "abandoned_cart.created"] as const;
+export const ZID_UNINSTALL_EVENT = "app.market.application.uninstall";
+export const ZID_EVENTS = ["order.create", "order.status.update", "order.payment_status.update", "abandoned_cart.created", ZID_UNINSTALL_EVENT] as const;
 export type ZidEvent = (typeof ZID_EVENTS)[number];
 
 type Json = Record<string, unknown>;
@@ -149,14 +150,15 @@ async function zidRequest(tenantId: string, method: "GET" | "POST", path: string
 }
 
 /** Who the connected store is, straight after the OAuth redirect (uses the fresh pair, not the saved one). */
-export async function fetchZidStore(pair: ZidTokenPair): Promise<{ id: string; name: string } | null> {
+export async function fetchZidStore(pair: ZidTokenPair): Promise<{ id: string; name: string; email: string; ownerName: string } | null> {
   try {
     const response = await fetch(`${ZID_API}/managers/account/profile`, { headers: headersFor(pair), signal: AbortSignal.timeout(10000) });
     const payload = obj(await response.json().catch(() => null));
-    const store = obj(obj(payload.user).store);
+    const user = obj(payload.user);
+    const store = obj(user.store);
     const id = first(store.id, store.uuid);
     if (!response.ok || !id) return null;
-    return { id, name: first(store.title, store.name, obj(payload.user).name) };
+    return { id, name: first(store.title, store.name, user.name), email: first(user.email, store.email).toLowerCase(), ownerName: first(user.name) };
   } catch {
     return null;
   }
@@ -174,13 +176,14 @@ export function normalizeZidOrder(raw: unknown): StoreOrder | null {
   const customer = obj(order.customer);
   const shipping = obj(order.shipping);
   const method = obj(shipping.method);
-  const tracking = obj(shipping.tracking ?? order.tracking);
+  const tracking = obj(method.tracking ?? shipping.tracking ?? order.tracking);
   const total = obj(order.order_total ?? order.total);
   const statusCode = first(status.code, status.slug, typeof order.order_status === "string" ? order.order_status : "");
   return {
     id,
-    // The number the customer knows is the order's "code"; fall back to the id.
-    reference: first(order.code, order.order_number, id),
+    // The number the merchant and the customer see is the invoice number (the same as the id). "code" is a random
+    // string used in the order page's address, not an order number.
+    reference: first(order.invoice_number, order.order_number, id),
     statusSlug: statusCode.toLowerCase(),
     statusLabel: first(status.name, status.display, statusCode),
     customerName: first(customer.name, [str(customer.first_name), str(customer.last_name)].filter(Boolean).join(" ")),
@@ -189,21 +192,24 @@ export function normalizeZidOrder(raw: unknown): StoreOrder | null {
     currency: first(order.currency_code, obj(order.currency).code, total.currency, order.currency) || "SAR",
     trackingNumber: first(tracking.number, tracking.tracking_number, shipping.tracking_number, method.tracking_number, order.tracking_number),
     trackingUrl: first(tracking.url, tracking.tracking_url, shipping.tracking_url, shipping.url, method.tracking_url, order.tracking_url),
-    shippingCompany: first(method.name, shipping.company, shipping.courier, order.shipping_company)
+    shippingCompany: first(method.name, shipping.company, shipping.courier, order.shipping_company),
+    orderUrl: first(order.order_url)
   };
 }
 
 export function normalizeZidCart(raw: unknown): StoreCart | null {
   const root = obj(raw);
-  const cart = Object.keys(obj(root.cart)).length ? obj(root.cart) : root;
+  // The view response wraps it as { abandoned_cart }, with the customer as flat customer_* fields.
+  const wrapped = obj(root.abandoned_cart ?? root.cart);
+  const cart = Object.keys(wrapped).length ? wrapped : root;
   const id = first(cart.id, cart.cart_id);
   if (!id) return null;
   const customer = obj(cart.customer);
   const total = obj(cart.cart_total ?? cart.total);
   return {
     id,
-    customerName: first(customer.name, [str(customer.first_name), str(customer.last_name)].filter(Boolean).join(" ")),
-    customerPhone: storePhone(customer.mobile_code ?? customer.country_code, first(customer.mobile, customer.phone)),
+    customerName: first(cart.customer_name, customer.name, [str(customer.first_name), str(customer.last_name)].filter(Boolean).join(" ")),
+    customerPhone: storePhone(customer.mobile_code ?? customer.country_code, first(cart.customer_mobile, customer.mobile, customer.phone)),
     total: num(total.value) || num(total.amount) || num(cart.cart_total) || num(cart.total),
     currency: first(cart.currency_code, obj(cart.currency).code, total.currency) || "SAR",
     url: first(cart.url, cart.cart_url, cart.checkout_url, cart.link, cart.recovery_url)
@@ -212,8 +218,15 @@ export function normalizeZidCart(raw: unknown): StoreCart | null {
 
 // ---------- webhook trust ----------
 
+/** The same secrets, in the same order, as the session signing (lib/auth.ts): production sets OAUTH_STATE_SECRET only. */
+function webhookSecret(): string {
+  return process.env.ZID_WEBHOOK_SECRET?.trim() || process.env.AUTH_SECRET?.trim() || process.env.OAUTH_STATE_SECRET?.trim() || "";
+}
+
 function webhookKey(): string {
-  const secret = process.env.ZID_WEBHOOK_SECRET || process.env.AUTH_SECRET || "";
+  const secret = webhookSecret();
+  // Never sign with an empty secret: anyone could compute that signature.
+  if (!secret) throw new Error("ZID_WEBHOOK_SECRET, AUTH_SECRET or OAUTH_STATE_SECRET must be configured");
   return createHash("sha256").update(`zid-webhook:${secret}`).digest("hex");
 }
 
@@ -223,7 +236,7 @@ export function signZidWebhook(tenantId: string, event: string): string {
 }
 
 export function verifyZidWebhook(tenantId: string, event: string, signature: string): boolean {
-  if (!tenantId || !event || !signature || !(process.env.ZID_WEBHOOK_SECRET || process.env.AUTH_SECRET)) return false;
+  if (!tenantId || !event || !signature || !webhookSecret()) return false;
   const expected = signZidWebhook(tenantId, event);
   return expected.length === signature.length && timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
 }
@@ -244,7 +257,7 @@ export function parseZidWebhook(event: string, body: unknown): StoreEvent {
     if (order) return { type: event === "order.create" ? "order.created" : "order.status.updated", merchantId: "", order };
   }
   if (event === "abandoned_cart.created") {
-    const cart = normalizeZidCart(payload.cart ?? payload.data ?? payload);
+    const cart = normalizeZidCart(payload.abandoned_cart ?? payload.cart ?? payload.data ?? payload);
     if (cart) return { type: "abandoned.cart", merchantId: "", cart };
   }
   return { type: "ignored", merchantId: "", event };
@@ -254,19 +267,14 @@ export function parseZidWebhook(event: string, body: unknown): StoreEvent {
 
 /** Subscribes the connected store to our events. Returns how many subscriptions Zid accepted. */
 export async function subscribeZidWebhooks(tenantId: string, origin: string): Promise<{ accepted: number; failed: number }> {
-  let accepted = 0;
-  let failed = 0;
-  for (const event of ZID_EVENTS) {
-    const result = await zidRequest(tenantId, "POST", "/managers/webhooks", {
-      event,
-      target_url: zidWebhookUrl(origin, tenantId, event),
-      original_id: `linkly-${event}`,
-      subscriber: "linkly"
-    });
-    if (result.ok) accepted += 1;
-    else failed += 1;
-  }
-  return { accepted, failed };
+  const results = await Promise.all(ZID_EVENTS.map((event) => zidRequest(tenantId, "POST", "/managers/webhooks", {
+    event,
+    target_url: zidWebhookUrl(origin, tenantId, event),
+    original_id: `linkly-${event}`,
+    subscriber: "linkly"
+  })));
+  const accepted = results.filter((result) => result.ok).length;
+  return { accepted, failed: results.length - accepted };
 }
 
 export async function fetchZidOrder(tenantId: string, orderId: string): Promise<StoreOrder | null> {
@@ -398,6 +406,6 @@ export async function createZidCoupon(tenantId: string, input: { code: string; p
 export function uniqueCouponCode(): string {
   const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
   let out = "";
-  for (let index = 0; index < 6; index += 1) out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  for (let index = 0; index < 6; index += 1) out += alphabet[randomInt(alphabet.length)];
   return `LK-${out}`;
 }

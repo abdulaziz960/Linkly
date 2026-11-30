@@ -56,6 +56,35 @@ async function seedConversation(params: { id: string; assignee: string; lastDire
 }
 
 describe("escalateUnansweredConversations", () => {
+  it("does not escalate a customer who only closed the chat, but does when the same word accepts an offer", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { escalateUnansweredConversations } = await import("../lib/response-sla");
+    for (const [id, reply] of [["conv-sla-closing", "تم تأكيد طلبك"], ["conv-sla-accepting", "تبي نحجز لك الموعد؟"]]) {
+      await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+      await prisma.message.update({ where: { id: `msg-${id}` }, data: { text: "تمام" } });
+      await prisma.message.create({ data: { id: `reply-${id}`, conversationId: id, direction: "out", text: reply, time: "00:00", createdAt: new Date(Date.now() - 50 * 60000).toISOString() } });
+    }
+
+    await escalateUnansweredConversations();
+
+    const escalatedFor = async (id: string) => (await prisma.conversation.findUnique({ where: { id } }))?.escalatedForMessageId;
+    expect(await escalatedFor("conv-sla-closing")).toBe("");
+    expect(await escalatedFor("conv-sla-accepting")).toBe("msg-conv-sla-accepting");
+  });
+
+  it("takes an earlier escalation of a closing message out of the escalated list, leaving the thread as it was", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { getConversations } = await import("../lib/database");
+    const id = "conv-sla-old-closing";
+    await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+    await prisma.message.update({ where: { id: `msg-${id}` }, data: { text: "يعطيك العافية" } });
+    await prisma.conversation.update({ where: { id }, data: { escalatedForMessageId: `msg-${id}` } });
+
+    const conversation = (await getConversations(tenantId)).find((item) => item.id === id);
+    expect(conversation?.isEscalated).toBeUndefined();
+    expect(conversation?.messages).toHaveLength(1);
+  });
+
   it("escalates a conversation whose last (inbound) message has gone unanswered past the SLA window", async () => {
     const { prisma } = await import("../lib/prisma");
     const { escalateUnansweredConversations } = await import("../lib/response-sla");

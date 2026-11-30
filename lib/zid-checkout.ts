@@ -129,7 +129,7 @@ export async function createZidOrder(tenantId: string, input: ZidOrderInput): Pr
   const orderId = str(order.id);
   const paymentLink = str(order.payment_link);
   if (!orderId) return { ok: false, message: "لم ترجع زد رقم الطلب" };
-  return { ok: true, orderId, code: str(order.code) || orderId, paymentLink };
+  return { ok: true, orderId, code: str(order.invoice_number) || orderId, paymentLink };
 }
 
 /** Whether Zid says this order is paid (the delivery body is never trusted: the order is re-read). */

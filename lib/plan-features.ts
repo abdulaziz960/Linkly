@@ -15,6 +15,7 @@
 // built entirely from its live numbers, instead of showing nothing.
 
 import { parseAllowedChannels, channelLabel } from "./channel-catalog";
+import { isHiddenChannel } from "./product-availability";
 import { isUnlimitedMessageQuota, messageQuotaLabel } from "./message-quota";
 import { isViewLockedForPlan } from "./plan-access";
 import { emailPromotionCreditsForPlan, emailPromotionCreditLabel } from "./plan-email-promotions";
@@ -80,8 +81,8 @@ export const planFeatures: Record<string, PlanFeatures> = {
     custom: true,
     audience: { ar: "تواصل معنا واختر المزايا والقنوات والحدود التي تحتاجها، ونصدر لك عرض سعر خاص بما طلبته.", en: "Contact us, pick the features, channels and limits you need, and we'll send you a quote for exactly that." },
     items: {
-      ar: ["عدد المستخدمين حسب الاتفاق", "كل القنوات المتاحة: واتساب وإنستقرام وتيليجرام وفيسبوك وجيميل ويوتيوب ولينكدإن وسناب وSMS وغيرها", "رسائل تسويقية وحملات متكررة بلا حدود", "1,000 بريد تسويقي شهريًا أو حسب الاتفاق", "شرائح عملاء متقدمة وتقارير وتصدير Excel", "أتمتة وبوت بخطوات وعقد بلا حدود", "كتالوج المنتجات والشراء من واتساب بعدد تحدده", "الفروع وإرسال أقرب فرع بعدد تحدده", "قاعدة المعرفة ومساعد AI بحدود تناسبك", "التصعيد التلقائي للمحادثات", "تكامل سلة وزد (شوبيفاي قريبًا)", "إرسال أحداث التحويل إلى ميتا وسناب شات وتيك توك", "واجهة API وWebhooks وتكاملات", "علامة تجارية مخصّصة (White-label)", "مدير حساب مخصص ودعم VIP فوري"],
-      en: ["Number of users by agreement", "Every available channel: WhatsApp, Instagram, Telegram, Facebook, Gmail, YouTube, LinkedIn, Snapchat, SMS and more", "Unlimited marketing messages and recurring campaigns", "1,000 promotional emails/month or by agreement", "Advanced customer segments, reports and Excel export", "Automation and bots with unlimited steps and nodes", "Product catalog and buying on WhatsApp, sized to you", "Branches and nearest-branch replies, sized to you", "Knowledge base and AI assistant with limits that fit you", "Automatic conversation escalation", "Salla and Zid integrations (Shopify coming soon)", "Conversion events to Meta, Snapchat and TikTok", "Developer API, webhooks and integrations", "Custom white-label branding", "Dedicated account manager and instant VIP support"]
+      ar: ["عدد المستخدمين حسب الاتفاق", "كل القنوات المتاحة: واتساب وإنستقرام وتيليجرام وفيسبوك وجيميل وسناب وغيرها", "رسائل تسويقية وحملات متكررة بلا حدود", "1,000 بريد تسويقي شهريًا أو حسب الاتفاق", "شرائح عملاء متقدمة وتقارير وتصدير Excel", "أتمتة وبوت بخطوات وعقد بلا حدود", "كتالوج المنتجات والشراء من واتساب بعدد تحدده", "الفروع وإرسال أقرب فرع بعدد تحدده", "قاعدة المعرفة ومساعد AI بحدود تناسبك", "التصعيد التلقائي للمحادثات", "تكامل سلة وزد (شوبيفاي قريبًا)", "إرسال أحداث التحويل إلى ميتا وسناب شات وتيك توك", "واجهة API وWebhooks وتكاملات", "علامة تجارية مخصّصة (White-label)", "مدير حساب مخصص ودعم VIP فوري"],
+      en: ["Number of users by agreement", "Every available channel: WhatsApp, Instagram, Telegram, Facebook, Gmail, Snapchat and more", "Unlimited marketing messages and recurring campaigns", "1,000 promotional emails/month or by agreement", "Advanced customer segments, reports and Excel export", "Automation and bots with unlimited steps and nodes", "Product catalog and buying on WhatsApp, sized to you", "Branches and nearest-branch replies, sized to you", "Knowledge base and AI assistant with limits that fit you", "Automatic conversation escalation", "Salla and Zid integrations (Shopify coming soon)", "Conversion events to Meta, Snapchat and TikTok", "Developer API, webhooks and integrations", "Custom white-label branding", "Dedicated account manager and instant VIP support"]
     }
   }
 };
@@ -100,7 +101,8 @@ export type PlanNumbers = {
 export function buildPlanDynamicItems(plan: PlanNumbers, lang: "ar" | "en", options: { skipQuota?: boolean } = {}): string[] {
   const usersLine = usersLabel(plan.employeeLimit, lang, true);
 
-  const parsedChannels = parseAllowedChannels(plan.allowedChannels);
+  const allowed = parseAllowedChannels(plan.allowedChannels);
+  const parsedChannels = allowed === "*" ? allowed : allowed.filter((key) => !isHiddenChannel(key));
   const channelsLine = parsedChannels === "*" || parsedChannels.length === 0
     ? (lang === "ar" ? "كل القنوات المتاحة بالمنصة" : "Every channel on the platform")
     : parsedChannels.length > 4

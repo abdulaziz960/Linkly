@@ -12,6 +12,7 @@ import type { ConversationChannel, ConversationChannelFilter, ViewKey } from "..
 import { navItems, navItemLabelsEn } from "../data/navigation";
 import { ChannelIcon } from "../views/SettingsView";
 import { usePlanAccess } from "../plan-access-context";
+import { useClinic } from "../hooks/use-clinic";
 
 type DashboardSidebarProps = {
   activeView: ViewKey;
@@ -104,6 +105,7 @@ export default function DashboardSidebar({
   onToggleExpanded
 }: DashboardSidebarProps) {
   const { promptForView } = usePlanAccess();
+  const clinic = useClinic(allowedViews.includes("pipeline"));
   const [navigationSearchOpen, setNavigationSearchOpen] = useState(false);
   const [navigationSearch, setNavigationSearch] = useState("");
   const [sidebarTooltip, setSidebarTooltip] = useState<SidebarTooltipState | null>(null);
@@ -209,6 +211,7 @@ export default function DashboardSidebar({
     item.key === "reports" && mergedOperations ? (isEnglish ? "Reports & operations" : "التقارير والعمليات")
       : item.key === "ai" && mergedAi ? (isEnglish ? "AI assistant & knowledge base" : "مساعد AI وقاعدة المعرفة")
       : item.key === "catalog" && catalogPair ? (isEnglish ? "Catalog & branches" : "الكتالوج والفروع")
+      : item.key === "contacts" && clinic.enabled && leadsInContacts ? (isEnglish ? "Customers, appointments & tags" : "العملاء والمواعيد والوسوم")
       : item.key === "contacts" && (mergedContacts || leadsInContacts) ? (isEnglish ? "Customers, leads & tags" : "العملاء والعملاء المحتملون والوسوم")
       : item.key === "campaigns" && partOf("emailPromotions", "campaigns") ? (isEnglish ? "Campaigns & email promotions" : "الحملات والعروض البريدية")
       : item.key === "bot" && partOf("automations", "bot") ? (isEnglish ? "Auto reply & automations" : "الرد الآلي والأتمتة")

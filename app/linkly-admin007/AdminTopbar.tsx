@@ -44,6 +44,7 @@ export default function AdminTopbar({ onOpenMenu, user }: { onOpenMenu: () => vo
   const crumbs = breadcrumbsFor(pathname);
   const { permissions } = useAdminPermissions();
   const quickActions = QUICK_ACTIONS.filter((action) => canAccessPath(permissions, action.href.split("?")[0]));
+  const canOpenWorkspace = canAccessPath(permissions, "/dashboard");
 
   async function signOut() {
     if (signingOut) return;
@@ -84,13 +85,15 @@ export default function AdminTopbar({ onOpenMenu, user }: { onOpenMenu: () => vo
 
       <GlobalSearch />
 
-      <Link href="/dashboard?view=inbox" className="ds-btn" data-variant="secondary" aria-label="فتح لوحة المحادثات">
-        <Icon name="message" size={16} /><span className="ds-hide-sm">المحادثات</span>
-      </Link>
+      {canOpenWorkspace ? (
+        <Link href="/dashboard?view=inbox" className="ds-btn" data-variant="secondary" aria-label="فتح لوحة المحادثات">
+          <Icon name="message" size={16} /><span className="ds-hide-sm">المحادثات</span>
+        </Link>
+      ) : null}
 
       {quickActions.length > 0 ? (
       <div className="ds-popover-wrap" ref={quickRef}>
-        <button type="button" className="ds-btn" data-variant="primary" onClick={() => setQuickOpen((open) => !open)} aria-haspopup="menu" aria-expanded={quickOpen}>
+        <button type="button" className="ds-btn" data-variant="primary" onClick={() => setQuickOpen((open) => !open)} aria-label="إجراء سريع" aria-haspopup="menu" aria-expanded={quickOpen}>
           <Icon name="plus" size={16} /><span className="ds-hide-sm">إجراء سريع</span>
         </button>
         {quickOpen ? (
@@ -120,7 +123,7 @@ export default function AdminTopbar({ onOpenMenu, user }: { onOpenMenu: () => vo
                 <small>مدير المنصة</small>
               </div>
             </div>
-            <Link href="/dashboard?view=inbox" role="menuitem" className="ds-menu-item"><Icon name="message" size={17} />لوحة المحادثات</Link>
+            {canOpenWorkspace ? <Link href="/dashboard?view=inbox" role="menuitem" className="ds-menu-item"><Icon name="message" size={17} />لوحة المحادثات</Link> : null}
             <Link href="/linkly-admin007/settings" role="menuitem" className="ds-menu-item"><Icon name="settings" size={17} />إعدادات الحساب</Link>
             <button type="button" role="menuitem" className="ds-menu-item" onClick={toggle}>
               <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />{theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن"}

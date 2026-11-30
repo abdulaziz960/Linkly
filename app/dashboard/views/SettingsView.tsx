@@ -7,6 +7,7 @@ import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "re
 import type { IntegrationSettings } from "../types";
 import { KpiRow, PageHero } from "../components/PageHero";
 import { useLanguage } from "../i18n";
+import { isHiddenChannel } from "../../../lib/product-availability";
 import { usePlanAccess } from "../plan-access-context";
 import WhatsAppDisplayName from "../components/WhatsAppDisplayName";
 import BusinessVerificationCard from "../components/BusinessVerificationCard";
@@ -596,7 +597,8 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
   // Temporarily locked while these channels are paused for rework - the
   // underlying integrations stay intact, they're just hidden from new
   // connections for now.
-  const temporarilyLockedChannelIds = new Set<ChannelId>(["google_maps", "linkedin"]);
+  // YouTube and SMS are being finished too (lib/product-availability.ts); a workspace that already connected one keeps its card.
+  const temporarilyLockedChannelIds = new Set<ChannelId>(["google_maps", "linkedin", ...(["youtube", "sms"] as const).filter((id) => !isChannelConnected(id))]);
 
   function goToChannelSetup(channelId: SelectableChannelId) {
     setSelectedChannel(channelId);
@@ -1482,12 +1484,15 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
             <p>{t("اختر الخدمة التي تريد ربطها مع المنصة.", "Choose the service you want to connect to the platform.")}</p>
           </div>
           <div className="channel-grid">
-            {channels.map((channel) => (
+            {channels.map((channel) => {
+              // A channel being finished shows in the picker too, with its lock.
+              const soon = isHiddenChannel(channel.id) && temporarilyLockedChannelIds.has(channel.id);
+              return (
               <button
-                className={`channel-card ${channel.id === selectedChannel ? "selected" : ""} ${channel.active ? "" : "disabled"} ${planLockedChannel(channel.id) ? "plan-locked" : ""}`}
+                className={`channel-card ${channel.id === selectedChannel ? "selected" : ""} ${channel.active && !soon ? "" : "disabled"} ${planLockedChannel(channel.id) ? "plan-locked" : ""}`}
                 key={channel.id}
                 type="button"
-                disabled={!channel.active}
+                disabled={!channel.active || soon}
                 onClick={() => {
                   const lockedKey = planLockedChannel(channel.id);
                   if (lockedKey) {
@@ -1507,9 +1512,10 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
                   <ChannelIcon id={channel.id} />
                 </span>
                 <b>{channel.title}</b>
-                <small>{channel.description}</small>
+                <small>{soon ? `🔒 ${t("قريباً", "Coming soon")}` : channel.description}</small>
               </button>
-            ))}
+              );
+            })}
           </div>
         </div>
       );

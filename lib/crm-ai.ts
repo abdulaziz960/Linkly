@@ -3,6 +3,8 @@ import { prisma } from "./prisma";
 import { AI_NO_ANSWER } from "./ai-provider";
 import { findKbContext } from "./knowledge-base";
 import { humanHasJoined, sendBotText } from "./bot-engine";
+import { isWhatsAppReplyWindowExpired, sendWhatsAppUploadedMedia } from "./whatsapp-send";
+import { loadAutomationMedia } from "./automation-media";
 import { runWorkspaceAi, getPublicAiSettings } from "./workspace-ai";
 import { getAiTone } from "./ai-tone";
 import { toneLine } from "./ai-tone-options";
@@ -10,6 +12,7 @@ import { textSimilarity } from "./text-similarity";
 import { formatMessageTime } from "./time";
 import { listProjects, matchProject, projectProfileText, type CrmProject } from "./crm-projects";
 import { listUnits, matchUnit, setConversationUnit, unitsBrief, type CrmUnit } from "./crm-units";
+import { isClinic } from "./clinic";
 import { AI_BOOKER, availableDays, bookVisit, isValidDate, isValidTime, todayInRiyadh, upcomingVisitForCustomer, type DayAvailability } from "./crm-visits";
 
 /**
@@ -65,6 +68,8 @@ function ensureTables() {
       started_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`);
+    // The id of the project brochure already sent in this chat, so it is never sent twice; added after the table first shipped.
+    await prisma.$executeRawUnsafe(`ALTER TABLE crm_ai_threads ADD COLUMN brochure_sent TEXT NOT NULL DEFAULT ''`).catch(() => undefined);
   })().catch((error) => {
     ready = null;
     throw error;
@@ -152,11 +157,11 @@ export async function startPlatformLeadAi(tenantId: string, conversationId: stri
   }
 }
 
-type Thread = { conversation_id: string; employee: string; active: number; replies: number; lock_until: string; started_at: string };
+type Thread = { conversation_id: string; employee: string; active: number; replies: number; lock_until: string; started_at: string; brochure_sent: string };
 
 async function readThread(conversationId: string): Promise<Thread | null> {
   await ensureTables();
-  const rows = await prisma.$queryRaw<Thread[]>`SELECT conversation_id, employee, active, replies, lock_until, started_at FROM crm_ai_threads WHERE conversation_id = ${conversationId} LIMIT 1`;
+  const rows = await prisma.$queryRaw<Thread[]>`SELECT conversation_id, employee, active, replies, lock_until, started_at, brochure_sent FROM crm_ai_threads WHERE conversation_id = ${conversationId} LIMIT 1`;
   return rows[0] ?? null;
 }
 
@@ -187,7 +192,9 @@ async function addNote(conversationId: string, text: string) {
  */
 export async function startCrmAiThread(tenantId: string, conversationId: string, employee: string): Promise<boolean> {
   const settings = await getCrmAiSettings(tenantId);
-  if (!settings.enabled) return false;
+  // A clinic books against doctors' time slots (lib/clinic.ts); the sales assistant speaks as a real-estate
+  // sales team and books bare visits, so it stays off for clinics.
+  if (!settings.enabled || (await isClinic(tenantId))) return false;
   const now = new Date().toISOString();
   const existing = await readThread(conversationId);
   if (existing) {
@@ -220,11 +227,15 @@ export async function buildProjectDossier(tenantId: string, conversationId: stri
 
   const lines: string[] = [];
   // What the customer is asking about now wins over what the form said (they may switch project mid-chat).
-  const project = matchProject(profiles, customerTexts.slice(-2).join("\n")) ?? matchProject(profiles, leadText);
+  // A workspace with one active project has nothing to disambiguate: the customer never has to name it.
+  const activeProjects = profiles.filter((profile) => profile.active);
+  const project = matchProject(profiles, customerTexts.slice(-2).join("\n")) ?? matchProject(profiles, leadText) ?? (activeProjects.length === 1 ? activeProjects[0] : null);
   const units = project ? await listUnits(tenantId, project.id) : [];
   if (project) {
     lines.push(projectProfileText(project));
     if (units.length) lines.push(unitsBrief(units));
+    else lines.push("No unit stock is recorded for this project: do not state which units are available or sold. Describe the project from the details above, ask which unit type / budget the customer wants, and use NOTE for the employee to confirm availability.");
+    if (!project.details && !project.priceText && !project.location) lines.push("This project's profile has no details yet: do not invent any. Ask what the customer needs and hand off with HANDOFF if they ask for specifics.");
   } else if (profiles.some((profile) => profile.active)) {
     lines.push(`The business has these projects (the customer has not said clearly which one): ${profiles.filter((profile) => profile.active).map((profile) => profile.name).join("، ")}. Ask which one they mean before giving details.`);
   } else {
@@ -275,6 +286,11 @@ export function scheduleBrief(today: string, days: DayAvailability[], existing: 
   ].join("\n");
 }
 
+/** Whether the model asked for the project's brochure to be sent along with this reply. */
+export function wantsBrochure(raw: string): boolean {
+  return raw.split("\n").some((line) => /^\s*BROCHURE\s*$/i.test(line));
+}
+
 /** Splits the model output into the customer-facing text, an employee note, a booking request and a handoff reason. */
 export function parseSalesReply(raw: string): { text: string; note: string; handoff: string | null; book: { date: string; time: string } | null; unit: string | null } {
   const lines = raw.trim().split("\n");
@@ -288,6 +304,7 @@ export function parseSalesReply(raw: string): { text: string; note: string; hand
       unit = unitMatch[1].trim();
       continue;
     }
+    if (/^\s*BROCHURE\s*$/i.test(line)) continue; // read by wantsBrochure; never shown to the customer
     const noteMatch = /^\s*NOTE\s*:\s*(.+)$/i.exec(line);
     const bookMatch = /^\s*BOOK\s*:\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*$/i.exec(line);
     if (noteMatch) noteLines.push(noteMatch[1].trim());
@@ -295,11 +312,18 @@ export function parseSalesReply(raw: string): { text: string; note: string; hand
       if (isValidDate(bookMatch[1]) && isValidTime(bookMatch[2])) book = { date: bookMatch[1], time: bookMatch[2] };
     } else keep.push(line);
   }
-  const text = keep.join("\n").trim();
   const note = noteLines.join(" ").slice(0, 400);
-  const handoff = /^\s*HANDOFF\b/i.test(text) ? text.replace(/^\s*HANDOFF\s*:?\s*/i, "").trim() || "طلب العميل موظفًا" : null;
-  if (text.includes(AI_NO_ANSWER)) return { text: "", note, handoff: handoff ?? "لا توجد إجابة موثوقة", book: null, unit: null };
-  return { text: handoff ? "" : text, note, handoff, book: handoff ? null : book, unit: handoff ? null : unit };
+  // A HANDOFF line anywhere is an instruction for the system, never customer text. Alone it hands the chat over; after a
+  // normal reply (the model mixed the two) that reply is still sent and the chat is handed over right after it.
+  const handoffAt = keep.findIndex((line) => /^\s*HANDOFF\b/i.test(line));
+  if (handoffAt >= 0) {
+    const reply = keep.slice(0, handoffAt).join("\n").trim();
+    const reason = keep.slice(handoffAt).join(" ").replace(/^\s*HANDOFF\s*:?\s*/i, "").replace(/\s+/g, " ").trim() || "طلب العميل موظفًا";
+    return { text: reply, note, handoff: reason, book: null, unit: null };
+  }
+  const text = keep.join("\n").trim();
+  if (text.includes(AI_NO_ANSWER)) return { text: "", note, handoff: "لا توجد إجابة موثوقة", book: null, unit: null };
+  return { text, note, handoff: null, book, unit };
 }
 
 /**
@@ -309,6 +333,10 @@ export function parseSalesReply(raw: string): { text: string; note: string; hand
 export async function handleCrmAiReply(input: { tenantId: string; conversationId: string; phone: string }): Promise<boolean> {
   const thread = await readThread(input.conversationId);
   if (!thread || thread.active !== 1) return false;
+  if (await isClinic(input.tenantId)) {
+    await endThread(input.conversationId, "clinic");
+    return false;
+  }
 
   // A team member answered since this AI session began: the AI stays out - the customer never gets both.
   if (await humanHasJoined(input.conversationId, thread.started_at)) {
@@ -359,7 +387,13 @@ export async function handleCrmAiReply(input: { tenantId: string; conversationId
       customerName: conversation.customer.name,
       language: "ar",
       operation: "reply",
-      salesPersona: { employee: thread.employee || "فريق المبيعات", company: subscription?.companyName || "الشركة", projectInfo: dossier.text, schedule: scheduleBrief(today, days, existingVisit) }
+      salesPersona: {
+        employee: thread.employee || "فريق المبيعات",
+        company: subscription?.companyName || "الشركة",
+        projectInfo: dossier.text,
+        schedule: scheduleBrief(today, days, existingVisit),
+        ...(dossier.project?.brochureId ? { brochure: { name: dossier.project.brochureName || "Brochure", sent: thread.brochure_sent === dossier.project.brochureId } } : {})
+      }
     });
 
     const raw = result.suggestion?.trim();
@@ -371,7 +405,7 @@ export async function handleCrmAiReply(input: { tenantId: string; conversationId
     }
 
     const parsed = parseSalesReply(raw);
-    if (parsed.handoff) {
+    if (parsed.handoff && !parsed.text) {
       await handOver(parsed.handoff);
       return true;
     }
@@ -414,6 +448,30 @@ export async function handleCrmAiReply(input: { tenantId: string; conversationId
       await endThread(input.conversationId, "send_failed");
       return true;
     }
+    // The model asked for the project's brochure: send the document once per chat, right after the text.
+    const brochureId = dossier.project?.brochureId ?? "";
+    if (brochureId && wantsBrochure(raw) && thread.brochure_sent !== brochureId && !(await isWhatsAppReplyWindowExpired(input.conversationId, false))) {
+      const media = await loadAutomationMedia(input.tenantId, brochureId);
+      if (media?.kind === "document") {
+        const delivered = await sendWhatsAppUploadedMedia({
+          tenantId: input.tenantId,
+          conversationId: input.conversationId,
+          to: input.phone,
+          kind: "document",
+          dataUrl: media.dataUrl,
+          mimeType: media.mimeType,
+          fileName: media.name,
+          caption: dossier.project?.name ?? "",
+          author: AI_AUTHOR
+        });
+        if (delivered && "ok" in delivered && delivered.ok === false) {
+          await addNote(input.conversationId, `تعذر إرسال بروشور المشروع للعميل (${dossier.project?.brochureName || media.name}). أرسله له يدويًا.`);
+        } else {
+          await prisma.$executeRaw`UPDATE crm_ai_threads SET brochure_sent = ${brochureId} WHERE conversation_id = ${input.conversationId}`;
+          await addNote(input.conversationId, `أرسل الذكاء الاصطناعي بروشور المشروع (${dossier.project?.brochureName || media.name}) للعميل.`);
+        }
+      }
+    }
     // The customer said which unit type they want: remember it, so the sale takes the right unit from the stock.
     if (parsed.unit && dossier.units.length) {
       const wanted = matchUnit(dossier.units, parsed.unit);
@@ -422,6 +480,12 @@ export async function handleCrmAiReply(input: { tenantId: string; conversationId
     if (bookedNote) await addNote(input.conversationId, bookedNote);
     if (parsed.note) await addNote(input.conversationId, `ملاحظة للموظف: ${parsed.note}`);
     await prisma.$executeRaw`UPDATE crm_ai_threads SET replies = replies + 1, updated_at = ${new Date().toISOString()} WHERE conversation_id = ${input.conversationId}`;
+    // The model answered and also asked for a person: the answer went out above, now the employee is called in.
+    if (parsed.handoff) {
+      await addNote(input.conversationId, `الذكاء الاصطناعي سلّم المحادثة لك: ${parsed.handoff}`);
+      await prisma.conversation.updateMany({ where: { id: input.conversationId }, data: { unread: { increment: 1 } } });
+      await endThread(input.conversationId, "handoff");
+    }
     return true;
   } catch (error) {
     console.error("CRM AI reply failed", error);

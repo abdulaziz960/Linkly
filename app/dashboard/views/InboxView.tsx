@@ -9,7 +9,9 @@ import { EmptyState, SkeletonLines } from "../components/StateBlocks";
 import { PageHero } from "../components/PageHero";
 import AdSourceBanner from "../components/AdSourceBanner";
 import LeadStatusControl from "../components/LeadStatusControl";
-import { ChangeEvent, CSSProperties, Fragment, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { JumpToLatest, MessageTicks, PendingAttachmentBar, RecordingBar, useAutoGrow, useChatScroll, type ActiveRecording } from "../components/chat-experience";
+import { byLongestWaiting, holdAttachment, isGroupedMessage, releaseAttachment, restoreFailedText, setAttachmentSending, settleAttachment, waitingSince, type ConversationDrafts, type HeldAttachments } from "../../../lib/chat-ui";
+import { ChangeEvent, CSSProperties, Dispatch, Fragment, FormEvent, SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { messageDayLabel, riyadhDayKey } from "../../../lib/time";
 import FilterButton from "../components/FilterButton";
@@ -100,7 +102,16 @@ type InboxViewProps = {
   onToggleConversationStatus: (conversationId: string) => void | Promise<void>;
   onSend: (event: FormEvent<HTMLFormElement>, replyToMessageId?: string) => void | Promise<void>;
   isSending?: boolean;
-  onSendAttachment: (attachment: MessageAttachment) => void | Promise<void>;
+  /** Resolves to false when the attachment did not go out. */
+  onSendAttachment: (attachment: MessageAttachment) => void | boolean | Promise<void | boolean>;
+  /** What is typed and not sent yet, per conversation. */
+  drafts?: ConversationDrafts;
+  /** The message the open conversation's reply quotes, "" for none. */
+  replyTargetId: string;
+  onChangeReplyTarget: (messageId: string) => void;
+  /** Picked files and recordings held for review, each tied to the conversation it was made in. */
+  heldAttachments: HeldAttachments<MessageAttachment>;
+  onChangeHeldAttachments: Dispatch<SetStateAction<HeldAttachments<MessageAttachment>>>;
   onSendCommentReply: (messageId: string, text: string) => void | Promise<void>;
   onSendTemplate: (templateName?: string) => void | Promise<void>;
   onSetMobileChatOpen: (isOpen: boolean) => void;
@@ -148,18 +159,10 @@ function getChannelLabel(conversation: Conversation, language: "ar" | "en") {
 }
 
 function getWaitBadge(conversation: Conversation, language: "ar" | "en") {
-  if (conversation.status === "closed") return null;
+  const since = waitingSince(conversation);
+  if (!since) return null;
 
-  const lastMessage = conversation.messages.at(-1);
-  if (!lastMessage || lastMessage.direction !== "in") return null;
-
-  const referenceTime = lastMessage.createdAt || conversation.lastActivityAt;
-  if (!referenceTime) return null;
-
-  const elapsedTime = new Date(referenceTime).getTime();
-  if (Number.isNaN(elapsedTime)) return null;
-
-  const diffMinutes = Math.max(0, Math.floor((Date.now() - elapsedTime) / 60000));
+  const diffMinutes = Math.max(0, Math.floor((Date.now() - since) / 60000));
   const tier = diffMinutes >= 120 ? "overdue" : diffMinutes >= 15 ? "warning" : "fresh";
   const compactDuration = (() => {
     if (language === "en") {
@@ -351,6 +354,11 @@ export default function InboxView({
   onMarkConversationUnread,
   onToggleConversationStatus,
   onSend,
+  drafts,
+  replyTargetId,
+  onChangeReplyTarget,
+  heldAttachments,
+  onChangeHeldAttachments: setHeldAttachments,
   isSending = false,
   onSendAttachment,
   onSendCommentReply,
@@ -366,6 +374,10 @@ export default function InboxView({
   const [bulkAssignee, setBulkAssignee] = useState("");
   const [bulkAction, setBulkAction] = useState<"assign" | "close" | "reopen" | "delete">("assign");
   const [bulkBusy, setBulkBusy] = useState(false);
+  // The template picker opened by hand (it opens by itself once the 24-hour reply window has ended).
+  const [templatePanelFor, setTemplatePanelFor] = useState("");
+  const templatePanelOpen = Boolean(activeConversation.id) && templatePanelFor === activeConversation.id;
+  const setTemplatePanelOpen = (open: boolean) => setTemplatePanelFor(open ? activeConversation.id : "");
   const workspacesOn = Boolean(workspaces.state);
   useEffect(() => {
     if (!workspacesOn) return;
@@ -377,7 +389,7 @@ export default function InboxView({
   const { t, language } = useLanguage();
   // The conversation's images and files, in order, for the media viewer (opened from any of them).
   const viewerItems = useMemo(() => activeConversation.messages
-    .filter((message) => message.attachment && message.attachment.type !== "audio" && !isDeletedMessageText(message.text))
+    .filter((message) => message.attachment && message.attachment.type !== "audio" && message.attachment.type !== "video" && !isDeletedMessageText(message.text))
     .map((message) => ({ id: message.id, url: message.attachment!.url, name: message.attachment!.name, type: message.attachment!.type as ViewerItem["type"], mimeType: message.attachment!.mimeType })), [activeConversation.messages]);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const openViewer = (messageId: string) => setViewerIndex(Math.max(0, viewerItems.findIndex((entry) => entry.id === messageId)));
@@ -423,7 +435,8 @@ export default function InboxView({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
-  const [isRecording, setIsRecording] = useState(false);
+  const [recording, setRecording] = useState<ActiveRecording | null>(null);
+  const isRecording = recording !== null;
   const [isAiSuggesting, setIsAiSuggesting] = useState(false);
   const [aiOperation, setAiOperation] = useState<AiOperation>("reply");
   const [aiFeedback, setAiFeedback] = useState("");
@@ -467,7 +480,6 @@ export default function InboxView({
   const [conversationMenu, setConversationMenu] = useState<{ conversationId: string; x: number; y: number } | null>(null);
   const conversationMenuRef = useRef<HTMLDivElement | null>(null);
   const [messageMenu, setMessageMenu] = useState<{ messageId: string; x: number; y: number; link?: string } | null>(null);
-  const [replyTargetId, setReplyTargetId] = useState("");
   const [commentReplyTarget, setCommentReplyTarget] = useState<string>("");
   const [commentReplyText, setCommentReplyText] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -594,15 +606,13 @@ export default function InboxView({
     return filtered.sort((first, second) => {
       if (sortMode === "oldest") return getActivityTimestamp(first) - getActivityTimestamp(second);
       if (sortMode === "priority") return priorityRank[getConversationPriority(second)] - priorityRank[getConversationPriority(first)] || getActivityTimestamp(second) - getActivityTimestamp(first);
-      if (sortMode === "waiting") {
-        const firstIncoming = first.messages.at(-1)?.direction === "in" ? getActivityTimestamp(first) : Number.MAX_SAFE_INTEGER;
-        const secondIncoming = second.messages.at(-1)?.direction === "in" ? getActivityTimestamp(second) : Number.MAX_SAFE_INTEGER;
-        return firstIncoming - secondIncoming;
-      }
+      if (sortMode === "waiting") return byLongestWaiting(first, second, (a, b) => getActivityTimestamp(b) - getActivityTimestamp(a));
       return getActivityTimestamp(second) - getActivityTimestamp(first);
     });
   }, [assigneeFilter, dateFilter, filterReferenceTime, priorityFilter, sortMode, tagFilter, visibleConversations]);
   const pagedConversations = displayedConversations.slice(0, listLimit);
+  const waitingConversations = displayedConversations.filter((conversation) => waitingSince(conversation)).sort((a, b) => waitingSince(a) - waitingSince(b));
+  const longestWaiting = waitingConversations[0];
 
   useEffect(() => {
     const timer = window.setInterval(() => setFilterReferenceTime(Date.now()), 60000);
@@ -665,6 +675,10 @@ export default function InboxView({
     const handleInboxShortcut = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.matches("input, textarea, select, [contenteditable='true']")) return;
+      // Browser shortcuts (Ctrl+U, Cmd+K...) are not ours, and a dialog keeps its own keys.
+      if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || target?.closest("[role='dialog'], [role='alertdialog'], [role='menu']")) return;
+      // Arrow keys move through conversations only from the list; elsewhere they scroll the page or the thread.
+      if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !target?.closest(".conversation-list")) return;
 
       if (event.key === "/") {
         event.preventDefault();
@@ -723,18 +737,14 @@ export default function InboxView({
     setSortMode(savedView.sort);
   }
 
-  useEffect(() => {
-    const container = messagesContainerRef.current;
-    if (!container) return;
-    const scrollToBottom = () => {
-      container.scrollTop = container.scrollHeight;
-    };
-    scrollToBottom();
-    // Attachments (images, etc.) load asynchronously and grow the container
-    // after the initial scroll, so scroll again once they're likely in.
-    const timeout = window.setTimeout(scrollToBottom, 300);
-    return () => window.clearTimeout(timeout);
-  }, [activeConversation.id, activeConversation.messages.length]);
+  const newestMessage = activeConversation.messages[activeConversation.messages.length - 1];
+  const chatScroll = useChatScroll(messagesContainerRef, {
+    conversationId: activeConversation.id,
+    count: activeConversation.messages.length,
+    lastIsMine: Boolean(newestMessage && newestMessage.direction !== "in" && newestMessage.author === currentUserName),
+    view: `${chatPanel}:${mobileChatOpen}:${wide}`
+  });
+  useAutoGrow(messageInputRef, message, `${activeConversation.id}:${composerMode}:${chatPanel}`, chatScroll.followLatest);
 
   useEffect(() => {
     if (!conversationMenu) return;
@@ -783,6 +793,76 @@ export default function InboxView({
     };
   }, [messageMenu]);
 
+  const heldHere = heldAttachments[activeConversation.id];
+  // One attachment waits per conversation, so a recording and a picked file never compete for the place.
+  const recordingHere = recording?.conversationId === activeConversation.id;
+  const recordingDiscarded = useRef(false);
+  const attachmentFocusRequest = useRef<MessageAttachment | null>(null);
+  const composerFocusRequest = useRef(false);
+  /** The conversation open right now, for results that arrive after the reader has moved on. */
+  const openConversationId = useRef(activeConversation.id);
+  useEffect(() => { openConversationId.current = activeConversation.id; }, [activeConversation.id]);
+
+  // When a review or recording bar closes under the focus, the message box takes it instead of the page.
+  useEffect(() => {
+    if (!composerFocusRequest.current) return;
+    composerFocusRequest.current = false;
+    if (document.activeElement === document.body) messageInputRef.current?.focus();
+  }, [heldAttachments, recording]);
+
+  function reviewAttachment(conversationId: string, attachment: MessageAttachment) {
+    setPlusOpen(false);
+    if (conversationId === openConversationId.current) attachmentFocusRequest.current = attachment;
+    setHeldAttachments((held) => holdAttachment(held, conversationId, attachment));
+  }
+
+  function cancelPendingAttachment(attachment: MessageAttachment) {
+    composerFocusRequest.current = true;
+    setHeldAttachments((held) => releaseAttachment(held, activeConversation.id, attachment));
+  }
+
+  async function sendPendingAttachment() {
+    const conversationId = activeConversation.id;
+    if (!heldHere || heldHere.sending) return;
+    const { attachment } = heldHere;
+    setHeldAttachments((held) => setAttachmentSending(held, conversationId, attachment, true));
+    let sent = false;
+    try {
+      sent = (await onSendAttachment(attachment)) !== false;
+    } finally {
+      if (sent && openConversationId.current === conversationId) composerFocusRequest.current = true;
+      setHeldAttachments((held) => settleAttachment(held, conversationId, attachment, sent));
+    }
+  }
+
+  function stopRecording(discard: boolean) {
+    recordingDiscarded.current = discard;
+    // Nothing opens here to take the focus when the recording is dropped or belongs to another conversation.
+    if (discard || recording?.conversationId !== activeConversation.id) composerFocusRequest.current = true;
+    mediaRecorderRef.current?.stop();
+  }
+
+  // Leaving the inbox takes the Stop button with it: stop here, which frees the microphone and keeps the recording for review.
+  const inboxOpen = useRef(true);
+  useEffect(() => {
+    inboxOpen.current = true;
+    return () => {
+      inboxOpen.current = false;
+      if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
+    };
+  }, []);
+
+  function putBackFailedMessage(text: string) {
+    const next = restoreFailedText({ text: message, mode: composerMode }, text);
+    if (next === null) {
+      notify(t("أرسل ملاحظتك الخاصة أو امسحها أولًا، ثم أعد كتابة الرسالة.", "Send or clear your private note first, then put the message back."), "info");
+      return;
+    }
+    onChangeComposerMode("reply");
+    onChangeMessage(next);
+    window.setTimeout(() => messageInputRef.current?.focus(), 0);
+  }
+
   async function handleImageChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -794,7 +874,7 @@ export default function InboxView({
       return;
     }
 
-    await onSendAttachment({
+    reviewAttachment(activeConversation.id, {
       type: "image",
       url: dataUrl,
       name: file.name,
@@ -814,7 +894,7 @@ export default function InboxView({
       return;
     }
 
-    await onSendAttachment({
+    reviewAttachment(activeConversation.id, {
       type: "document",
       url: dataUrl,
       name: file.name,
@@ -930,6 +1010,11 @@ export default function InboxView({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // The permission prompt can outlast the inbox.
+      if (!inboxOpen.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const mimeType = getSupportedAudioMimeType();
       if (!mimeType) {
         stream.getTracks().forEach((track) => track.stop());
@@ -937,6 +1022,8 @@ export default function InboxView({
         return;
       }
 
+      const recordingConversationId = activeConversation.id;
+      const recordingCustomer = activeConversation.customer;
       const recorder = new MediaRecorder(stream, { mimeType });
       audioChunksRef.current = [];
       mediaRecorderRef.current = recorder;
@@ -948,16 +1035,16 @@ export default function InboxView({
       recorder.onstop = async () => {
         const audioBlob = new Blob(audioChunksRef.current, { type: recorder.mimeType || mimeType });
         stream.getTracks().forEach((track) => track.stop());
-        setIsRecording(false);
+        setRecording(null);
 
-        if (!audioBlob.size) return;
+        if (!audioBlob.size || recordingDiscarded.current) return;
         const dataUrl = await readFileAsDataUrl(audioBlob).catch(() => "");
         if (!dataUrl) {
           notify(t("تعذر تجهيز التسجيل الصوتي.", "Could not prepare the audio recording."), "error");
           return;
         }
 
-        await onSendAttachment({
+        reviewAttachment(recordingConversationId, {
           type: "audio",
           url: dataUrl,
           name: getAudioFileName(audioBlob.type),
@@ -965,10 +1052,12 @@ export default function InboxView({
         });
       };
 
+      recordingDiscarded.current = false;
       recorder.start();
-      setIsRecording(true);
+      setPlusOpen(false);
+      setRecording({ conversationId: recordingConversationId, customer: recordingCustomer, startedAt: Date.now() });
     } catch {
-      setIsRecording(false);
+      setRecording(null);
       notify(t("تعذر تشغيل الميكروفون. تأكد من السماح للمتصفح باستخدام الميكروفون.", "Could not access the microphone. Make sure the browser has microphone permission."), "error");
     }
   }
@@ -1016,7 +1105,7 @@ export default function InboxView({
 
   function startMessageReply(messageId: string) {
     setMessageMenu(null);
-    setReplyTargetId(messageId);
+    onChangeReplyTarget(messageId);
     onChangeComposerMode("reply");
     window.setTimeout(() => messageInputRef.current?.focus(), 0);
   }
@@ -1201,8 +1290,8 @@ export default function InboxView({
               <span className="sr-only">{t("ترتيب المحادثات", "Sort conversations")}</span>
               <select value={sortMode} onChange={(event) => setSortMode(event.target.value as typeof sortMode)}>
                 <option value="newest">{t("الأحدث أولًا", "Newest first")}</option>
-                <option value="oldest">{t("الأقدم أولًا", "Oldest first")}</option>
                 <option value="waiting">{t("الأطول انتظارًا", "Longest waiting")}</option>
+                <option value="oldest">{t("الأقدم أولًا", "Oldest first")}</option>
                 <option value="priority">{t("حسب الأولوية", "By priority")}</option>
               </select>
             </label>
@@ -1312,9 +1401,14 @@ export default function InboxView({
               </span>
               <span className="conversation-copy">
                 <span className="conversation-card-title"><b>{conversation.customer}</b></span>
-                <small title={previewWithDirection}>{previewWithDirection}</small>
+                {conversation.id !== activeConversation.id && heldAttachments[conversation.id] ? (
+                  <small className="conversation-draft"><em>{t("مرفق لم يُرسل:", "Unsent attachment:")}</em> <bdi>{heldAttachments[conversation.id].attachment.type === "audio" ? t("تسجيل صوتي", "Voice recording") : heldAttachments[conversation.id].attachment.name}</bdi></small>
+                ) : conversation.id !== activeConversation.id && drafts?.[conversation.id]?.text.trim() ? (
+                  <small className="conversation-draft" title={drafts[conversation.id].text}><em>{t("مسودة:", "Draft:")}</em> {drafts[conversation.id].text}</small>
+                ) : <small title={previewWithDirection}>{previewWithDirection}</small>}
                 {(() => {
-                  const assignedTo = tabsMode !== "employee" && conversation.assignee && conversation.assignee !== "بدون موظف" ? conversation.assignee : "";
+                  // Your own name on your own conversations says nothing; a colleague's name does.
+                  const assignedTo = tabsMode !== "employee" && conversation.assignee && conversation.assignee !== "بدون موظف" && conversation.assignee !== currentUserName ? conversation.assignee : "";
                   // Multi-project accounts: the project (in the combined view) and the platform the customer came from.
                   const projectChip = workspaces.state?.scope === "all" && conversation.projectName ? <em className="project-chip" style={{ background: conversation.projectColor || "#178a82" }}>{conversation.projectName}</em> : null;
                   const platformChip = workspaces.state ? <em className="platform-chip">{conversation.adPlatform && conversation.adPlatform !== "unknown" ? ({ meta: "Meta", tiktok: "TikTok", snapchat: "Snapchat", google: "Google" } as Record<string, string>)[conversation.adPlatform] : getChannelLabel(conversation, language)}</em> : null;
@@ -1329,7 +1423,7 @@ export default function InboxView({
                     {waitBadge.label}
                   </span>
                 ) : null}
-                {lastTimeLabel ? (
+                {!waitBadge && lastTimeLabel ? (
                   <time className="conversation-last-time" dateTime={exactTime ? exactDate?.toISOString() : undefined} title={exactTime ? `${t("آخر رسالة", "Last message")}: ${exactTime}` : t("وقت آخر رسالة", "Last message time")}>
                     {lastTimeLabel}
                   </time>
@@ -1425,13 +1519,12 @@ export default function InboxView({
       <section className="chat-column">
         {!hasActiveConversation ? (
           <div className="conversation-empty-state">
-            <div className="conversation-empty-icon" aria-hidden="true">
-              <span />
-              <i />
-            </div>
-            <h2>{t("اختر محادثة للبدء", "Choose a conversation")}</h2>
-            <p>{t("اختر محادثة من القائمة لعرض الرسائل وبيانات العميل وإجراءات الإسناد.", "Select a conversation to view messages, customer details, and assignment actions.")}</p>
+            <h2>{longestWaiting ? t(`محادثات تنتظر الرد: ${waitingConversations.length}`, `Waiting for a reply: ${waitingConversations.length}`) : t("لا أحد ينتظر الرد", "No one is waiting for a reply")}</h2>
+            <p>{longestWaiting
+              ? t(`أطولها انتظارًا ${longestWaiting.customer}، منذ ${getWaitBadge(longestWaiting, language)?.label}.`, `${longestWaiting.customer} has waited longest: ${getWaitBadge(longestWaiting, language)?.label}.`)
+              : t("اختر محادثة من القائمة لعرض الرسائل وبيانات العميل وإجراءات الإسناد.", "Select a conversation to view messages, customer details, and assignment actions.")}</p>
             <div className="conversation-empty-actions">
+              {longestWaiting ? <button className="reply-oldest" type="button" onClick={() => { onChangeSelectedConversation(longestWaiting.id); onChangeChatPanel("chat"); onSetMobileChatOpen(true); }}>{t("رد على الأقدم", "Reply to the longest waiting")}</button> : null}
               <button type="button" onClick={() => searchInputRef.current?.focus()}>{t("البحث عن عميل", "Find a customer")}</button>
               {tabsMode === "owner" ? <button type="button" onClick={() => onChangeFilter("unassigned")}>{t("عرض غير المسندة", "View unassigned")}</button> : null}
               <button type="button" onClick={() => onChangeFilter("unread")}>{t("عرض غير المقروءة", "View unread")}</button>
@@ -1474,13 +1567,19 @@ export default function InboxView({
               )}
             </label>
             <button
-              className={`chat-close-btn ${isClosed ? "btn soft" : "btn danger"}`}
+              className="chat-close-btn btn soft"
               disabled={!canToggleConversation}
               title={!canToggleConversation ? t("فتح المحادثة متاح للمالك أو المشرف فقط", "Only the owner or a supervisor can reopen a conversation") : undefined}
               type="button"
               onClick={onCloseConversation}
             >
-              {isClosed ? (canReopenConversation ? t("فتح المحادثة", "Reopen conversation") : t("مغلقة", "Closed")) : t("إغلاق", "Close")}
+              {isClosed ? (canReopenConversation ? t("فتح المحادثة", "Reopen conversation") : t("مغلقة", "Closed")) : (
+                <>
+                  {/* Says what closes: a bare "close" next to the back arrow read as "leave this screen". */}
+                  <span className="chat-close-full">{t("إغلاق المحادثة", "Close conversation")}</span>
+                  <span className="chat-close-short">{t("إنهاء", "End")}</span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -1497,7 +1596,7 @@ export default function InboxView({
         {chatPanel === "chat" || wide ? (
           <div className="chat-panel">
             <AdSourceBanner conversationId={activeConversation.id} />
-            <div className="messages" ref={messagesContainerRef}>
+            <div className="messages" ref={messagesContainerRef} onScroll={chatScroll.onScroll} onLoadCapture={chatScroll.followLatest}>
               {viewerIndex !== null && viewerItems.length ? <MediaViewer items={viewerItems} startIndex={viewerIndex} language={language === "en" ? "en" : "ar"} onClose={() => setViewerIndex(null)} /> : null}
               {activeConversation.messages.map((item, index, all) => (
                 <Fragment key={item.id}>
@@ -1515,7 +1614,8 @@ export default function InboxView({
                   </div>
                 ) : (
                 <div
-                  className={`message-bubble ${item.direction} channel-${activeConversation.channel || "whatsapp"}`}
+                  className={`message-bubble ${item.direction} channel-${activeConversation.channel || "whatsapp"}${isGroupedMessage(all[index - 1], item) ? " grouped" : ""}`}
+                  tabIndex={-1}
                   key={item.id}
                   onContextMenu={(event) => {
                     if (isDeletedMessageText(item.text)) return;
@@ -1583,6 +1683,16 @@ export default function InboxView({
                           />
                         </button>
                       </>
+                    ) : item.attachment.type === "video" ? (
+                      <>
+                        <video className="message-attachment-video" controls playsInline preload="metadata" aria-label={item.attachment.name}>
+                          <source src={item.attachment.url} type={item.attachment.mimeType || "video/mp4"} />
+                          <track kind="captions" />
+                        </video>
+                        <a className="message-attachment-link" href={item.attachment.url} download={item.attachment.name}>
+                          {t("فتح الفيديو", "Open video")}
+                        </a>
+                      </>
                     ) : item.attachment.type === "document" ? (
                       <a className="message-attachment-document" href={item.attachment.url} download={item.attachment.name} onClick={(event) => { event.preventDefault(); openViewer(item.id); }}>
                         <span aria-hidden="true">📄</span>
@@ -1616,7 +1726,7 @@ export default function InboxView({
                   ) : null}
                   {item.attachment?.type === "audio" && !isDeletedMessageText(item.text) ? (
                     <span>{`${item.text}: ${item.attachment.name}`}</span>
-                  ) : item.attachment && (item.text === "صورة" || item.text === "ملصق وارد" || item.text === "مستند" || item.text === item.attachment.name) ? null : (
+                  ) : item.attachment && (item.text === "صورة" || item.text === "فيديو وارد" || item.text === "ملصق وارد" || item.text === "مستند" || item.text === item.attachment.name) ? null : (
                     <span>{isDeletedMessageText(item.text) ? t("تم حذف هذه الرسالة", "This message was deleted") : <LinkifiedText text={formatEmailContent(item.text)} />}</span>
                   )}
                   {item.source && activeConversation.channel !== "email" && item.source.type !== "x_dm" ? (
@@ -1674,17 +1784,44 @@ export default function InboxView({
                       </button>
                     )
                   ) : null}
-                  <small>{item.time}</small>
+                  <small className="message-meta">
+                    {item.time}
+                    {item.direction === "out" && (activeConversation.channel || "whatsapp") === "whatsapp" ? <MessageTicks status={item.deliveryStatus} t={t} /> : null}
+                  </small>
                   {item.direction === "out" && activeConversation.channel === "whatsapp" && item.deliveryStatus === "failed" ? (
                     <small className="message-delivery-status failed" title={item.deliveryError || undefined}>
                       {t(`✗ فشل التسليم${item.deliveryError ? `: ${item.deliveryError}` : ""}`, `✗ Delivery failed${item.deliveryError ? `: ${item.deliveryError}` : ""}`)}
                     </small>
+                  ) : null}
+                  {item.direction === "out" && item.deliveryStatus === "failed" && !item.attachment && item.text.trim() && !isClosed && !activeConversation.windowExpired ? (
+                    <button
+                      type="button"
+                      className="message-retry"
+                      onClick={() => putBackFailedMessage(item.text)}
+                    >
+                      {t("إعادة كتابتها في خانة الرد", "Put it back in the reply box")}
+                    </button>
                   ) : null}
                 </div>
                 )}
                 </Fragment>
               ))}
             </div>
+            <JumpToLatest away={chatScroll.away} unseen={chatScroll.unseen} onJump={chatScroll.jumpToLatest} t={t} />
+            <RecordingBar recording={recording} onStop={() => stopRecording(false)} onCancel={() => stopRecording(true)} t={t} />
+            {heldHere ? (
+              <PendingAttachmentBar
+                key={activeConversation.id}
+                attachment={heldHere.attachment}
+                customer={activeConversation.customer}
+                busy={heldHere.sending}
+                blockedReason={isClosed ? t("المحادثة مغلقة. أعد فتحها للإرسال أو ألغِ المرفق.", "This conversation is closed. Reopen it to send, or cancel the attachment.") : activeConversation.windowExpired ? t("انتهت نافذة الرد (24 ساعة). لا يمكن إرسال المرفق الآن.", "The 24-hour reply window has ended. This attachment can't be sent now.") : undefined}
+                focusRequest={attachmentFocusRequest}
+                onSend={() => void sendPendingAttachment()}
+                onCancel={() => cancelPendingAttachment(heldHere.attachment)}
+                t={t}
+              />
+            ) : null}
             {contextMessage && typeof document !== "undefined" ? createPortal(
               <div
                 className="message-context-menu"
@@ -1700,16 +1837,16 @@ export default function InboxView({
                 {messageMenu?.link ? <button role="menuitem" type="button" onClick={() => void copyMessageText(messageMenu.link!)}>{t("نسخ الرابط", "Copy link")}</button> : null}
               </div>
             , document.body) : null}
-            {activeConversation.windowExpired && composerMode !== "note" ? (() => {
+            {(activeConversation.windowExpired || templatePanelOpen) && composerMode !== "note" ? (() => {
               const activeTemplate = reopenTemplates.some((template) => template.name === selectedTemplate) ? selectedTemplate : reopenTemplates[0]?.name || "";
               const sendBlocked = !reopenTemplates.length || Boolean(latestFailedMessage?.source?.type === "whatsapp_template" && latestFailedMessage.source.label === activeTemplate);
               return (
               <div className="window-notice wn">
                 <div className="wn-head">
-                  <b><span aria-hidden="true">⏱</span> {t("انتهت نافذة الرد (24 ساعة)", "Reply window ended (24 hours)")}</b>
-                  {replyWindowAgeHours !== null ? <em className="wn-age">{t(`مرّت ${replyWindowAgeHours} ساعة`, `${replyWindowAgeHours} h ago`)}</em> : null}
+                  <b>{activeConversation.windowExpired ? <><span aria-hidden="true">⏱</span> {t("انتهت نافذة الرد (24 ساعة)", "Reply window ended (24 hours)")}</> : t("إرسال قالب معتمد", "Send an approved template")}</b>
+                  {activeConversation.windowExpired && replyWindowAgeHours !== null ? <em className="wn-age">{t(`مرّت ${replyWindowAgeHours} ساعة`, `${replyWindowAgeHours} h ago`)}</em> : null}
                 </div>
-                <p className="wn-text">{t("لا يمكن إرسال رد عادي الآن. اختر قالب WhatsApp معتمدًا لإعادة فتح المحادثة.", "A regular reply can't be sent now. Choose an approved WhatsApp template to reopen the conversation.")}</p>
+<p className="wn-text">{activeConversation.windowExpired ? t("لا يمكن إرسال رد عادي الآن. اختر قالب WhatsApp معتمدًا لإعادة فتح المحادثة.", "A regular reply can't be sent now. Choose an approved WhatsApp template to reopen the conversation.") : t("اختر قالب WhatsApp معتمدًا لإرساله للعميل الآن، حتى لو كانت نافذة الرد مفتوحة.", "Choose an approved WhatsApp template to send to the customer now, even while the reply window is open.")}</p>
                 {latestFailedMessage ? (
                   <p className="form-error" role="alert">
                     {t(`تعذر تسليم آخر قالب: ${latestFailedMessage.deliveryError || "رفضت القناة الرسالة"}. غيّر القالب أو راجع إعدادات القناة قبل المحاولة مرة أخرى.`, `The last template could not be delivered: ${latestFailedMessage.deliveryError || "the channel rejected the message"}. Choose another template or review the channel settings before trying again.`)}
@@ -1731,12 +1868,15 @@ export default function InboxView({
                   )) : <p className="wn-empty">{openerPending ? t("رسالة فتح المحادثة قيد مراجعة واتساب", "The chat-opening message is under WhatsApp review") : t("لا توجد قوالب تسويقية معتمدة", "No approved marketing templates")}</p>}
                 </div>
                 <div className="wn-actions">
-                  <button className="btn primary" type="button" disabled={sendBlocked} onClick={() => void onSendTemplate(activeTemplate)}>
+                  <button className="btn primary" type="button" disabled={sendBlocked} onClick={async () => { await onSendTemplate(activeTemplate); setTemplatePanelOpen(false); }}>
                     {t("إرسال القالب", "Send template")}
                   </button>
                   <button type="button" className="btn soft window-notice-note-switch" onClick={() => onChangeComposerMode("note")}>
                     {t("ملاحظة خاصة", "Private note")}
                   </button>
+                  {!activeConversation.windowExpired ? (
+                    <button type="button" className="btn soft" onClick={() => setTemplatePanelOpen(false)}>{t("رجوع للكتابة", "Back to writing")}</button>
+                  ) : null}
                 </div>
                 {quickReplies.length ? (
                   <details className="wn-quick" aria-label={t("ردود سريعة عبر القالب", "Quick replies via template")}>
@@ -1782,17 +1922,14 @@ export default function InboxView({
                       <b>{t("رد على ", "Reply to ")}{replyTarget.direction === "out" ? replyTarget.author || t("أنت", "You") : activeConversation.customer}</b>
                       <span>{getMessagePreview(replyTarget.text, t)}</span>
                     </div>
-                    <button type="button" aria-label={t("إلغاء الرد", "Cancel reply")} title={t("إلغاء الرد", "Cancel reply")} onClick={() => setReplyTargetId("")}>
+                    <button type="button" aria-label={t("إلغاء الرد", "Cancel reply")} title={t("إلغاء الرد", "Cancel reply")} onClick={() => onChangeReplyTarget("")}>
                       ×
                     </button>
                   </div>
                 ) : null}
                 <form
                   className="composer"
-                  onSubmit={async (event) => {
-                    await onSend(event, replyTarget?.id);
-                    setReplyTargetId("");
-                  }}
+                  onSubmit={(event) => void onSend(event, replyTarget?.id)}
                 >
                   <input ref={imageInputRef} type="file" accept="image/*" hidden onChange={handleImageChange} />
                   <input
@@ -1807,6 +1944,18 @@ export default function InboxView({
                       <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
                     </button>
                     {plusOpen ? <div className="plus-menu" role="group" aria-label={t("أدوات الرسالة", "Message tools")}>
+                  {activeConversation.channel === "whatsapp" && !activeConversation.windowExpired ? (
+                    <button
+                      className="attachment-button"
+                      disabled={isComposerDisabled}
+                      aria-label={t("إرسال قالب معتمد", "Send an approved template")}
+                      title={t("إرسال قالب معتمد", "Send an approved template")}
+                      type="button"
+                      onClick={() => { setTemplatePanelOpen(true); setPlusOpen(false); }}
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
+                    </button>
+                  ) : null}
                   <div className="emoji-picker-wrap" ref={emojiPickerRef}>
                     <button
                       className="attachment-button"
@@ -1866,7 +2015,7 @@ export default function InboxView({
                   </div>
                   <button
                     className="attachment-button"
-                    disabled={isComposerDisabled}
+                    disabled={isComposerDisabled || composerMode === "note" || heldHere?.sending || recordingHere}
                     aria-label={t("إرفاق صورة", "Attach image")}
                     title={t("إرفاق صورة", "Attach image")}
                     type="button"
@@ -1876,7 +2025,7 @@ export default function InboxView({
                   </button>
                   <button
                     className="attachment-button"
-                    disabled={isComposerDisabled}
+                    disabled={isComposerDisabled || composerMode === "note" || heldHere?.sending || recordingHere}
                     aria-label={t("إرفاق مستند", "Attach document")}
                     title={t("إرفاق مستند", "Attach document")}
                     type="button"
@@ -1886,9 +2035,9 @@ export default function InboxView({
                   </button>
                   <button
                     className={`attachment-button ${isRecording ? "recording" : ""}`}
-                    disabled={isComposerDisabled}
+                    disabled={isComposerDisabled || composerMode === "note" || (!isRecording && Boolean(heldHere))}
                     aria-label={isRecording ? t("إيقاف التسجيل", "Stop recording") : t("تسجيل صوت", "Record audio")}
-                    title={isRecording ? t("إيقاف التسجيل", "Stop recording") : t("تسجيل صوت", "Record audio")}
+                    title={isRecording ? t("إيقاف التسجيل", "Stop recording") : heldHere ? t("أرسل المرفق المنتظر أو ألغه أولًا", "Send or cancel the waiting attachment first") : t("تسجيل صوت", "Record audio")}
                     type="button"
                     onClick={handleAudioToggle}
                   >
@@ -1961,6 +2110,7 @@ export default function InboxView({
                         event.currentTarget.form?.requestSubmit();
                       }}
                       onChange={(event) => onChangeMessage(event.target.value)}
+                      aria-label={composerMode === "note" ? t("نص الملاحظة الخاصة", "Private note text") : t("نص الرسالة", "Message text")}
                       placeholder={isClosed ? t("المحادثة مغلقة", "This conversation is closed") : t("اكتب رسالتك هنا", "Type your message here")}
                       value={message}
                     />

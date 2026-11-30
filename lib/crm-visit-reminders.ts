@@ -1,10 +1,12 @@
 import { prisma } from "./prisma";
-import { sendBotText } from "./bot-engine";
+import { renderBotVariables, sendBotText } from "./bot-engine";
 import { sendWhatsAppTemplate } from "./campaign-engine";
 import { notifyUsers } from "./push-notifications";
 import { recordLeadEvent } from "./lead-timeline";
 import { getTenantCompanyName } from "./subscriptions";
-import { todayInRiyadh } from "./crm-visits";
+import { ensureVisitTables, todayInRiyadh } from "./crm-visits";
+import { appointmentButtons } from "./clinic-bot";
+import { isWhatsAppReplyWindowExpired, sendWhatsAppIdButtons } from "./whatsapp-send";
 
 /**
  * A WhatsApp reminder to the customer (and a push to the assigned employee) shortly before a booked visit.
@@ -18,6 +20,7 @@ export const REMINDER_HOURS = [1, 2, 3, 6, 12, 24, 48] as const;
 const MAX_TRIES = 3;
 const MAX_PER_TICK = 100;
 const DEFAULT_MESSAGE = "هلا {name} 🌷 تذكير بموعد زيارتك {project}{day} الساعة {time}. بانتظارك بإذن الله، وإذا تحتاج تغيّر الموعد قل لنا.";
+const CLINIC_MESSAGE = "هلا {name} 🌷 تذكير بموعدك مع {doctor} {day} الساعة {time}.";
 const SYSTEM_AUTHOR = "نظام";
 
 let ready: Promise<void> | null = null;
@@ -42,6 +45,8 @@ function ensureTables() {
     // A second run finds the columns and the error is ignored.
     await prisma.$executeRawUnsafe(`ALTER TABLE crm_visits ADD COLUMN reminded_at TEXT NOT NULL DEFAULT ''`).catch(() => undefined);
     await prisma.$executeRawUnsafe(`ALTER TABLE crm_visits ADD COLUMN reminder_tries INTEGER NOT NULL DEFAULT 0`).catch(() => undefined);
+    // The doctor columns of a clinic appointment, added by the visits table's owner.
+    await ensureVisitTables();
   })().catch((error) => {
     ready = null;
     throw error;
@@ -89,8 +94,10 @@ export function dayWord(date: string, now: Date): string {
   return date === today ? "اليوم" : date === tomorrow ? "غدًا" : `${weekday(date)} ${date}`;
 }
 
-export function renderReminder(template: string, values: { name: string; project: string; day: string; time: string }): string {
-  return (template || DEFAULT_MESSAGE)
+export function renderReminder(template: string, values: { name: string; project: string; day: string; time: string; doctor?: string }): string {
+  // A clinic appointment has a doctor and no project: its default wording says so.
+  return (template || (values.doctor ? CLINIC_MESSAGE : DEFAULT_MESSAGE))
+    .replaceAll("{doctor}", values.doctor || "")
     .replaceAll("{name}", values.name || "عميلنا")
     .replaceAll("{project}", values.project ? `لمشروع ${values.project} ` : "")
     .replaceAll("{day}", values.day)
@@ -100,7 +107,7 @@ export function renderReminder(template: string, values: { name: string; project
     .trim();
 }
 
-type VisitRow = { id: string; project_name: string; conversation_id: string; customer_name: string; customer_phone: string; visit_date: string; visit_time: string; employee: string; reminder_tries: number };
+type VisitRow = { id: string; project_name: string; conversation_id: string; customer_name: string; customer_phone: string; visit_date: string; visit_time: string; employee: string; reminder_tries: number; doctor_name: string };
 
 /** Sends the reminders that are due. Never throws for one tenant's failure; returns how many went out. */
 export async function sendVisitReminders(now: Date = new Date()): Promise<{ sent: number; failed: number }> {
@@ -115,7 +122,7 @@ export async function sendVisitReminders(now: Date = new Date()): Promise<{ sent
       const settings = await getReminderSettings(tenantId);
       const horizon = now.getTime() + settings.hoursBefore * 3_600_000;
       const lastDate = new Date(horizon + 3 * 3_600_000).toISOString().slice(0, 10);
-      const candidates = await prisma.$queryRaw<VisitRow[]>`SELECT id, project_name, conversation_id, customer_name, customer_phone, visit_date, visit_time, employee, reminder_tries FROM crm_visits WHERE tenant_id = ${tenantId} AND status = 'محجوز' AND reminded_at = '' AND reminder_tries < ${MAX_TRIES} AND visit_date >= ${today} AND visit_date <= ${lastDate} ORDER BY visit_date ASC, visit_time ASC LIMIT ${MAX_PER_TICK}`;
+      const candidates = await prisma.$queryRaw<VisitRow[]>`SELECT id, project_name, conversation_id, customer_name, customer_phone, visit_date, visit_time, employee, reminder_tries, doctor_name FROM crm_visits WHERE tenant_id = ${tenantId} AND status = 'محجوز' AND reminded_at = '' AND reminder_tries < ${MAX_TRIES} AND visit_date >= ${today} AND visit_date <= ${lastDate} ORDER BY visit_date ASC, visit_time ASC LIMIT ${MAX_PER_TICK}`;
       const due = candidates.filter((visit) => {
         const at = visitInstant(visit.visit_date, visit.visit_time);
         return at > now.getTime() && at <= horizon;
@@ -127,16 +134,21 @@ export async function sendVisitReminders(now: Date = new Date()): Promise<{ sent
         // Claim it first: two overlapping ticks must not both remind the same customer.
         const claimed = await prisma.$executeRaw`UPDATE crm_visits SET reminded_at = ${now.toISOString()} WHERE id = ${visit.id} AND tenant_id = ${tenantId} AND reminded_at = ''`;
         if (Number(claimed) !== 1) continue;
-        const text = renderReminder(settings.message, { name: visit.customer_name, project: visit.project_name, day: dayWord(visit.visit_date, now), time: visit.visit_time });
+        const text = renderReminder(settings.message, { name: visit.customer_name, project: visit.project_name, day: dayWord(visit.visit_date, now), time: visit.visit_time, doctor: visit.doctor_name });
         let delivered = false;
         try {
           // Inside the customer's 24-hour window a plain message works; outside it only an approved template can.
-          if (visit.conversation_id && visit.customer_phone) {
+          // A clinic patient can confirm, move or cancel from the reminder itself.
+          if (visit.doctor_name && visit.conversation_id && visit.customer_phone && !(await isWhatsAppReplyWindowExpired(visit.conversation_id, false))) {
+            const result = await sendWhatsAppIdButtons({ tenantId, conversationId: visit.conversation_id, to: visit.customer_phone, bodyText: renderBotVariables(text, { customerName: visit.customer_name, customerPhone: visit.customer_phone }), buttons: appointmentButtons(visit.id), displayText: text, author: SYSTEM_AUTHOR });
+            delivered = result.ok;
+          }
+          if (!delivered && visit.conversation_id && visit.customer_phone) {
             const result = await sendBotText("whatsapp", { tenantId, conversationId: visit.conversation_id, recipientId: visit.customer_phone, text, author: SYSTEM_AUTHOR });
             delivered = !("ok" in result) || result.ok !== false;
           }
           if (!delivered && settings.templateName && visit.customer_phone) {
-            const result = await sendWhatsAppTemplate(tenantId, visit.customer_phone, settings.templateName, "ar", visit.customer_name, "", false, "", [visit.customer_name || "عميلنا", dayWord(visit.visit_date, now), visit.visit_time, visit.project_name || company || "الزيارة"]);
+            const result = await sendWhatsAppTemplate(tenantId, visit.customer_phone, settings.templateName, "ar", visit.customer_name, "", false, "", [visit.customer_name || "عميلنا", dayWord(visit.visit_date, now), visit.visit_time, visit.doctor_name || visit.project_name || company || "الزيارة"]);
             delivered = result.ok;
           }
         } catch (error) {
@@ -154,7 +166,7 @@ export async function sendVisitReminders(now: Date = new Date()): Promise<{ sent
         if (settings.notifyEmployee && visit.employee) {
           const employee = await prisma.employee.findFirst({ where: { tenantId, name: visit.employee }, select: { userId: true } });
           if (employee?.userId && (delivered || visit.reminder_tries + 1 >= MAX_TRIES)) {
-            await notifyUsers([employee.userId], { title: "زيارة قريبة", body: `${visit.customer_name || visit.customer_phone} · ${dayWord(visit.visit_date, now)} ${visit.visit_time}${visit.project_name ? ` · ${visit.project_name}` : ""}${delivered ? "" : " (تعذر إرسال التذكير للعميل)"}`, url: "/dashboard?view=pipeline" }).catch(() => undefined);
+            await notifyUsers([employee.userId], { title: "زيارة قريبة", body: `${visit.customer_name || visit.customer_phone} · ${dayWord(visit.visit_date, now)} ${visit.visit_time}${visit.doctor_name || visit.project_name ? ` · ${visit.doctor_name || visit.project_name}` : ""}${delivered ? "" : " (تعذر إرسال التذكير للعميل)"}`, url: "/dashboard?view=pipeline" }).catch(() => undefined);
           }
         }
       }

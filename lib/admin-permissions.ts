@@ -7,9 +7,9 @@ export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
 export const PERMISSION_LABELS: Record<AdminPermission, { label: string; hint: string }> = {
   clients: { label: "العملاء", hint: "عرض العملاء وملفاتهم وتعديل اشتراكاتهم والملاحظات الداخلية." },
   billing: { label: "الإيرادات", hint: "المدفوعات والباقات وأكواد الخصم وإنشاء روابط الدفع." },
-  support: { label: "الدعم والتطوير", hint: "تذاكر الدعم الفني واقتراحات التطوير." },
+  support: { label: "الدعم والتطوير", hint: "تذاكر الدعم الفني واقتراحات التطوير، ودخول محادثات لنكلي ولوحة التحكم." },
   content: { label: "المحتوى", hint: "المدونة والأسئلة الشائعة." },
-  team: { label: "الفريق والتدقيق", hint: "إدارة أعضاء الفريق وصلاحياتهم وسجل التدقيق." },
+  team: { label: "الفريق والتدقيق", hint: "إدارة أعضاء الفريق وصلاحياتهم وسجل التدقيق، ودخول محادثات لنكلي ولوحة التحكم." },
   tech: { label: "التقنية", hint: "سجلات النشاط التشغيلية، الاستخدام، وطلبات التطوير." }
 };
 
@@ -54,15 +54,39 @@ const PATH_RULES: [string, AdminPermission | AdminPermission[]][] = [
   [`${BASE}/development`, ["support", "tech"]],
   [`${BASE}/logs`, "tech"],
   [`${BASE}/blog`, "content"],
+  [`${BASE}/solutions`, "content"],
+  [`${BASE}/pages`, "content"],
+  [`${BASE}/legal-pages`, "content"],
   [`${BASE}/faq`, "content"],
   [`${BASE}/redirects`, "content"],
   [`${BASE}/page-seo`, "content"],
   [`${BASE}/landing`, "content"],
   [`${BASE}/team`, "team"],
-  [`${BASE}/admin-actions`, "team"]
+  [`${BASE}/admin-actions`, "team"],
+  [`${BASE}/quotes`, "billing"],
+  // Linkly's own workspace (conversations, customers, settings): not for every team member.
+  ["/dashboard", ["support", "team"]]
 ];
 
-function rulesForPath(pathname: string): AdminPermission[] | null {
+/**
+ * Whether a team member may enter Linkly's own workspace. Every member's account lives in that workspace, so without
+ * this a writer or an accountant would read the company's conversations and change its settings.
+ */
+export function mayOpenLinklyWorkspace(permissions: readonly AdminPermission[]) {
+  return canAccessPath(permissions, "/dashboard");
+}
+
+/**
+ * An account that was invited to the platform team and then removed from it. It was created inside Linkly's own
+ * workspace as its owner, so without this it would keep that access after removal. (Someone later added to a
+ * workspace as an employee has another role or workspace and is not matched.)
+ */
+export function isRemovedPlatformMember(user: { id: string; tenantId: string; role: string; isPlatformAdmin: number }) {
+  return user.isPlatformAdmin !== 1 && user.id.startsWith("user-platform-") && user.tenantId === "tenant-demo" && user.role === "مالك الحساب";
+}
+
+function rulesForPath(address: string): AdminPermission[] | null {
+  const pathname = address.split("?")[0];
   const match = PATH_RULES.filter(([prefix]) => pathname === prefix || pathname.startsWith(`${prefix}/`)).sort((a, b) => b[0].length - a[0].length)[0];
   return match ? (Array.isArray(match[1]) ? match[1] : [match[1]]) : null;
 }

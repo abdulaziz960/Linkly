@@ -2,16 +2,28 @@ import { randomUUID } from "crypto";
 import { cachedFor, invalidateShortCache, SHORT_CACHE_TTL_MS } from "./short-cache";
 import { prisma } from "./prisma";
 import { ensureSchema } from "./database";
-import { encodeGrantKeys, grantableForPlan, NO_GRANTS, parseGrantKeys, type Grants } from "./plan-access";
+import { encodeGrantKeys, grantableForPlan, NO_GRANTS, parseGrantKeys, REAL_ESTATE_PROJECTS_VIEW, type Grants } from "./plan-access";
 import type { ViewKey } from "../app/dashboard/types";
+
+/**
+ * Linkly's own workspace: a platform admin's account lives in it and it has no subscription. The admin panel
+ * unlocks pages per subscription, so it has no way to open the leads section (where a clinic's appointments
+ * live) for this one; it is open to it instead. A customer always has a subscription, so none is affected.
+ */
+export async function isPlatformWorkspace(tenantId: string): Promise<boolean> {
+  const admin = await prisma.userAccount.findFirst({ where: { tenantId, isPlatformAdmin: 1 }, select: { id: true } });
+  if (!admin) return false;
+  return !(await prisma.subscription.findUnique({ where: { tenantId }, select: { id: true } }));
+}
 
 /** Everything the platform team unlocked for this workspace beyond its plan. */
 export async function getTenantGrants(tenantId: string): Promise<Grants> {
   await ensureSchema();
   // Read by every plan check, so shared for a few seconds (lib/short-cache.ts); setTenantGrants drops it at once.
   return cachedFor(`grants:${tenantId}`, SHORT_CACHE_TTL_MS, async () => {
-    const rows = await prisma.tenantFeatureGrant.findMany({ where: { tenantId }, select: { viewKey: true } });
-    return rows.length ? parseGrantKeys(rows.map((row) => row.viewKey)) : NO_GRANTS;
+    const [rows, own] = await Promise.all([prisma.tenantFeatureGrant.findMany({ where: { tenantId }, select: { viewKey: true } }), isPlatformWorkspace(tenantId)]);
+    const grants = rows.length ? parseGrantKeys(rows.map((row) => row.viewKey)) : NO_GRANTS;
+    return own && !grants.views.includes(REAL_ESTATE_PROJECTS_VIEW) ? { ...grants, views: [...grants.views, REAL_ESTATE_PROJECTS_VIEW] } : grants;
   });
 }
 

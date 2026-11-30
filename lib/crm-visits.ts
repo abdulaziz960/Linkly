@@ -21,6 +21,10 @@ const IS_POSTGRES = (process.env.DATABASE_URL ?? "").startsWith("postgres");
 export const AI_BOOKER = "الذكاء الاصطناعي";
 
 let ready: Promise<void> | null = null;
+export function ensureVisitTables() {
+  return ensureTables();
+}
+
 function ensureTables() {
   ready ??= (async () => {
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS crm_visit_settings (
@@ -46,6 +50,11 @@ function ensureTables() {
       updated_at TEXT NOT NULL
     )`);
     await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS crm_visits_tenant_date ON crm_visits (tenant_id, visit_date)`);
+    // Clinic appointments (lib/clinic.ts) are visits with a doctor and a time slot; added after the table first shipped,
+    // so a second run finds the columns and the error is ignored.
+    for (const column of ["doctor_id TEXT NOT NULL DEFAULT ''", "doctor_name TEXT NOT NULL DEFAULT ''", "start_minute INTEGER NOT NULL DEFAULT -1", "duration INTEGER NOT NULL DEFAULT 0", "confirmed_at TEXT NOT NULL DEFAULT ''"]) {
+      await prisma.$executeRawUnsafe(`ALTER TABLE crm_visits ADD COLUMN ${column}`).catch(() => undefined);
+    }
   })().catch((error) => {
     ready = null;
     throw error;
@@ -67,19 +76,29 @@ export type Visit = {
   employee: string;
   notes: string;
   createdAt: string;
+  /** Set on clinic appointments only ("" on other visits). */
+  doctorId: string;
+  doctorName: string;
+  /** Minutes the appointment lasts (0 on a visit without a time slot). */
+  duration: number;
+  /** When the customer confirmed they will come ("" = not yet). */
+  confirmedAt: string;
 };
 
-type VisitRow = {
+export type VisitRow = {
   id: string; project_id: string; project_name: string; conversation_id: string; customer_name: string; customer_phone: string;
   visit_date: string; visit_time: string; status: string; booked_by: string; employee: string; notes: string; created_at: string;
+  doctor_id: string; doctor_name: string; duration: number; confirmed_at: string;
 };
-const COLUMNS = "id, project_id, project_name, conversation_id, customer_name, customer_phone, visit_date, visit_time, status, booked_by, employee, notes, created_at";
+export const VISIT_COLUMNS = "id, project_id, project_name, conversation_id, customer_name, customer_phone, visit_date, visit_time, status, booked_by, employee, notes, created_at, doctor_id, doctor_name, duration, confirmed_at";
+const COLUMNS = VISIT_COLUMNS;
 
-function toVisit(row: VisitRow): Visit {
+export function toVisit(row: VisitRow): Visit {
   return {
     id: row.id, projectId: row.project_id, projectName: row.project_name, conversationId: row.conversation_id,
     customerName: row.customer_name, customerPhone: row.customer_phone, date: row.visit_date, time: row.visit_time,
-    status: row.status, bookedBy: row.booked_by, employee: row.employee, notes: row.notes, createdAt: row.created_at
+    status: row.status, bookedBy: row.booked_by, employee: row.employee, notes: row.notes, createdAt: row.created_at,
+    doctorId: row.doctor_id ?? "", doctorName: row.doctor_name ?? "", duration: Number(row.duration ?? 0), confirmedAt: row.confirmed_at ?? ""
   };
 }
 
@@ -211,8 +230,9 @@ export async function bookVisit(input: BookInput): Promise<BookResult> {
   return { ok: true, visit };
 }
 
-function visitLabel(visit: { date: string; time: string; projectName: string }) {
-  return `يوم ${visit.date} الساعة ${visit.time}${visit.projectName ? ` (${visit.projectName})` : ""}`;
+function visitLabel(visit: { date: string; time: string; projectName: string; doctorName?: string }) {
+  const detail = visit.doctorName || visit.projectName;
+  return `يوم ${visit.date} الساعة ${visit.time}${detail ? ` (${detail})` : ""}`;
 }
 
 export async function listVisits(tenantId: string, range: { from?: string; to?: string } = {}): Promise<Visit[]> {

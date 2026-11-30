@@ -11,7 +11,9 @@ import { useLanguage } from "../i18n";
 const EVENT_OPTIONS: Array<{ value: string; ar: string; en: string }> = [
   { value: "message.received", ar: "استلام رسالة", en: "Message received" },
   { value: "conversation.closed", ar: "إغلاق محادثة", en: "Conversation closed" },
-  { value: "lead.created", ar: "عميل محتمل جديد", en: "New lead" }
+  { value: "lead.created", ar: "عميل محتمل جديد", en: "New lead" },
+  { value: "appointment.booked", ar: "حجز موعد (العيادة)", en: "Appointment booked (clinic)" },
+  { value: "appointment.updated", ar: "تغيير موعد (العيادة)", en: "Appointment changed (clinic)" }
 ];
 
 export default function DevelopersView() {

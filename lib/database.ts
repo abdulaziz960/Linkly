@@ -1,3 +1,4 @@
+import { stillAwaitsReply } from "./needs-reply";
 import { loadCampaignStats } from "./campaign-stats";
 import { emailBodyToText } from "./email-text";
 import { getXHandles } from "./x-handles";
@@ -17,6 +18,8 @@ import { ensurePlanPrices } from "./plan-prices";
 import { ensureGrantsSchema } from "./grants-schema";
 import { ensureFaqSchema } from "./faq-schema";
 import { ensureBlogSchema } from "./blog-schema";
+import { ensureSolutionSchema } from "./solution-schema";
+import { ensureLegalSchema } from "./legal-schema";
 import { ensureSeoSchema } from "./seo-schema";
 import { planChannelsString } from "./plan-access";
 import { UNLIMITED_MESSAGE_QUOTA } from "./message-quota";
@@ -728,6 +731,7 @@ async function runRequiredProductionMigrations() {
   await prisma.$executeRawUnsafe(`ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT ''`);
   await prisma.$executeRawUnsafe(`ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS delivered_at TEXT NOT NULL DEFAULT ''`);
   await prisma.$executeRawUnsafe(`ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS replied_at TEXT NOT NULL DEFAULT ''`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS claimed_at TEXT NOT NULL DEFAULT ''`);
   await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS campaign_balance_entries (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
@@ -996,6 +1000,12 @@ async function runRequiredProductionMigrations() {
   await prisma.$executeRawUnsafe(
     `ALTER TABLE tenant_preferences ADD COLUMN IF NOT EXISTS escalation_enabled INTEGER NOT NULL DEFAULT 1`
   );
+  // A price agreed with one client for one plan and cycle (Prisma reads these with every subscription).
+  await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS custom_price INTEGER NOT NULL DEFAULT 0`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS custom_price_cycle TEXT NOT NULL DEFAULT ''`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS custom_price_plan TEXT NOT NULL DEFAULT ''`);
+  // Structured data an admin added to a blog post (Prisma reads it with every post; the table may not exist yet on a new database).
+  await prisma.$executeRawUnsafe(`DO $$ BEGIN IF to_regclass('blog_posts') IS NOT NULL THEN ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS json_ld TEXT NOT NULL DEFAULT ''; END IF; END $$`);
 }
 
 async function runSchemaMigrations() {
@@ -1329,6 +1339,9 @@ async function runSchemaMigrations() {
       saved_card_last4 TEXT NOT NULL DEFAULT '',
       saved_card_brand TEXT NOT NULL DEFAULT '',
       auto_renew_fail_count INTEGER NOT NULL DEFAULT 0,
+      custom_price INTEGER NOT NULL DEFAULT 0,
+      custom_price_cycle TEXT NOT NULL DEFAULT '',
+      custom_price_plan TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`);
@@ -1348,6 +1361,9 @@ async function runSchemaMigrations() {
     await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS saved_card_last4 TEXT NOT NULL DEFAULT ''`);
     await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS saved_card_brand TEXT NOT NULL DEFAULT ''`);
     await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS auto_renew_fail_count INTEGER NOT NULL DEFAULT 0`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS custom_price INTEGER NOT NULL DEFAULT 0`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS custom_price_cycle TEXT NOT NULL DEFAULT ''`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS custom_price_plan TEXT NOT NULL DEFAULT ''`);
     await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS created_at TEXT NOT NULL DEFAULT ''`);
     await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''`);
     try {
@@ -1384,6 +1400,9 @@ async function runSchemaMigrations() {
         "saved_card_last4",
         "saved_card_brand",
         "auto_renew_fail_count",
+        "custom_price",
+        "custom_price_cycle",
+        "custom_price_plan",
         "created_at",
         "updated_at"
       ];
@@ -1927,7 +1946,7 @@ async function runSchemaMigrations() {
       await prisma.$executeRawUnsafe(`ALTER TABLE campaigns ADD COLUMN ${columnName} TEXT NOT NULL DEFAULT ''`);
     }
   }
-  for (const columnName of ["delivered_at", "replied_at"]) {
+  for (const columnName of ["delivered_at", "replied_at", "claimed_at"]) {
     if (!campaignRecipientColumns.some((column) => column.name === columnName)) {
       await prisma.$executeRawUnsafe(`ALTER TABLE campaign_recipients ADD COLUMN ${columnName} TEXT NOT NULL DEFAULT ''`);
     }
@@ -2396,6 +2415,9 @@ async function runSchemaMigrations() {
     saved_card_last4 TEXT NOT NULL DEFAULT '',
     saved_card_brand TEXT NOT NULL DEFAULT '',
     auto_renew_fail_count INTEGER NOT NULL DEFAULT 0,
+    custom_price INTEGER NOT NULL DEFAULT 0,
+    custom_price_cycle TEXT NOT NULL DEFAULT '',
+    custom_price_plan TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
@@ -2408,7 +2430,10 @@ async function runSchemaMigrations() {
     ["saved_card_token", "TEXT NOT NULL DEFAULT ''"],
     ["saved_card_last4", "TEXT NOT NULL DEFAULT ''"],
     ["saved_card_brand", "TEXT NOT NULL DEFAULT ''"],
-    ["auto_renew_fail_count", "INTEGER NOT NULL DEFAULT 0"]
+    ["auto_renew_fail_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["custom_price", "INTEGER NOT NULL DEFAULT 0"],
+    ["custom_price_cycle", "TEXT NOT NULL DEFAULT ''"],
+    ["custom_price_plan", "TEXT NOT NULL DEFAULT ''"]
   ]) {
     if (!subscriptionColumns.some((column) => column.name === columnName)) {
       await prisma.$executeRawUnsafe(`ALTER TABLE subscriptions ADD COLUMN ${columnName} ${ddl}`);
@@ -2688,7 +2713,7 @@ WHERE c.sent > 0 AND NOT EXISTS (SELECT 1 FROM campaign_balance_entries e WHERE 
 
 export async function ensureSchema() {
   await ensureDiscountCodesSchema();
-  schemaPromise ??= runSchemaMigrations().then(ensureAiSchema).then(ensureCatalogSchema).then(ensureBranchesSchema).then(ensureClientNotesSchema).then(ensureAdminPermissionsSchema).then(ensureAdminHiddenClientsSchema).then(ensureEmailUsageSchema).then(ensureWebhookRetriesSchema).then(ensureAdminLogsSchema).then(ensureTenantIntegritySchema).then(ensurePlanPrices).then(ensureGrantsSchema).then(ensureFaqSchema).then(ensureBlogSchema).then(ensureSeoSchema).catch((error) => {
+  schemaPromise ??= runSchemaMigrations().then(ensureAiSchema).then(ensureCatalogSchema).then(ensureBranchesSchema).then(ensureClientNotesSchema).then(ensureAdminPermissionsSchema).then(ensureAdminHiddenClientsSchema).then(ensureEmailUsageSchema).then(ensureWebhookRetriesSchema).then(ensureAdminLogsSchema).then(ensureTenantIntegritySchema).then(ensurePlanPrices).then(ensureGrantsSchema).then(ensureFaqSchema).then(ensureBlogSchema).then(ensureSolutionSchema).then(ensureLegalSchema).then(ensureSeoSchema).catch((error) => {
     schemaPromise = null;
     throw error;
   });
@@ -3324,7 +3349,9 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
       leadKind: (formConversationIds.has(conversation.id) || adSources.get(conversation.id)?.matchedBy === "lead_form" ? "form" : "contact") as Conversation["leadKind"],
       isEscalated: (Boolean(conversation.escalatedForMessageId)
         && lastRealMessage?.id === conversation.escalatedForMessageId
-        && lastRealMessage?.direction === "in") || undefined
+        && lastRealMessage?.direction === "in"
+        // Also takes out conversations escalated before closing messages ("ok, thanks") stopped counting.
+        && stillAwaitsReply(conversation.messages)) || undefined
     };
   });
 }
@@ -3896,6 +3923,16 @@ export async function verifyUserCredentials(email: string, password: string): Pr
 }
 
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+// Wrong passwords only pause sign-in for a while: disabling the account let anyone who knew an email lock its
+// owner out (and sign them out everywhere) with five guesses.
+export const LOGIN_LOCK_MS = 15 * 60 * 1000;
+const lockActive = (lockedAt: string) => Boolean(lockedAt) && Date.now() - Date.parse(lockedAt) < LOGIN_LOCK_MS;
+
+/** True while a recent run of wrong passwords pauses sign-in for this email (checked before the password). */
+export async function isLoginLocked(email: string): Promise<boolean> {
+  const user = await prisma.userAccount.findUnique({ where: { email: email.trim().toLowerCase() }, select: { disabled: true, lockedAt: true } });
+  return Boolean(user && !user.disabled && lockActive(user.lockedAt));
+}
 export const PASSWORD_RESET_NUDGE_ATTEMPT = 3;
 
 /**
@@ -3919,13 +3956,15 @@ export async function recordFailedLoginAttempt(email: string): Promise<{ locked:
   if (!user) return { locked: false, attempts: null };
   if (user.disabled) return { locked: Boolean(user.lockedAt), attempts: null };
 
-  const attempts = user.failedLoginAttempts + 1;
+  // A pause that has run out starts a fresh count.
+  const expired = Boolean(user.lockedAt) && !lockActive(user.lockedAt);
+  const attempts = (expired ? 0 : user.failedLoginAttempts) + 1;
   const shouldLock = attempts >= MAX_FAILED_LOGIN_ATTEMPTS;
   await prisma.userAccount.update({
     where: { id: user.id },
     data: {
       failedLoginAttempts: attempts,
-      ...(shouldLock ? { disabled: 1, lockedAt: new Date().toISOString() } : {})
+      lockedAt: shouldLock ? new Date().toISOString() : expired ? "" : user.lockedAt
     }
   });
   return { locked: shouldLock, attempts };

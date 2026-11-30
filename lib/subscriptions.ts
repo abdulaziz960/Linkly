@@ -12,10 +12,10 @@ import { PAYMENT_STATUS, PAYMENT_GATEWAY, mapMoyasarInvoiceStatus, type PaymentK
 import { chargeSavedCard, buildPaymentMetadata, paymentDescription, summarizeMoyasarPayment, isAutoRenewEnabled, type GatewayPaymentDetails } from "./moyasar";
 import { confirmPromoCodeUsage, releasePromoCodeUsage } from "./promo-codes";
 import { encryptSecret, decryptSecret } from "./secret-storage";
-import { CYCLE_MONTHS, isBillingCycle, priceForCycle, type BillingCycle } from "./billing-pricing";
+import { CYCLE_MONTHS, cyclePriceFor, isBillingCycle, type BillingCycle } from "./billing-pricing";
 import { isUnlimitedMessageQuota, UNLIMITED_MESSAGE_CREDIT } from "./message-quota";
 import { emailPromotionCreditsForPlan } from "./plan-email-promotions";
-import { addPurchasedCredit, boughtEver, renewPlanCredit, updateCredit } from "./message-credit";
+import { addPurchasedCredit, boughtEver, renewPlanCredit, updateCredit, type CreditState } from "./message-credit";
 import { ensureEmailPromotionsSchema } from "./email-promotions-schema";
 import { isValidRenewalAt } from "./subscription-access";
 import { invalidateTenantSubscriptionRow, invalidateUserCache } from "./tenant-subscription-row";
@@ -228,6 +228,8 @@ export async function getSubscriptionForTenant(tenantId: string) {
   return safeSubscription;
 }
 
+import { paymentAmounts } from "./payment-amounts";
+
 export async function getSubscriptionPayments() {
   await ensureSchema();
   const [payments, campaignPayments, subscriptions] = await Promise.all([
@@ -240,6 +242,7 @@ export async function getSubscriptionPayments() {
 
   const subscriptionRows = payments.map((payment) => ({
     ...payment,
+    ...paymentAmountFields(payment),
     companyName: companyNameByTenant.get(payment.tenantId) || payment.tenantId,
     source: "اشتراك" as const,
     messages: 0
@@ -247,11 +250,17 @@ export async function getSubscriptionPayments() {
 
   const campaignRows = campaignPayments.map((payment) => ({
     ...payment,
+    ...paymentAmountFields(payment),
     companyName: companyNameByTenant.get(payment.tenantId) || payment.tenantId,
     source: "شحن رسائل حملات" as const
   }));
 
   return [...subscriptionRows, ...campaignRows].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+}
+
+function paymentAmountFields(payment: { amount: number; amountHalalas: number; gateway: string; metadataJson?: string | null }) {
+  const { total, vat, net } = paymentAmounts(payment);
+  return { totalAmount: total, vatAmount: vat, netAmount: net };
 }
 
 export async function getInvoicesForTenant(tenantId: string) {
@@ -480,8 +489,9 @@ export async function applyConfirmedSubscriptionPayment(paymentId: string, detai
 
 /**
  * Campaign-message counterpart of applyConfirmedSubscriptionPayment: marks
- * the CampaignPayment completed and credits the tenant's message balance -
- * the ONLY place a paid top-up turns into sendable messages. Idempotent via
+ * the CampaignPayment completed and credits the balance it bought (email
+ * credit for a "pay-email-" row, WhatsApp messages otherwise) - the ONLY
+ * place a paid top-up turns into sendable messages. Idempotent via
  * the same compare-and-swap claim, so a redelivered webhook can't double
  * credit. Also records the top-up as the new 100% baseline for the
  * low-balance alerts (50%/20%/5%), which previously only happened for manual
@@ -490,6 +500,9 @@ export async function applyConfirmedSubscriptionPayment(paymentId: string, detai
 export async function applyConfirmedCampaignPayment(paymentId: string, details?: GatewayPaymentDetails): Promise<{ credited: boolean; messages: number }> {
   const payment = await prisma.campaignPayment.findUnique({ where: { id: paymentId } });
   if (!payment) return { credited: false, messages: 0 };
+  // Email credit shares this table; the id is what tells the two balances apart.
+  const isEmail = payment.id.startsWith("pay-email-");
+  if (isEmail) await ensureEmailPromotionsSchema();
 
   const credited = await prisma.$transaction(async (tx) => {
     const now = new Date().toISOString();
@@ -503,7 +516,18 @@ export async function applyConfirmedCampaignPayment(paymentId: string, details?:
       }
     });
     if (claimed.count !== 1) return false;
-    await updateCredit({
+    const addBought = (previous: CreditState) => addPurchasedCredit({ ...previous, messages: payment.messages });
+    await (isEmail ? updateCredit({
+      read: async () => {
+        const row = await tx.emailCampaignBalance.findUnique({ where: { tenantId: payment.tenantId } });
+        return row ? { balance: row.balance, purchased: row.purchasedBalance } : null;
+      },
+      swap: async (previous, next) => (await tx.emailCampaignBalance.updateMany({
+        where: { tenantId: payment.tenantId, balance: previous.balance, purchasedBalance: previous.purchased },
+        data: { balance: next.balance, purchasedBalance: next.purchased, updatedAt: now }
+      })).count === 1,
+      insert: async (next) => { await tx.emailCampaignBalance.create({ data: { tenantId: payment.tenantId, balance: next.balance, purchasedBalance: next.purchased, updatedAt: now } }); }
+    }, addBought) : updateCredit({
       read: async () => {
         const row = await tx.campaignBalance.findUnique({ where: { tenantId: payment.tenantId } });
         return row ? { balance: row.balance, purchased: row.purchasedBalance } : null;
@@ -513,7 +537,7 @@ export async function applyConfirmedCampaignPayment(paymentId: string, details?:
         data: { balance: next.balance, purchasedBalance: next.purchased, lastTopUpAmount: payment.messages, updatedAt: now }
       })).count === 1,
       insert: async (next) => { await tx.campaignBalance.create({ data: { tenantId: payment.tenantId, balance: next.balance, purchasedBalance: next.purchased, lastTopUpAmount: payment.messages, updatedAt: now } }); }
-    }, (previous) => addPurchasedCredit({ ...previous, messages: payment.messages }));
+    }, addBought));
     // A promo code used on this top-up becomes a completed use.
     await confirmPromoCodeUsage(tx, payment.id, "");
     return true;
@@ -804,6 +828,39 @@ export async function sendTrialEndingReminders(baseUrl: string) {
   return { sent };
 }
 
+/** Only trials that ended recently get the follow-up, so old expired trials are never mass-emailed. */
+const TRIAL_FOLLOW_UP_WINDOW_MS = 3 * 24 * 3_600_000;
+
+/**
+ * One friendly email to the owner once a trial has ended without a subscription: how was it, and an offer of
+ * help or a meeting. Deduped with an admin_logs marker, like the reminders above.
+ */
+export async function sendTrialEndedFollowUps(baseUrl: string) {
+  const { sendTrialEndedEmail } = await import("./email");
+  const { getTenantBranding } = await import("./tenant-branding");
+  const projectChildren = await projectChildTenantIds();
+  const trialSubscriptions = (await prisma.subscription.findMany({ where: { status: "تجربة" } })).filter((row) => !projectChildren.has(row.tenantId));
+  const now = Date.now();
+  let sent = 0;
+
+  for (const subscription of trialSubscriptions) {
+    const endedAgo = now - new Date(subscription.renewalAt).getTime();
+    if (!Number.isFinite(endedAgo) || endedAgo <= 0 || endedAgo > TRIAL_FOLLOW_UP_WINDOW_MS) continue;
+    const marker = `[trial-ended:${subscription.tenantId}]`;
+    if (await prisma.adminLog.findFirst({ where: { clientId: subscription.tenantId, message: { contains: marker } } })) continue;
+
+    const owner = await prisma.userAccount.findFirst({ where: { tenantId: subscription.tenantId, role: "مالك الحساب" }, orderBy: { createdAt: "asc" } });
+    let delivered = false;
+    if (owner?.email) {
+      const branding = await getTenantBranding(subscription.tenantId);
+      delivered = await sendTrialEndedEmail({ to: owner.email, name: subscription.ownerName || owner.name, billingUrl: `${baseUrl}/billing`, branding: { name: branding.name, color: branding.color } });
+    }
+    await logAdminAction(subscription.tenantId, subscription.companyName, `${marker} ${delivered ? "تم إرسال" : "تعذر إرسال"} رسالة متابعة بعد انتهاء التجربة ${owner?.email ? `إلى ${owner.email}` : "- لا يوجد بريد مالك حساب"}`);
+    if (delivered) sent += 1;
+  }
+  return { sent };
+}
+
 const renewalReminderStages: Array<{ id: string; withinDays: number }> = [
   { id: "3d", withinDays: 3 },
   { id: "1d", withinDays: 1 }
@@ -875,6 +932,8 @@ export async function sendSubscriptionRenewalReminders(baseUrl: string) {
 
 /** Consecutive failures before auto-renew disables itself and stops retrying a dead card. */
 const AUTO_RENEW_MAX_FAILURES = 3;
+/** The cron runs every few minutes; a declined card is only tried again after this long. */
+const AUTO_RENEW_RETRY_MS = 24 * 3_600_000;
 
 /**
  * Charges every due, opted-in subscription's saved card - the only place
@@ -907,6 +966,8 @@ export async function attemptAutoRenewals(baseUrl: string) {
     // auto-renew base starve the rest of the cron's unrelated work inside
     // its fixed time budget. Any subscription left over is still "due" and
     // gets picked up on the next run.
+    // Fewest failures first, so rows waiting out a retry never crowd out fresh renewals.
+    orderBy: { autoRenewFailCount: "asc" },
     take: 50
   });
 
@@ -948,9 +1009,18 @@ export async function attemptAutoRenewals(baseUrl: string) {
     // database's own primary-key uniqueness makes the second create throw
     // (caught below), so only one of them ever reaches chargeSavedCard -
     // the actual guard against double-charging the saved card.
-    const paymentId = `sub-pay-autorenew-${subscription.tenantId}-${subscription.renewalAt}`;
+    // One id per attempt: a retry after a recorded failure gets its own row,
+    // while an attempt with an unknown outcome (fail count unmoved) is never repeated.
+    const attemptId = (attempt: number) => `sub-pay-autorenew-${subscription.tenantId}-${subscription.renewalAt}${attempt ? `-retry${attempt}` : ""}`;
+    const failedAttempts = subscription.autoRenewFailCount;
+    if (failedAttempts > 0) {
+      const previous = await prisma.subscriptionPayment.findUnique({ where: { id: attemptId(failedAttempts - 1) } });
+      if (previous && now.getTime() - new Date(previous.createdAt).getTime() < AUTO_RENEW_RETRY_MS) continue;
+    }
+    const paymentId = attemptId(failedAttempts);
     const billingCycle: BillingCycle = scheduled?.billingCycle ?? (isBillingCycle(subscription.billingCycle) ? subscription.billingCycle : "شهري");
-    const renewAmount = priceForCycle(plan.monthlyPrice, billingCycle) + await extraProjectsCharge(subscription.tenantId, billingCycle);
+    // The price agreed with this client (for this plan and cycle) replaces the list price.
+    const renewAmount = cyclePriceFor(subscription, plan, billingCycle) + await extraProjectsCharge(subscription.tenantId, billingCycle);
     const amountHalalas = await chargeHalalas(subscription.tenantId, renewAmount);
     try {
       await prisma.subscriptionPayment.create({
@@ -1212,6 +1282,12 @@ export async function createTenantWithSubscription(input: CreateTenantInput) {
     });
   });
 
+  // A healthcare business starts with the clinic appointments (doctors, time slots, patient files) switched on.
+  if (input.businessType === "healthcare") {
+    const { saveClinicSettings } = await import("./clinic");
+    await saveClinicSettings(tenantId, { enabled: true }).catch((error) => console.error("Could not switch the clinic on at signup", error));
+  }
+
   const origin = process.env.NODE_ENV === "production"
     ? "https://linklysa.io"
     : process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
@@ -1258,6 +1334,8 @@ type UpdateSubscriptionInput = {
   amount?: number;
   billingCycle?: string;
   renewalAt?: string;
+  /** The price agreed with this client for the plan and billing cycle it ends up on (riyals, without tax); 0 removes it, undefined leaves it. */
+  customPrice?: number;
 };
 
 export async function updateSubscription(tenantId: string, input: UpdateSubscriptionInput, adminName: string) {
@@ -1302,16 +1380,25 @@ export async function updateSubscription(tenantId: string, input: UpdateSubscrip
     }
   }
 
+  const finalPlan = input.plan ?? existing.plan;
+  const finalCycle = derivedBillingCycle ?? existing.billingCycle;
+  if (input.customPrice !== undefined && input.customPrice > 0 && !isBillingCycle(finalCycle)) throw new Error("حدّد دورة فوترة صالحة قبل اعتماد سعر خاص");
+  // The agreed price belongs to the plan and cycle it is set on: setting it records both; 0 removes it.
+  const customPriceColumns = input.customPrice === undefined ? {} : input.customPrice > 0
+    ? { customPrice: Math.round(input.customPrice), customPriceCycle: finalCycle, customPricePlan: finalPlan }
+    : { customPrice: 0, customPriceCycle: "", customPricePlan: "" };
+
   const updated = await prisma.subscription.update({
     where: { tenantId },
     data: {
       companyName,
-      plan: input.plan ?? existing.plan,
+      plan: finalPlan,
       status: derivedStatus ?? existing.status,
       employeeLimit: derivedEmployeeLimit ?? existing.employeeLimit,
       amount: derivedAmount ?? existing.amount,
-      billingCycle: derivedBillingCycle ?? existing.billingCycle,
+      billingCycle: finalCycle,
       renewalAt: derivedRenewalAt ?? existing.renewalAt,
+      ...customPriceColumns,
       updatedAt: nowTimestamp()
     }
   });
@@ -1333,6 +1420,10 @@ export async function updateSubscription(tenantId: string, input: UpdateSubscrip
   if (derivedBillingCycle !== undefined && derivedBillingCycle !== existing.billingCycle) {
     changes.push(`دورة الفوترة من ${existing.billingCycle} إلى ${derivedBillingCycle}`);
   }
+  if (input.customPrice !== undefined && input.customPrice > 0 && (input.customPrice !== existing.customPrice || existing.customPriceCycle !== finalCycle || existing.customPricePlan !== finalPlan)) {
+    changes.push(`سعر خاص ${Math.round(input.customPrice).toLocaleString("en-US")} ر.س (${finalCycle}) على ${finalPlan}`);
+  }
+  if (input.customPrice === 0 && existing.customPrice > 0) changes.push("إلغاء السعر الخاص");
   await logAdminAction(
     tenantId,
     existing.companyName,

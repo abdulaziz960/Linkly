@@ -317,6 +317,8 @@ model CampaignRecipient {
   // (app/api/meta/webhook/route.ts): the middle of the sent -> delivered -> read -> replied funnel.
   deliveredAt String @default("") @map("delivered_at")
   repliedAt   String @default("") @map("replied_at")
+  // When a send claimed this recipient ("جارٍ الإرسال"): lets the cron release a send whose server stopped mid-way.
+  claimedAt   String @default("") @map("claimed_at")
   createdAt  String @map("created_at")
 
   @@index([tenantId, status])
@@ -908,6 +910,11 @@ model Subscription {
   // retry forever unnoticed - past the cap, auto-renew disables itself and
   // the owner is emailed to renew manually.
   autoRenewFailCount Int   @default(0) @map("auto_renew_fail_count")
+  // A price agreed with this one client for ONE plan and billing cycle (riyals, without tax; 0 = none). The billing page, the card
+  // renewal and checkout use it instead of the plan's list price, but only for that plan and cycle (see agreedPrice in lib/billing-pricing.ts).
+  customPrice       Int    @default(0) @map("custom_price")
+  customPriceCycle  String @default("") @map("custom_price_cycle")
+  customPricePlan   String @default("") @map("custom_price_plan")
   createdAt     String @map("created_at")
   updatedAt     String @map("updated_at")
 
@@ -1429,11 +1436,50 @@ model BlogPost {
   categoryAr        String @default("") @map("category_ar")
   categoryEn        String @default("") @map("category_en")
   relatedSlugs      String @default("") @map("related_slugs")
+  // Structured data (JSON-LD) an admin added for the post, printed in addition to its automatic Article data.
+  jsonLd            String @default("") @map("json_ld")
   createdAt     String @map("created_at")
   updatedAt     String @map("updated_at")
 
   @@index([published, postDate])
   @@map("blog_posts")
+}
+
+// A solution guide page (/solutions/<slug>), managed from the admin panel (lib/solution-store.ts). A body is plain text: a line
+// starting with "## " opens a section, blank-line-separated text is a paragraph; a checklist is one item per line.
+model SolutionPage {
+  id            String @id
+  slug          String @unique
+  sortOrder     Int    @default(0) @map("sort_order")
+  published     Int    @default(1)
+  titleAr       String @default("") @map("title_ar")
+  descriptionAr String @default("") @map("description_ar")
+  bodyAr        String @default("") @map("body_ar")
+  checklistAr   String @default("") @map("checklist_ar")
+  titleEn       String @default("") @map("title_en")
+  descriptionEn String @default("") @map("description_en")
+  bodyEn        String @default("") @map("body_en")
+  checklistEn   String @default("") @map("checklist_en")
+  createdAt     String @map("created_at")
+  updatedAt     String @map("updated_at")
+
+  @@index([published, sortOrder])
+  @@map("solution_pages")
+}
+
+// A legal page's text (privacy policy, terms, data deletion), edited from the admin panel (lib/legal-store.ts). A field left empty shows the
+// built-in text in lib/legal-content.ts.
+model LegalPage {
+  id        String @id
+  titleAr   String @default("") @map("title_ar")
+  updatedAr String @default("") @map("updated_ar")
+  bodyAr    String @default("") @map("body_ar")
+  titleEn   String @default("") @map("title_en")
+  updatedEn String @default("") @map("updated_en")
+  bodyEn    String @default("") @map("body_en")
+  updatedAt String @map("updated_at")
+
+  @@map("legal_pages")
 }
 
 // Internal notes platform admins keep on a client (never shown to the client).
@@ -1481,6 +1527,8 @@ model PageSeo {
   ogTitle         String @default("") @map("og_title")
   ogDescription   String @default("") @map("og_description")
   ogImage         String @default("") @map("og_image")
+  // Structured data (JSON-LD) an admin added for the page; printed in addition to what the page adds itself.
+  jsonLd          String @default("") @map("json_ld")
   updatedAt       String @map("updated_at")
 
   @@map("page_seo")

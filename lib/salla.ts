@@ -33,6 +33,8 @@ export type StoreOrder = {
   trackingNumber: string;
   trackingUrl: string;
   shippingCompany: string;
+  /** The customer's own page for the order, sent when there is no shipment tracking link (Zid). */
+  orderUrl?: string;
 };
 
 export type StoreCart = {

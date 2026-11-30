@@ -82,7 +82,12 @@ export async function revokePlatformAdmin(id: string, requestingUserId: string) 
   const target = await prisma.userAccount.findUnique({ where: { id } });
   if (!target || target.isPlatformAdmin !== 1) throw new Error("العضو غير موجود");
 
-  await prisma.userAccount.update({ where: { id }, data: { isPlatformAdmin: 0 } });
+  // Their account lives inside Linkly's own workspace, so removing them from the team must close it too:
+  // signed out everywhere, no further sign-in, and no more message notifications on their devices.
+  await prisma.$transaction([
+    prisma.userAccount.update({ where: { id }, data: { isPlatformAdmin: 0, disabled: 1, lockedAt: "", sessionVersion: { increment: 1 } } }),
+    prisma.pushSubscription.deleteMany({ where: { userId: id } })
+  ]);
   invalidateUserCache();
 }
 

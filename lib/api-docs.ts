@@ -19,7 +19,7 @@ export type DocEndpoint = {
   id: string;
   method: "GET" | "POST" | "DELETE";
   path: string; // relative to API_BASE_URL, OpenAPI style: /products/{id}
-  tag: "المحادثات" | "الرسائل" | "العملاء" | "العملاء المحتملون" | "المنتجات";
+  tag: "المحادثات" | "الرسائل" | "العملاء" | "العملاء المحتملون" | "المنتجات" | "مواعيد العيادة";
   summary: string;
   description: string;
   pathParams?: DocField[];
@@ -244,6 +244,30 @@ export const ENDPOINTS: DocEndpoint[] = [
     pathParams: [{ name: "id", type: "string", required: true, description: "معرّف لنكلي أو externalId.", example: "SKU-100" }],
     responseExample: { ok: true, data: { id: "SKU-100" } },
     errors: [401, 404, 429]
+  },
+  {
+    id: "list-appointments",
+    method: "GET",
+    path: "/appointments",
+    tag: "مواعيد العيادة",
+    summary: "قائمة مواعيد العيادة",
+    description: "مواعيد الأطباء بين تاريخين، لمزامنتها مع نظام العيادة. لا تحتوي أي بيانات من الملف الطبي.",
+    query: [
+      { name: "from", type: "string", description: "أول يوم بصيغة YYYY-MM-DD (الافتراضي اليوم).", example: "2026-12-01" },
+      { name: "to", type: "string", description: "آخر يوم بصيغة YYYY-MM-DD (الافتراضي بعد 30 يومًا من from، وأقصى مدى 92 يومًا).", example: "2026-12-31" }
+    ],
+    responseExample: { ok: true, data: [{ id: "visit-...", doctorId: "doc-...", doctorName: "د. أحمد", date: "2026-12-02", time: "17:30", durationMinutes: 30, status: "محجوز", confirmed: false, patientName: "مراجع", patientPhone: "966501234567", conversationId: "c-..." }] },
+    errors: [400, 401, 429]
+  },
+  {
+    id: "list-doctors",
+    method: "GET",
+    path: "/doctors",
+    tag: "مواعيد العيادة",
+    summary: "قائمة أطباء العيادة",
+    description: "الأطباء وتخصصاتهم وأيام دوامهم ومدة الموعد. أيام العمل أرقام من 0 (الأحد) إلى 6 (السبت).",
+    responseExample: { ok: true, data: [{ id: "doc-...", name: "د. أحمد", specialty: "أسنان", branchName: "الفرع الرئيسي", workDays: [0, 1, 3], periods: [{ start: "16:00", end: "20:00" }], slotMinutes: 30, active: true, timeOff: [] }] },
+    errors: [401, 429]
   }
 ];
 
@@ -265,6 +289,16 @@ export const WEBHOOK_EVENTS: DocWebhookEvent[] = [
     description: "وصل عميل محتمل جديد من نموذج قناة مخصصة (حاليًا Snapchat Lead Generation).",
     data: { id: "lead-...", source: "snapchat", customerId: "c-...", conversationId: "c-...", formId: "...", formName: "عرض سبتمبر", name: "عميل محتمل", phone: "+9665...", email: "", answers: [{ question: "PHONE_NUMBER", answer: "+9665..." }], createdAt: "2026-09-10T10:15:30.000Z" },
     notes: "العملاء القادمون عبر POST /conversations لا يطلقون هذا الحدث، استخدم message.received لهم."
+  },
+  {
+    name: "appointment.booked",
+    description: "حُجز موعد جديد عند طبيب (من الموظف أو من المراجع في المحادثة).",
+    data: { id: "visit-...", doctorId: "doc-...", doctorName: "د. أحمد", date: "2026-12-02", time: "17:30", durationMinutes: 30, status: "محجوز", confirmed: false, patientName: "مراجع", patientPhone: "966501234567", conversationId: "c-..." }
+  },
+  {
+    name: "appointment.updated",
+    description: "تغيّر موعد: نُقل أو أُلغي أو تغيّرت حالته.",
+    data: { id: "visit-...", doctorId: "doc-...", doctorName: "د. أحمد", date: "2026-12-03", time: "18:00", durationMinutes: 30, status: "ملغي", confirmed: false, patientName: "مراجع", patientPhone: "966501234567", conversationId: "c-..." }
   }
 ];
 

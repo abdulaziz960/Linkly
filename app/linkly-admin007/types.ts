@@ -10,6 +10,10 @@ export type SubscriptionRow = {
   amount: number;
   billingCycle: string;
   renewalAt: string;
+  /** The price agreed with this client for one plan and cycle (0 = none). */
+  customPrice?: number;
+  customPriceCycle?: string;
+  customPricePlan?: string;
   createdAt: string;
   updatedAt: string;
   employeeCount: number;
@@ -28,6 +32,10 @@ export type PaymentRow = {
   tenantId: string;
   companyName: string;
   amount: number;
+  /** What the client paid (tax included), the tax inside it, and the revenue without tax. */
+  totalAmount?: number;
+  vatAmount?: number;
+  netAmount?: number;
   status: string;
   moyasarId: string;
   paymentUrl: string;

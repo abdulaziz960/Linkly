@@ -485,25 +485,6 @@ export default function CatalogView() {
       </div>
 
       {tab === "products" ? (
-        <div className="panel menu-image-card">
-          <div className="panel-head"><h2>{t("نوع النشاط وصورة المنيو", "Business type and menu picture")}</h2></div>
-          <div className="panel-body">
-            <label className="menu-business-field"><span>{t("نوع نشاطك (يفعّل صورة المنيو)", "Your business type (switches on the menu picture)")}</span>
-              <CustomSelect value={menuBusiness} onChange={(value) => void chooseBusiness(value)} options={[{ value: "", label: t("غير ذلك", "Other") }, { value: "restaurant", label: t("مطعم", "Restaurant") }, { value: "cafe", label: t("كوفي", "Cafe") }, { value: "shop", label: t("محل", "Shop") }, { value: "offline", label: t("أوفلاين", "Offline") }]} />
-            </label>
-            {menuBusiness ? <>
-            <p className="muted-copy">{t("ارفع صورة منيو المطعم كاملة. عند فتح العميل للكتالوج في واتساب تصله صورة المنيو أولًا، وتحتها قائمة الأصناف والأسعار.", "Upload the picture of the whole menu. When a customer opens the catalog on WhatsApp they get the menu picture first, with the list of items and prices below it.")}</p>
-            <div className="menu-image-row">
-              {menuImage ? <img src={menuImage} alt={t("صورة المنيو", "Menu picture")} className="menu-image-preview" /> : null}
-              <label className="btn soft">{menuBusy ? t("جاري الرفع...", "Uploading...") : menuImage ? t("استبدال الصورة", "Replace picture") : t("رفع صورة المنيو", "Upload menu picture")}<input type="file" accept="image/*" hidden disabled={menuBusy} onChange={(event) => { void pickMenuImage(event.target.files?.[0]); event.target.value = ""; }} /></label>
-              {menuImage ? <button className="btn soft danger" type="button" disabled={menuBusy} onClick={() => void removeMenuPicture()}>{t("إزالة", "Remove")}</button> : null}
-            </div>
-            </> : null}
-          </div>
-        </div>
-      ) : null}
-
-      {tab === "products" ? (
         <div className="panel">
           <div className="panel-head">
             <h2>{t("المنتجات", "Products")}</h2>
@@ -513,7 +494,7 @@ export default function CatalogView() {
           </div>
           <div className="panel-body table-wrap">
             <p className="muted-copy">{t("تظهر المنتجات النشطة للعملاء عبر خطوة \"عرض الكتالوج\" في الرد الآلي. يمكنك إضافتها يدويًا، أو مزامنتها تلقائيًا من موقعك (تبويب الدفع والمزامنة).", "Active products are shown to customers through the \"Show catalog\" step of the auto-reply. Add them by hand, or sync them automatically from your website (Payment & sync tab).")}</p>
-            <div className="seg-toolbar"><input className="catalog-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("ابحث بالاسم أو التصنيف أو الرمز", "Search by name, category or SKU")} /><span className="seg-total-pill">{t("الإجمالي", "Total")}: <b>{filteredProducts.length}</b></span></div>
+            <div className="seg-toolbar"><input className="catalog-search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label={t("بحث في المنتجات", "Search products")} placeholder={t("ابحث بالاسم أو التصنيف أو الرمز", "Search by name, category or SKU")} /><span className="seg-total-pill">{t("الإجمالي", "Total")}: <b>{filteredProducts.length}</b></span></div>
             {notice ? <p className={`automation-feedback ${notice.type}`} role="status">{notice.message}</p> : null}
             {products.length > 0 ? (
               <div className="catalog-bulk-bar">
@@ -548,6 +529,25 @@ export default function CatalogView() {
                 {!filteredProducts.length ? <tr><td colSpan={7}>{loading ? t("جاري التحميل...", "Loading...") : t("لا توجد منتجات بعد. أضف أول منتج أو اربط موقعك.", "No products yet. Add your first product or connect your website.")}</td></tr> : null}
               </tbody>
             </table>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "products" ? (
+        <div className="panel menu-image-card">
+          <div className="panel-head"><h2>{t("نوع النشاط وصورة المنيو", "Business type and menu picture")}</h2></div>
+          <div className="panel-body">
+            <label className="menu-business-field"><span>{t("نوع نشاطك (يفعّل صورة المنيو)", "Your business type (switches on the menu picture)")}</span>
+              <CustomSelect value={menuBusiness} onChange={(value) => void chooseBusiness(value)} options={[{ value: "", label: t("غير ذلك", "Other") }, { value: "restaurant", label: t("مطعم", "Restaurant") }, { value: "cafe", label: t("كوفي", "Cafe") }, { value: "shop", label: t("محل", "Shop") }, { value: "offline", label: t("أوفلاين", "Offline") }]} />
+            </label>
+            {menuBusiness ? <>
+            <p className="muted-copy">{t("ارفع صورة منيو المطعم كاملة. عند فتح العميل للكتالوج في واتساب تصله صورة المنيو أولًا، وتحتها قائمة الأصناف والأسعار.", "Upload the picture of the whole menu. When a customer opens the catalog on WhatsApp they get the menu picture first, with the list of items and prices below it.")}</p>
+            <div className="menu-image-row">
+              {menuImage ? <img src={menuImage} alt={t("صورة المنيو", "Menu picture")} className="menu-image-preview" /> : null}
+              <label className="btn soft">{menuBusy ? t("جاري الرفع...", "Uploading...") : menuImage ? t("استبدال الصورة", "Replace picture") : t("رفع صورة المنيو", "Upload menu picture")}<input type="file" accept="image/*" hidden disabled={menuBusy} onChange={(event) => { void pickMenuImage(event.target.files?.[0]); event.target.value = ""; }} /></label>
+              {menuImage ? <button className="btn soft danger" type="button" disabled={menuBusy} onClick={() => void removeMenuPicture()}>{t("إزالة", "Remove")}</button> : null}
+            </div>
+            </> : null}
           </div>
         </div>
       ) : null}

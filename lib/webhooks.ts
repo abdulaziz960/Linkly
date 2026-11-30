@@ -4,9 +4,9 @@ import { encryptSecret, decryptSecret } from "./secret-storage";
 import { isPubliclyRoutableUrl } from "./url-safety";
 import { safePublicFetch, UnsafePublicUrlError } from "./safe-public-fetch";
 
-export type WebhookEvent = "message.received" | "conversation.closed" | "lead.created";
+export type WebhookEvent = "message.received" | "conversation.closed" | "lead.created" | "appointment.booked" | "appointment.updated";
 
-const VALID_EVENTS: WebhookEvent[] = ["message.received", "conversation.closed", "lead.created"];
+const VALID_EVENTS: WebhookEvent[] = ["message.received", "conversation.closed", "lead.created", "appointment.booked", "appointment.updated"];
 
 function parseEvents(value: string): string[] {
   try {

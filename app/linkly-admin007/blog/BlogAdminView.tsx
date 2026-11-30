@@ -10,14 +10,16 @@ import { useToast } from "../ds/Toast";
 import ActionMenu from "../ds/ActionMenu";
 import Icon from "../ds/Icon";
 import ImageUploadField from "../ImageUploadField";
+import BodyTools from "./BodyTools";
+import type { SiteLink } from "../../../lib/blog-links";
 
-type Draft = { id: string; slug: string; date: string; titleAr: string; descriptionAr: string; bodyAr: string; titleEn: string; descriptionEn: string; bodyEn: string; published: boolean; noindex: boolean } & Record<"metaTitleAr" | "metaTitleEn" | "metaDescriptionAr" | "metaDescriptionEn" | "canonicalUrl" | "ogTitleAr" | "ogTitleEn" | "ogDescriptionAr" | "ogDescriptionEn" | "ogImage" | "featuredImage" | "imageAltAr" | "imageAltEn" | "authorName" | "categorySlug" | "categoryAr" | "categoryEn" | "relatedSlugs", string>;
+type Draft = { id: string; slug: string; date: string; titleAr: string; descriptionAr: string; bodyAr: string; titleEn: string; descriptionEn: string; bodyEn: string; published: boolean; noindex: boolean } & Record<"metaTitleAr" | "metaTitleEn" | "metaDescriptionAr" | "metaDescriptionEn" | "canonicalUrl" | "ogTitleAr" | "ogTitleEn" | "ogDescriptionAr" | "ogDescriptionEn" | "ogImage" | "featuredImage" | "imageAltAr" | "imageAltEn" | "authorName" | "categorySlug" | "categoryAr" | "categoryEn" | "relatedSlugs" | "jsonLd", string>;
 
 const today = () => new Date().toISOString().slice(0, 10);
-const emptyDraft = (): Draft => ({ id: "", slug: "", date: today(), titleAr: "", descriptionAr: "", bodyAr: "", titleEn: "", descriptionEn: "", bodyEn: "", published: true, noindex: false, metaTitleAr: "", metaTitleEn: "", metaDescriptionAr: "", metaDescriptionEn: "", canonicalUrl: "", ogTitleAr: "", ogTitleEn: "", ogDescriptionAr: "", ogDescriptionEn: "", ogImage: "", featuredImage: "", imageAltAr: "", imageAltEn: "", authorName: "", categorySlug: "", categoryAr: "", categoryEn: "", relatedSlugs: "" });
+const emptyDraft = (): Draft => ({ id: "", slug: "", date: today(), titleAr: "", descriptionAr: "", bodyAr: "", titleEn: "", descriptionEn: "", bodyEn: "", published: true, noindex: false, metaTitleAr: "", metaTitleEn: "", metaDescriptionAr: "", metaDescriptionEn: "", canonicalUrl: "", ogTitleAr: "", ogTitleEn: "", ogDescriptionAr: "", ogDescriptionEn: "", ogImage: "", featuredImage: "", imageAltAr: "", imageAltEn: "", authorName: "", categorySlug: "", categoryAr: "", categoryEn: "", relatedSlugs: "", jsonLd: "" });
 const SAVED = "تظهر التغييرات للزوار خلال نحو نصف دقيقة.";
 
-export default function BlogAdminView({ initialPosts }: { initialPosts: BlogAdminRow[] }) {
+export default function BlogAdminView({ initialPosts, siteLinks }: { initialPosts: BlogAdminRow[]; siteLinks: { ar: SiteLink[]; en: SiteLink[] } }) {
   const confirm = useConfirm();
   const toast = useToast();
   const [posts, setPosts] = useState<BlogAdminRow[]>(initialPosts);
@@ -65,6 +67,11 @@ export default function BlogAdminView({ initialPosts }: { initialPosts: BlogAdmi
     await reload();
   }
 
+  // The link picker: the site's pages, then the blog posts (English only for posts that have an English version).
+  const linkChoices = (lang: "ar" | "en"): SiteLink[] => [
+    ...siteLinks[lang],
+    ...posts.filter((post) => lang === "ar" || post.titleEn.trim()).map((post) => ({ path: lang === "en" ? `/en/blog/${post.slug}` : `/blog/${post.slug}`, label: lang === "en" ? post.titleEn : post.titleAr }))
+  ];
   const set = (patch: Partial<Draft>) => setDraft((current) => (current ? { ...current, ...patch } : current));
 
   return (
@@ -99,7 +106,7 @@ export default function BlogAdminView({ initialPosts }: { initialPosts: BlogAdmi
                     <td data-label="الإنجليزية">{post.titleEn ? <Badge tone="info">متوفرة</Badge> : <small>غير متوفرة</small>}</td>
                     <td>
                       <div className="ds-cell-actions">
-                        <Button variant="outline" onClick={() => open({ id: post.id, slug: post.slug, date: post.date, titleAr: post.titleAr, descriptionAr: post.descriptionAr, bodyAr: post.bodyAr, titleEn: post.titleEn, descriptionEn: post.descriptionEn, bodyEn: post.bodyEn, published: post.published, noindex: post.noindex, metaTitleAr: post.metaTitleAr, metaTitleEn: post.metaTitleEn, metaDescriptionAr: post.metaDescriptionAr, metaDescriptionEn: post.metaDescriptionEn, canonicalUrl: post.canonicalUrl, ogTitleAr: post.ogTitleAr, ogTitleEn: post.ogTitleEn, ogDescriptionAr: post.ogDescriptionAr, ogDescriptionEn: post.ogDescriptionEn, ogImage: post.ogImage, featuredImage: post.featuredImage, imageAltAr: post.imageAltAr, imageAltEn: post.imageAltEn, authorName: post.authorName, categorySlug: post.categorySlug, categoryAr: post.categoryAr, categoryEn: post.categoryEn, relatedSlugs: post.relatedSlugs })}>تعديل</Button>
+                        <Button variant="outline" onClick={() => open({ id: post.id, slug: post.slug, date: post.date, titleAr: post.titleAr, descriptionAr: post.descriptionAr, bodyAr: post.bodyAr, titleEn: post.titleEn, descriptionEn: post.descriptionEn, bodyEn: post.bodyEn, published: post.published, noindex: post.noindex, metaTitleAr: post.metaTitleAr, metaTitleEn: post.metaTitleEn, metaDescriptionAr: post.metaDescriptionAr, metaDescriptionEn: post.metaDescriptionEn, canonicalUrl: post.canonicalUrl, ogTitleAr: post.ogTitleAr, ogTitleEn: post.ogTitleEn, ogDescriptionAr: post.ogDescriptionAr, ogDescriptionEn: post.ogDescriptionEn, ogImage: post.ogImage, featuredImage: post.featuredImage, imageAltAr: post.imageAltAr, imageAltEn: post.imageAltEn, authorName: post.authorName, categorySlug: post.categorySlug, categoryAr: post.categoryAr, categoryEn: post.categoryEn, relatedSlugs: post.relatedSlugs, jsonLd: post.jsonLd })}>تعديل</Button>
                         <ActionMenu
                           label={`المزيد للمقال ${post.titleAr}`}
                           items={[
@@ -133,13 +140,19 @@ export default function BlogAdminView({ initialPosts }: { initialPosts: BlogAdmi
             </div>
             <label className="ds-field">العنوان (عربي)<input className="ds-input" value={draft.titleAr} onChange={(event) => set({ titleAr: event.target.value })} maxLength={200} required /></label>
             <label className="ds-field">وصف مختصر (عربي) — يظهر في القائمة ونتائج البحث<textarea className="ds-textarea" rows={2} value={draft.descriptionAr} onChange={(event) => set({ descriptionAr: event.target.value })} maxLength={400} /></label>
-            <label className="ds-field">المحتوى (عربي)
-              <textarea className="ds-textarea" rows={12} value={draft.bodyAr} onChange={(event) => set({ bodyAr: event.target.value })} maxLength={30000} required />
-              <small>للعنوان الفرعي ابدأ السطر بـ <code>## </code> (H2) أو <code>### </code> (H3) ثم النص. افصل الفقرات بسطر فارغ. لإضافة رابط داخلي اكتب <code>[نص الرابط](/blog/slug)</code>، أو رابطًا خارجيًا <code>[نص](https://...)</code>.</small>
-            </label>
+            <div className="ds-field">
+              <label htmlFor="blog-body-ar">المحتوى (عربي)</label>
+              <BodyTools textareaId="blog-body-ar" lang="ar" value={draft.bodyAr} onChange={(value) => set({ bodyAr: value })} links={linkChoices("ar")} />
+              <textarea id="blog-body-ar" className="ds-textarea" rows={12} value={draft.bodyAr} onChange={(event) => set({ bodyAr: event.target.value })} maxLength={30000} required />
+              <small>للعنوان الفرعي ابدأ السطر بـ <code>## </code> (H2) أو <code>### </code> (H3) ثم النص. افصل الفقرات بسطر فارغ. لإضافة رابط داخلي اكتب <code>[نص الرابط](/blog/slug)</code>، أو رابطًا خارجيًا <code>[نص](https://...)</code>. الأزرار فوق المربع تكتب الرابط والصورة <code>![وصف الصورة](/media/...)</code> عنك.</small>
+            </div>
             <label className="ds-field">Title (English) — اختياري<input className="ds-input" dir="ltr" value={draft.titleEn} onChange={(event) => set({ titleEn: event.target.value })} maxLength={200} /></label>
             <label className="ds-field">Description (English)<textarea className="ds-textarea" dir="ltr" rows={2} value={draft.descriptionEn} onChange={(event) => set({ descriptionEn: event.target.value })} maxLength={400} /></label>
-            <label className="ds-field">Body (English) — ## for headings, blank line between paragraphs<textarea className="ds-textarea" dir="ltr" rows={10} value={draft.bodyEn} onChange={(event) => set({ bodyEn: event.target.value })} maxLength={30000} /></label>
+            <div className="ds-field">
+              <label htmlFor="blog-body-en">Body (English) — ## for headings, blank line between paragraphs</label>
+              <BodyTools textareaId="blog-body-en" lang="en" value={draft.bodyEn} onChange={(value) => set({ bodyEn: value })} links={linkChoices("en")} />
+              <textarea id="blog-body-en" className="ds-textarea" dir="ltr" rows={10} value={draft.bodyEn} onChange={(event) => set({ bodyEn: event.target.value })} maxLength={30000} />
+            </div>
             <div style={{ display: "grid", gap: 14, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
               <label className="ds-field">الكاتب (اختياري)<input className="ds-input" value={draft.authorName} onChange={(event) => set({ authorName: event.target.value })} maxLength={100} placeholder="مثال: فريق لنكلي" /></label>
               <label className="ds-field">رابط التصنيف (slug إنجليزي)<input className="ds-input" dir="ltr" value={draft.categorySlug} onChange={(event) => set({ categorySlug: event.target.value })} maxLength={80} placeholder="customer-service" /></label>
@@ -160,6 +173,11 @@ export default function BlogAdminView({ initialPosts }: { initialPosts: BlogAdmi
                 <label className="ds-field">وصف المشاركة (Open Graph Description) — عربي<textarea className="ds-textarea" rows={2} value={draft.ogDescriptionAr} onChange={(event) => set({ ogDescriptionAr: event.target.value })} maxLength={320} /></label>
                 <label className="ds-field">OG Title (English)<input className="ds-input" dir="ltr" value={draft.ogTitleEn} onChange={(event) => set({ ogTitleEn: event.target.value })} maxLength={120} /></label>
                 <label className="ds-field">OG Description (English)<textarea className="ds-textarea" dir="ltr" rows={2} value={draft.ogDescriptionEn} onChange={(event) => set({ ogDescriptionEn: event.target.value })} maxLength={320} /></label>
+                <label className="ds-field">
+                  بيانات منظمة JSON-LD إضافية (اختياري)
+                  <textarea className="ds-textarea" dir="ltr" rows={7} spellCheck={false} value={draft.jsonLd} onChange={(event) => set({ jsonLd: event.target.value })} maxLength={20000} placeholder={'{\n  "@context": "https://schema.org",\n  "@type": "HowTo",\n  "name": "..."\n}'} />
+                  <small>تُطبع مع بيانات المقال (Article) التلقائية، ولا تستبدلها. كائن واحد أو قائمة بصيغة schema.org وفيه <code>@context</code> و<code>@type</code>، ويُتحقق منها عند الحفظ.</small>
+                </label>
                 <ImageUploadField label="الصورة البارزة (تظهر أعلى المقال)" value={draft.featuredImage} onChange={(value) => set({ featuredImage: value })} />
                 <ImageUploadField label="صورة المشاركة OG (اختياري، وإلا تُستخدم الصورة البارزة)" value={draft.ogImage} onChange={(value) => set({ ogImage: value })} placeholder="1200×630 مثالي" />
                 <label className="ds-field">النص البديل للصورة (Alt) — عربي<input className="ds-input" value={draft.imageAltAr} onChange={(event) => set({ imageAltAr: event.target.value })} maxLength={200} /></label>

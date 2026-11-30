@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import CustomSelect from "../../components/CustomSelect";
 import { useLanguage } from "../i18n";
 import { stageDisplayLabel } from "../stage-labels";
+import { useClinic } from "../hooks/use-clinic";
 
-type Visit = { id: string; date: string; time: string; status: string; projectName: string; bookedBy: string };
+type Visit = { id: string; date: string; time: string; status: string; projectName: string; doctorName?: string; bookedBy: string };
 type Entry = { id: string; kind: "stage" | "assign" | "visit" | "unit" | "note" | "ai"; at: string; text: string; from?: string; to?: string; actor: string };
 type Detail = {
   conversationId: string;
@@ -46,6 +47,7 @@ const whenOf = (iso: string) => (iso ? `${dayOf(iso)} ${timeOf(iso)}` : "—");
  * the latest messages. Opened by pressing a lead on the board or in the table.
  */
 export default function LeadDetailDrawer({ conversationId, onClose, onOpenConversation }: { conversationId: string; onClose: () => void; onOpenConversation: (id: string) => void }) {
+  const { enabled: clinic } = useClinic();
   const { t, language } = useLanguage();
   const lang = language === "en" ? "en" : "ar";
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -158,10 +160,10 @@ export default function LeadDetailDrawer({ conversationId, onClose, onOpenConver
                     </section>
                   ) : null}
                   <section style={{ border: "1px solid var(--line, #dfe7e5)", borderRadius: 12, padding: 12, display: "grid", gap: 6 }}>
-                    <b>{t("الزيارة", "Visit")}</b>
+                    <b>{clinic ? t("الموعد", "Appointment") : t("الزيارة", "Visit")}</b>
                     {detail.upcomingVisit
-                      ? <span>{detail.upcomingVisit.date} · <bdi dir="ltr">{detail.upcomingVisit.time}</bdi>{detail.upcomingVisit.projectName ? ` · ${detail.upcomingVisit.projectName}` : ""} <small style={{ opacity: 0.7 }}>({detail.upcomingVisit.bookedBy})</small></span>
-                      : <span style={{ opacity: 0.7 }}>{detail.visits.length ? t("لا توجد زيارة قادمة", "No upcoming visit") : t("لم يحدد زيارة بعد", "No visit booked yet")}</span>}
+                      ? <span>{detail.upcomingVisit.date} · <bdi dir="ltr">{detail.upcomingVisit.time}</bdi>{detail.upcomingVisit.doctorName || detail.upcomingVisit.projectName ? ` · ${detail.upcomingVisit.doctorName || detail.upcomingVisit.projectName}` : ""} <small style={{ opacity: 0.7 }}>({detail.upcomingVisit.bookedBy})</small></span>
+                      : <span style={{ opacity: 0.7 }}>{detail.visits.length ? (clinic ? t("لا يوجد موعد قادم", "No upcoming appointment") : t("لا توجد زيارة قادمة", "No upcoming visit")) : clinic ? t("لم يحجز موعدًا بعد", "No appointment yet") : t("لم يحدد زيارة بعد", "No visit booked yet")}</span>}
                     {detail.visits.filter((visit) => visit.id !== detail.upcomingVisit?.id).map((visit) => (
                       <small key={visit.id} style={{ opacity: 0.75 }}>{visit.date} · {visit.time} · {visit.status}</small>
                     ))}

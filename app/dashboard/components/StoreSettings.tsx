@@ -195,7 +195,7 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
   const eventLabels: Record<OrderEvent, string> = {
     created: t("تأكيد الطلب", "Order confirmation"),
     processing: t("قيد التجهيز", "Processing"),
-    shipped: t("تم الشحن", "Shipped"),
+    shipped: t("تم الشحن / جاري التوصيل", "Shipped / out for delivery"),
     delivered: t("تم التسليم", "Delivered"),
     cancelled: t("ملغي", "Cancelled")
   };

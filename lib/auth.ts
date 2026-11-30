@@ -9,6 +9,8 @@ import { getClientIp } from "./rate-limit";
 import { getTenantCompanyName, logAdminAction } from "./subscriptions";
 import { computeSubscriptionAccess } from "./subscription-access";
 import { getTenantSubscriptionRow } from "./tenant-subscription-row";
+import { getAdminPermissions } from "./admin-permission-store";
+import { isRemovedPlatformMember, mayOpenLinklyWorkspace } from "./admin-permissions";
 
 export const authCookieName = "audiencew_session";
 
@@ -151,6 +153,7 @@ export async function getCurrentUser(options: { allowExpired?: boolean } = {}) {
   }
   if (user.sessionVersion !== session.sessionVersion) return null;
   if (user.disabled) return null;
+  if (isRemovedPlatformMember(user)) return null;
 
   const subscriptionAccess = await getSubscriptionAccess(user.tenantId);
   // Platform admins never get locked out of their own dashboard by an unpaid subscription.
@@ -159,7 +162,12 @@ export async function getCurrentUser(options: { allowExpired?: boolean } = {}) {
 
   const { passwordHash: _passwordHash, ...safeUser } = user;
   void _passwordHash;
-  return { ...safeUser, subscriptionExpired: subscriptionAccess.expired };
+  // A team member without a workspace permission (a writer, an accountant...) is signed in to the admin panel only:
+  // every part of the dashboard reads the workspace from here, so they get an empty one of their own, as no one's owner.
+  if (user.isPlatformAdmin === 1 && !mayOpenLinklyWorkspace(await getAdminPermissions(user.id))) {
+    return { ...safeUser, tenantId: `platform-no-workspace:${user.id}`, role: "موظف دعم", subscriptionExpired: false, homeTenantId: user.tenantId, workspaceRestricted: true };
+  }
+  return { ...safeUser, subscriptionExpired: subscriptionAccess.expired, homeTenantId: user.tenantId, workspaceRestricted: false };
 }
 
 /**

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import LandingNav from "./LandingNav";
-import ScrollReveal from "./ScrollReveal";
 import PricingPlanGrid from "./PricingPlanGrid";
 import PlanComparison from "./PlanComparison";
 import PricingNotes from "./PricingNotes";
@@ -10,7 +9,9 @@ import JsonLd from "./JsonLd";
 import { getActivePlansForLanding } from "../lib/plans";
 import { getFaqs } from "../lib/faq-store";
 import { planFeatures, getPlanDisplayItems } from "../lib/plan-features";
-import { solutions, solutionPath } from "../lib/solution-content";
+import { localizedSolutions, solutionPath } from "../lib/solution-content";
+import { getPublicSolutions } from "../lib/solution-store";
+import { landingText } from "./LandingText";
 import s from "./page.module.css";
 import c from "./landing/landing.module.css";
 
@@ -109,7 +110,17 @@ export async function pricingMetadata(lang: Lang): Promise<Metadata> {
 }
 
 export default async function PricingPage({ lang }: { lang: Lang }) {
-  const text = copy[lang];
+  // The headline, intro and section headings can be replaced from the admin panel (lib/landing-slots.ts: PRICING_SLOTS).
+  const built = copy[lang];
+  const text = {
+    ...built,
+    h1: await landingText(lang, built.h1),
+    intro: await landingText(lang, built.intro),
+    faqTitle: await landingText(lang, built.faqTitle),
+    moreKicker: await landingText(lang, built.moreKicker),
+    moreTitle: await landingText(lang, built.moreTitle),
+    ctaTitle: await landingText(lang, built.ctaTitle)
+  };
   const [{ dbPlans, plans, low, high }, faqs] = await Promise.all([loadPlans(lang), getFaqs(lang)]);
   const home = lang === "en" ? "/en" : "/";
   const path = lang === "en" ? "/en/pricing" : "/pricing";
@@ -143,7 +154,6 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
   return (
     <div className={s.page} dir={lang === "en" ? "ltr" : "rtl"} lang={lang}>
       <JsonLd data={jsonLd} />
-      <ScrollReveal />
       <LandingNav lang={lang} anchorBase={lang === "en" ? "/en" : "/"} skipTo="main-content" />
       <main id="main-content" tabIndex={-1}>
         <section className={`${s.section} ${s.pricing} ${c.dotGrid}`} id="pricing">
@@ -164,7 +174,7 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
         <section className={s.section} id="guides">
           <div className={s.intro}><span>{text.moreKicker}</span><h2>{text.moreTitle}</h2></div>
           <div className={s.featureGrid}>
-            {solutions.map((solution) => <article key={solution.slug}><h3><Link href={solutionPath(solution.slug, lang)}>{solution[lang].title}</Link></h3><p>{solution[lang].description}</p></article>)}
+            {localizedSolutions(await getPublicSolutions(), lang).map((solution) => <article key={solution.slug}><h3><Link href={solutionPath(solution.slug, lang)}>{solution.content.title}</Link></h3><p>{solution.content.description}</p></article>)}
           </div>
         </section>
         <section className={s.finalCta}>

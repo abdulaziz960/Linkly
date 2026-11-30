@@ -24,6 +24,7 @@ export const metadata = { title: { absolute: "الباقات والاشتراك 
 export default async function BillingPage({ searchParams }: { searchParams: Promise<{ expired?: string; shopify?: string }> }) {
   const user = await getCurrentUser({ allowExpired: true });
   if (!user) redirect("/login?next=/billing");
+  if (user.workspaceRestricted) redirect("/linkly-admin007");
   if (user.role !== "مالك الحساب") {
     // A non-owner with an expired subscription can't be sent back to
     // /dashboard - it immediately redirects them right back here, an
@@ -59,5 +60,5 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   // Multi-project accounts: what the extra projects add to each payment (nothing for every other account).
   const extra = await getWorkspaceAddon(await billingTenantFor(user.tenantId));
   const extraProjects = extra.extraProjects > 0 ? { count: extra.extraProjects, unitPrice: EXTRA_PROJECT_PRICE_SAR, monthly: extraProjectsMonthlyCharge(extra.extraProjects) } : null;
-  return <BillingPageClient extraProjects={extraProjects} plans={plans.filter((plan) => !planFeatures[plan.name]?.custom || plan.name === subscription?.plan)} subscription={subscription} expired={expired === "1"} isTestMode={!isMoyasarLiveMode()} branding={branding} shopifyPrices={shopifyPrices} shopifyResult={shopifyResult || ""} scheduledPlan={await getScheduledPlan(user.tenantId).catch(() => null)} />;
+  return <BillingPageClient supportWhatsapp={(process.env.SUPPORT_WHATSAPP || "966505850118").replace(/\D/g, "")} extraProjects={extraProjects} plans={plans.filter((plan) => !planFeatures[plan.name]?.custom || plan.name === subscription?.plan)} subscription={subscription} expired={expired === "1"} isTestMode={!isMoyasarLiveMode()} branding={branding} shopifyPrices={shopifyPrices} shopifyResult={shopifyResult || ""} scheduledPlan={await getScheduledPlan(user.tenantId).catch(() => null)} />;
 }

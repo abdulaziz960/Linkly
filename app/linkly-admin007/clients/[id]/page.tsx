@@ -9,6 +9,8 @@ import ClientEmployeesPanel from "./ClientEmployeesPanel";
 import ClientAccessPanel from "./ClientAccessPanel";
 import ClientWorkspacesPanel from "./ClientWorkspacesPanel";
 import ClientNotesPanel from "./ClientNotesPanel";
+import ClientCardsPanel from "./ClientCardsPanel";
+import { requirePlatformAdmin } from "../../../../lib/admin-auth";
 import ClientAvatar from "../ClientAvatar";
 import { getClientLogoTenantIds } from "../../../../lib/admin-client-logos";
 import ProfileTabs from "./ProfileTabs";
@@ -24,6 +26,9 @@ import ClientTaxProfileEditor from "./ClientTaxProfileEditor";
 import ClientNextPlanEditor from "./ClientNextPlanEditor";
 import { annualInvoice } from "../clients-data";
 import ClientSubscriptionEditor from "./ClientSubscriptionEditor";
+import ClientManualPayment from "./ClientManualPayment";
+import { agreedPriceOf } from "../../../../lib/billing-pricing";
+import { isTaxCustomerTenant } from "../../../../lib/charge-amount";
 import ClientTrialExtension from "./ClientTrialExtension";
 import ClientDeleteButton from "./ClientDeleteButton";
 import { getScheduledPlan } from "../../../../lib/scheduled-plan";
@@ -135,8 +140,12 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
     </>
   );
 
+  // Cards are billing data: only team members with the billing permission see the tab (the API checks it again).
+  const canSeeCards = Boolean(await requirePlatformAdmin("billing"));
+
   const tabs = [
     { id: "overview", label: "نظرة عامة", content: overviewTab },
+    ...(canSeeCards ? [{ id: "cards", label: "البطاقات", content: <ClientCardsPanel tenantId={tenantId} companyName={client.companyName} /> }] : []),
     { id: "access", label: "الصلاحيات والمزايا", content: <ClientAccessPanel tenantId={tenantId} plan={client.plan} grantable={grantableForPlan(client.plan, planRow?.allowedChannels)} granted={granted} defaults={planDefaults} /> },
     { id: "workspaces", label: "مساحات العمل", content: <ClientWorkspacesPanel tenantId={tenantId} /> },
     { id: "users", label: "المستخدمون", count: employees.filter((employee) => employee.status !== "مُزال").length, content: <ClientEmployeesPanel tenantId={tenantId} employees={employees} disabledEmails={disabledEmails} /> },
@@ -168,7 +177,8 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
         <div className="ds-section-actions">
           <CompanyNameEditor tenantId={client.tenantId} companyName={client.companyName} />
           {onTrial ? (storeManagedTrial ? <Badge tone="neutral">التجربة تُدار من منصة المتجر</Badge> : <ClientTrialExtension tenantId={client.tenantId} />)
-            : <ClientSubscriptionEditor tenantId={client.tenantId} currentCycle={client.billingCycle} renewalAt={client.renewalAt} />}
+            : <ClientSubscriptionEditor tenantId={client.tenantId} plan={client.plan} currentCycle={client.billingCycle} renewalAt={client.renewalAt} amount={client.amount} planMonthlyPrice={planRow?.monthlyPrice ?? 0} agreed={agreedPriceOf(client)} />}
+          {storeManagedTrial ? null : <ClientManualPayment tenantId={client.tenantId} plan={client.plan} currentCycle={client.billingCycle} amount={client.amount} planMonthlyPrice={planRow?.monthlyPrice ?? 0} renewalAt={client.renewalAt} taxCustomer={await isTaxCustomerTenant(client.tenantId)} agreed={agreedPriceOf(client)} />}
           <ClientNextPlanEditor tenantId={client.tenantId} currentPlan={client.plan} currentCycle={client.billingCycle} plans={(await prisma.plan.findMany({ where: { active: 1 }, orderBy: { monthlyPrice: "asc" }, select: { name: true } })).map((row) => row.name)} scheduled={await getScheduledPlan(client.tenantId)} />
           <ClientTaxProfileEditor tenantId={client.tenantId} />
           <LinkButton href={`/linkly-admin007/logs?client=${client.tenantId}`} variant="outline" icon="scroll">السجل الكامل</LinkButton>
@@ -206,3 +216,5 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
     </>
   );
 }
+
+export const metadata = { title: "تفاصيل العميل" };

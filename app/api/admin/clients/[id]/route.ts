@@ -24,10 +24,19 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     amount?: number;
     billingCycle?: string;
     renewalAt?: string;
+    customPrice?: number;
   };
 
   if (body.employeeLimit !== undefined && (!Number.isFinite(body.employeeLimit) || body.employeeLimit < 1)) {
     return jsonError("حد المستخدمين غير صحيح");
+  }
+
+  if (body.amount !== undefined && (typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount < 0 || body.amount > 5_000_000)) {
+    return jsonError("سعر الاشتراك غير صحيح", 400);
+  }
+
+  if (body.customPrice !== undefined && (typeof body.customPrice !== "number" || !Number.isFinite(body.customPrice) || body.customPrice < 0 || body.customPrice > 5_000_000)) {
+    return jsonError("السعر الخاص غير صحيح", 400);
   }
 
   // A blank or unreadable date would leave the account with no end date at all.
@@ -58,7 +67,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const { confirmCompanyName } = (await request.json().catch(() => ({}))) as { confirmCompanyName?: string };
   const subscription = await getSubscriptionForTenant(tenantId);
   if (!subscription) return jsonError("العميل غير موجود", 404);
-  if (tenantId === admin.tenantId) return jsonError("لا يمكن حذف مساحة الحساب الذي تعمل منه الآن", 400);
+  // Both: a member without workspace access works from an empty workspace, while their account sits in the home one.
+  if (tenantId === admin.tenantId || tenantId === admin.homeTenantId) return jsonError("لا يمكن حذف مساحة الحساب الذي تعمل منه الآن", 400);
   if (!confirmCompanyName || confirmCompanyName.trim() !== subscription.companyName) return jsonError("اسم الشركة المكتوب لا يطابق اسم العميل المسجل", 400);
   const blocker = await clientDeletionBlocker(tenantId);
   if (blocker) return jsonError(blocker, 409);
