@@ -249,7 +249,7 @@ const SEARCH_COPY: Record<string, { ar: { title: string; description: string }; 
   },
   "salla-whatsapp-notifications": {
     ar: { title: "ربط سلة وزد بواتساب: إشعارات الطلبات والسلات", description: "اربط متجرك في سلة أو زد بواتساب لإشعارات الطلبات والشحن والسلات المتروكة، مع خطوات الاختبار وتوضيح رسوم Meta قبل التشغيل." },
-    en: { title: "Salla and Zid WhatsApp Order Notifications", description: "Connect your Salla or Zid store to WhatsApp for order, shipping and abandoned-cart messages, with test steps and Meta template charges explained." }
+    en: { title: "Salla and Zid WhatsApp Order Notifications", description: "Connect your Salla or Zid store to WhatsApp for order, shipping and abandoned-cart messages, with test steps and Meta message charges explained." }
   },
   "whatsapp-campaigns": {
     ar: { title: "حملات واتساب للأعمال بقوالب معتمدة من Meta", description: "أرسل حملة واتساب بقالب معتمد من Meta إلى جمهور من ملف أو شريحة، واعرف التكلفة قبل الإرسال ومن وصلته الرسالة وقرأها وردّ عليها." },
@@ -269,10 +269,23 @@ const SEARCH_COPY: Record<string, { ar: { title: string; description: string }; 
   }
 };
 
+/**
+ * The one source of a guide's search title and description, read by the page and by the admin SEO defaults. The written search
+ * copy stands in for a built-in text only: a title or description edited in the admin panel is used as written.
+ */
+export function solutionSearchSeo(solution: Solution, lang: "ar" | "en"): { title: string; description: string } {
+  const content = solution[lang]!;
+  const builtIn = solutions.find((item) => item.slug === solution.slug)?.[lang];
+  const copy = SEARCH_COPY[solution.slug]?.[lang];
+  return solutionSeo({
+    title: copy && content.title === builtIn?.title ? copy.title : content.title,
+    description: copy && content.description === builtIn?.description ? copy.description : content.description
+  });
+}
+
 export function solutionMetadata(solution: Solution, lang: "ar" | "en"): Metadata {
-  const content = { ...solution[lang]!, ...SEARCH_COPY[solution.slug]?.[lang] };
   const path = solutionPath(solution.slug, lang);
-  const seo = solutionSeo(content);
+  const seo = solutionSearchSeo(solution, lang);
   const title = seo.title;
   return {
     title: { absolute: title }, description: seo.description,

@@ -3,7 +3,7 @@ import { prisma } from "./prisma";
 import { ensureSchema } from "./database";
 import { cleanUrl } from "./blog-store";
 import { DEFAULT_PAGE_SEO, type PageSeoDefault } from "./page-seo-defaults";
-import { solutions as builtInSolutions, solutionPath, solutionSeo, type Solution } from "./solution-content";
+import { solutions as builtInSolutions, solutionPath, solutionSearchSeo, type Solution } from "./solution-content";
 import { getPublicSolutions } from "./solution-store";
 import { customPageMetadata, customPagePath, hasLanguage, listAdminPages, type CustomPage } from "./custom-page-store";
 import { cleanCustomJsonLd } from "./json-ld";
@@ -98,7 +98,7 @@ function builtInDefault(path: string, guides: Solution[]): PageSeoDefault | unde
     for (const lang of ["ar", "en"] as const) {
       const content = solution[lang];
       if (!content || solutionPath(solution.slug, lang) !== path) continue;
-      const seo = solutionSeo(content);
+      const seo = solutionSearchSeo(solution, lang);
       return { metaTitle: seo.title, metaDescription: seo.description, ogTitle: seo.title, ogDescription: seo.description, canonicalUrl: `https://linklysa.io${path}`, ogImage: "https://linklysa.io/opengraph-image?v=3" };
     }
   }

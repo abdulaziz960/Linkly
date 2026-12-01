@@ -52,7 +52,7 @@ export const DEFAULT_PAGE_SEO: Record<string, PageSeoDefault> = {
     ogDescription: "Pick the guide for your channel or business and review what to set up and test before you start your free trial."
   }),
   "/faq": page("/faq", {
-    metaTitle: "الأسئلة الشائعة عن Linkly: واتساب والباقات والأمان | Linkly",
+    metaTitle: "الأسئلة الشائعة: واتساب والباقات والأمان | Linkly",
     metaDescription: "إجابات واضحة عن ربط واتساب وإنستقرام، الباقات والاشتراك ورسوم Meta، الأمان وحماية البيانات، وواجهة البرمجة للمطورين، قبل أن تبدأ تجربتك المجانية.",
     ogTitle: "الأسئلة الشائعة عن Linkly",
     ogDescription: "كل ما تحتاج معرفته عن ربط القنوات والباقات والأمان قبل أن تبدأ."
