@@ -67,8 +67,8 @@ export function activityStartMessage(activity: BusinessActivity): string {
 
 /** Sections a business of this kind has no use for (the Developers page is not one: every business may connect a system). The platform team can still unlock any of them for one client. */
 const HIDDEN_VIEWS: Record<BusinessActivity, ViewKey[]> = {
-  food: ["integrations"],
-  online: ["integrations", "branches"],
+  food: [],
+  online: ["branches"],
   store: ["catalog", "branches"],
   // A clinic keeps its branches with its doctors, apart from the catalog's branches.
   clinic: ["catalog", "branches"],
@@ -97,8 +97,8 @@ export function applyActivity(manual: Grants, activity: BusinessActivity | null 
   if (sellsFromCatalog) views.add("catalog");
   if (activity === "clinic" || activity === "realestate") views.add(REAL_ESTATE_PROJECTS_VIEW);
   const blocked: CatalogExtra[] = sellsFromCatalog && planName === REGULAR_PLAN && !manual.views.includes("catalog") ? ["loyalty", "dailyClosing"] : [];
-  // The leads page's tracked ad links (with Meta ads) and its statistics come from the small-enterprises package.
-  if (planName === INDIVIDUALS_PLAN || planName === REGULAR_PLAN) blocked.push("adLinks", "leadStats");
+  // The leads page's statistics come from the small-enterprises package.
+  if (planName === INDIVIDUALS_PLAN || planName === REGULAR_PLAN) blocked.push("leadStats");
   const stores: StoreName[] = activity === "store" ? ["zid"] : [];
   return {
     ...manual,

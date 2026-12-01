@@ -12,6 +12,7 @@ export type ViewKey =
   | "emailPromotions"
   | "segments"
   | "pipeline"
+  | "adLinks"
   | "templates"
   | "quickReplies"
   | "workHours"

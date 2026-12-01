@@ -59,7 +59,9 @@ describe("the comparison table matches what is enforced", () => {
     });
     expect(isAdEventsAllowed("باقة المؤسسات الصغيرة", "snapchat")).toBe(false);
     expect(isAdEventsAllowed("باقة المؤسسات الكبيرة", "tiktok")).toBe(true);
-    expect(isAdEventsAllowed("الباقة العادية", "meta")).toBe(false);
+    expect(isAdEventsAllowed("الباقة العادية", "meta")).toBe(true);
+    expect(isAdEventsAllowed("باقة الأفراد", "meta")).toBe(false);
+    expect(isAdEventsAllowed("الباقة العادية", "snapchat")).toBe(false);
     expect(isAdEventsAllowed("خطة مخصصة غير معروفة", "meta")).toBe(true);
   });
 

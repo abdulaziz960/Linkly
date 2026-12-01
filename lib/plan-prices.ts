@@ -20,7 +20,9 @@ export const PLAN_PRICE_UPDATES: Array<{ id: string; from: number; to: number }>
 export const PLAN_CHANNEL_UPDATES: Array<{ id: string; name: string; from: string }> = [
   { id: "plan-regular", name: "الباقة العادية", from: "whatsapp,instagram" },
   { id: "plan-small-org", name: "باقة المؤسسات الصغيرة", from: "whatsapp,instagram" },
-  { id: "plan-large-org", name: "باقة المؤسسات الكبيرة", from: "whatsapp,instagram,tiktok" }
+  { id: "plan-large-org", name: "باقة المؤسسات الكبيرة", from: "whatsapp,instagram,tiktok" },
+  // 2026-12: Meta lead forms from the regular package.
+  { id: "plan-regular", name: "الباقة العادية", from: "whatsapp,instagram,telegram,email" }
 ];
 
 export async function ensurePlanPrices() {

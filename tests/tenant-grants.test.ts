@@ -45,7 +45,8 @@ describe("Linkly's own workspace", () => {
     const { isViewLockedForTenant, getPlanAccessForTenant } = await import("../lib/plan-access-server");
 
     expect(await isViewLockedForTenant("tenant-platform-own", "pipeline")).toBe(false);
-    expect((await getPlanAccessForTenant("tenant-platform-own")).hiddenViews).toEqual([]);
+    // With the leads page open, its ad-links tab replaces the page of their own.
+    expect((await getPlanAccessForTenant("tenant-platform-own")).hiddenViews).toEqual(["adLinks"]);
     // A workspace without a subscription and without a platform admin keeps it hidden, and so does a subscriber.
     expect(await isViewLockedForTenant("tenant-no-subscription", "pipeline")).toBe(true);
     expect(await isViewLockedForTenant("tenant-customer-with-admin", "pipeline")).toBe(true);

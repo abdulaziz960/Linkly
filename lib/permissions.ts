@@ -13,6 +13,7 @@ export const allViewKeys: ViewKey[] = [
   "emailPromotions",
   "segments",
   "pipeline",
+  "adLinks",
   "templates",
   "quickReplies",
   "workHours",
@@ -39,7 +40,7 @@ export const permissionViewMap: Array<{ keyword: string; views: ViewKey[] }> = [
   { keyword: "فروع", views: ["branches"] },
   { keyword: "رد آلي", views: ["bot", "knowledgeBase", "ai"] },
   { keyword: "أتمتة", views: ["automations"] },
-  { keyword: "حملات", views: ["campaigns", "emailPromotions", "segments", "pipeline"] },
+  { keyword: "حملات", views: ["campaigns", "emailPromotions", "segments", "pipeline", "adLinks"] },
   { keyword: "ساعات", views: ["workHours"] },
   // Reception staff of a clinic: the appointments live in the leads section, without needing campaigns.
   { keyword: "مواعيد", views: ["pipeline"] },
@@ -56,8 +57,8 @@ export const permissionViewMap: Array<{ keyword: string; views: ViewKey[] }> = [
  */
 export function isPermissionOffered(unavailable: readonly ViewKey[], permission: string): boolean {
   const views = permissionViewMap.filter((entry) => permission.includes(entry.keyword)).flatMap((entry) => entry.views);
-  // The leads section is listed under campaigns too, but on its own it does not make the campaigns permission useful.
-  const own = permission.includes("حملات") ? views.filter((view) => view !== "pipeline") : views;
+  // The leads section and the ad links are listed under campaigns too, but alone they do not make that permission useful.
+  const own = permission.includes("حملات") ? views.filter((view) => view !== "pipeline" && view !== "adLinks") : views;
   return !own.length || own.some((view) => !unavailable.includes(view));
 }
 

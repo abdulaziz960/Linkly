@@ -46,6 +46,11 @@ export async function userHasViewPermission(user: SessionUser, view: ViewKey): P
   return computeAllowedViews(user.role, employee?.permissions ?? "").includes(view);
 }
 
+/** The ad links are reached from their own page, or from the leads page's tab. */
+export async function mayUseAdLinks(user: SessionUser): Promise<boolean> {
+  return (await userHasViewPermission(user, "adLinks")) || userHasViewPermission(user, "pipeline");
+}
+
 /**
  * Shared "require the current session's tenant OWNER" helper, for routes
  * that were each hand-rolling `user.role !== "مالك الحساب"` inline (e.g.

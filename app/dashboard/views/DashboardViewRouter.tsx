@@ -13,6 +13,7 @@ import type {
   ViewKey,
   WorkSchedule
 } from "../types";
+import AdLinksView from "./AdLinksView";
 import AutomationsView from "./AutomationsView";
 import BotView from "./BotView";
 import BrandingView from "./BrandingView";
@@ -184,6 +185,7 @@ export default function DashboardViewRouter({
       />
     );
   }
+  if (view === "adLinks") return <AdLinksView />;
   if (view === "templates") return <TemplatesView templates={templates} whatsappConnected={whatsappConnected} onRefreshData={onRefreshData} />;
   if (view === "quickReplies") return <QuickRepliesView quickReplies={quickReplies} teams={teams} onRefreshData={onRefreshData} />;
   if (view === "teams" || view === "employees" || view === "workHours") {

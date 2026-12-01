@@ -83,7 +83,7 @@ export async function planLimitBlockedMessage(tenantId: string, kind: PlanLimitK
   }
 }
 
-const EXTRA_LABELS: Record<CatalogExtra, string> = { loyalty: "برنامج الولاء", dailyClosing: "إقفال اليوم وورديات الكاشير", adLinks: "روابط الإعلانات", leadStats: "إحصائيات العملاء المحتملين والمواعيد" };
+const EXTRA_LABELS: Record<CatalogExtra, string> = { loyalty: "برنامج الولاء", dailyClosing: "إقفال اليوم وورديات الكاشير", leadStats: "إحصائيات العملاء المحتملين والمواعيد" };
 
 /** An upgrade message when the package does not include this part of a section, else null. */
 export async function catalogExtraBlockedMessage(tenantId: string, extra: CatalogExtra): Promise<string | null> {

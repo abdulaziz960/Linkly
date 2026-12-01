@@ -47,16 +47,16 @@ export const planFeatures: Record<string, PlanFeatures> = {
     shortName: { ar: "الأفراد", en: "Individuals" },
     audience: { ar: "الأنسب لصاحب عمل يبدأ لحاله ويحتاج يرتب رسائل واتساب.", en: "Best for a solo business owner who needs their WhatsApp messages organized." },
     items: {
-      ar: ["رد آلي بسيط جدًا (حتى 6 خطوات)", "وسوم وردود سريعة", "قالب واتساب معتمد لمتابعة العميل بعد نافذة الـ24 ساعة", "تكامل سلة وزد (ربط زد يبدأ من باقة المؤسسات الكبيرة)", "إشعارات واتساب لكل حالة طلب وشحنة", "استرجاع السلات المتروكة برسالة واتساب", "متابعة الطلبات والشحن من داخل المحادثة", "تقرير أساسي"],
-      en: ["Very simple auto-reply (up to 6 steps)", "Tags and quick replies", "Approved WhatsApp template to follow up after the 24-hour window", "Salla and Zid integrations (Zid requires Large Enterprises or above)", "WhatsApp notifications for every order and shipment status", "Abandoned-cart recovery by WhatsApp message", "Track orders and shipping from inside the chat", "Basic report"]
+      ar: ["رد آلي بسيط جدًا (حتى 6 خطوات)", "وسوم وردود سريعة", "روابط الإعلانات: تعرف من أي إعلان جاءك العميل", "قالب واتساب معتمد لمتابعة العميل بعد نافذة الـ24 ساعة", "تكامل سلة وزد (ربط زد يبدأ من باقة المؤسسات الكبيرة)", "إشعارات واتساب لكل حالة طلب وشحنة", "استرجاع السلات المتروكة برسالة واتساب", "متابعة الطلبات والشحن من داخل المحادثة", "تقرير أساسي"],
+      en: ["Very simple auto-reply (up to 6 steps)", "Tags and quick replies", "Ad links: see which ad each customer came from", "Approved WhatsApp template to follow up after the 24-hour window", "Salla and Zid integrations (Zid requires Large Enterprises or above)", "WhatsApp notifications for every order and shipment status", "Abandoned-cart recovery by WhatsApp message", "Track orders and shipping from inside the chat", "Basic report"]
     }
   },
   "الباقة العادية": {
     shortName: { ar: "العادية", en: "Regular" },
     audience: { ar: "الأنسب لصاحب عمل بدأ يكبر ويحتاج قناة ثانية وفريق صغير.", en: "Best for a growing business that needs a second channel and a small team." },
     items: {
-      ar: ["كل مزايا الأفراد", "رد آلي حتى 15 خطوة وساعات عمل", "فريقان وتوزيع محادثات تلقائي", "قوالب وحملات وتقسيم جمهور بالوسوم", "مساعد AI بربط مفتاحك الخاص", "إرسال أقرب فرع للعميل تلقائيًا (حتى 30 فرعًا)", "تصعيد المحادثات (30 دقيقة)", "تقارير أساسية"],
-      en: ["Everything in Individuals", "Auto-reply up to 15 steps and work hours", "2 teams and automatic routing", "Templates, campaigns and tag-based segments", "AI assistant with your own API key", "Automatically send the customer their nearest branch (up to 30 branches)", "Conversation escalation (30 min)", "Basic reports"]
+      ar: ["كل مزايا الأفراد", "رد آلي حتى 15 خطوة وساعات عمل", "فريقان وتوزيع محادثات تلقائي", "قوالب وحملات وتقسيم جمهور بالوسوم", "مساعد AI بربط مفتاحك الخاص", "إعلانات ميتا: استقبال العملاء والتحويلات", "إرسال أقرب فرع للعميل تلقائيًا (حتى 30 فرعًا)", "تصعيد المحادثات (30 دقيقة)", "تقارير أساسية"],
+      en: ["Everything in Individuals", "Auto-reply up to 15 steps and work hours", "2 teams and automatic routing", "Templates, campaigns and tag-based segments", "AI assistant with your own API key", "Meta ads: receive leads and send conversions", "Automatically send the customer their nearest branch (up to 30 branches)", "Conversation escalation (30 min)", "Basic reports"]
     }
   },
   "باقة المؤسسات الصغيرة": {
@@ -64,8 +64,8 @@ export const planFeatures: Record<string, PlanFeatures> = {
     audience: { ar: "الأنسب لفريق يحتاج أتمتة وتقسيم جمهور ومساعد AI.", en: "Best for a team that needs automation, audience segments, and an AI Assistant." },
     featured: true,
     items: {
-      ar: ["كل مزايا العادية", "فرق متعددة وأتمتة وقواعد تحويل", "مساعد AI (50 طلبًا يوميًا) وقاعدة معرفة (50 مدخلًا)", "حملات متكررة وتقسيم جمهور بتفاعل الحملات", "إرسال أقرب فرع للعميل (حتى 65 فرعًا)", "تصعيد بمدة قابلة للتعديل ومركز عمليات", "تحسين الحملات الإعلانية بإرسال أحداث التحويل إلى ميتا", "تقارير أداء وSLA"],
-      en: ["Everything in Regular", "Multiple teams, automation and routing rules", "AI assistant (50 requests/day) and knowledge base (50 entries)", "Recurring campaigns and campaign-engagement segments", "Nearest-branch reply (up to 65 branches)", "Adjustable escalation and operations center", "Better ad campaigns by sending conversion events to Meta", "Performance and SLA reports"]
+      ar: ["كل مزايا العادية", "فرق متعددة وأتمتة وقواعد تحويل", "مساعد AI (50 طلبًا يوميًا) وقاعدة معرفة (50 مدخلًا)", "حملات متكررة وتقسيم جمهور بتفاعل الحملات", "إرسال أقرب فرع للعميل (حتى 65 فرعًا)", "تصعيد بمدة قابلة للتعديل ومركز عمليات", "تقارير أداء وSLA"],
+      en: ["Everything in Regular", "Multiple teams, automation and routing rules", "AI assistant (50 requests/day) and knowledge base (50 entries)", "Recurring campaigns and campaign-engagement segments", "Nearest-branch reply (up to 65 branches)", "Adjustable escalation and operations center", "Performance and SLA reports"]
     }
   },
   "باقة المؤسسات الكبيرة": {

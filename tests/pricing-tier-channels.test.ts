@@ -35,7 +35,7 @@ describe("2026 pricing tier restructure", () => {
     expect(newTiers.map((plan) => plan.monthlyPrice)).toEqual([199, 349, 599, 899, 1599]);
     expect(newTiers.map((plan) => plan.allowedChannels)).toEqual([
       "whatsapp",
-      "whatsapp,instagram,telegram,email",
+      "whatsapp,instagram,telegram,email,meta_leads",
       "whatsapp,instagram,telegram,email,facebook,google_maps,meta_leads",
       "whatsapp,instagram,telegram,email,facebook,google_maps,meta_leads,tiktok,youtube,linkedin,snapchat,sms",
       "*"
@@ -206,7 +206,7 @@ describe("channel distribution on an existing database", () => {
     await ensurePlanPrices();
 
     const rows = Object.fromEntries((await prisma.plan.findMany()).map((plan) => [plan.id, plan.allowedChannels]));
-    expect(rows["plan-regular"]).toBe("whatsapp,instagram,telegram,email");
+    expect(rows["plan-regular"]).toBe("whatsapp,instagram,telegram,email,meta_leads");
     expect(rows["plan-small-org"]).toContain("google_maps");
     expect(rows["plan-large-org"]).toBe("whatsapp,telegram");
 

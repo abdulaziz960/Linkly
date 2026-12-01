@@ -19,36 +19,42 @@ const catalogFirst = [
   t("التوصيل وأكواد الخصم", "Delivery and discount codes")
 ];
 
+const AD_LINKS = (ar: string, en: string) => t(`روابط الإعلانات: تعرف من أي إعلان جاءك ${ar}`, `Ad links: see which ad each ${en} came from`);
+// Meta lead forms come from the regular package for every business; the results sent back to Meta come with it.
+const META_ADS = t("إعلانات ميتا: استقبال العملاء والتحويلات", "Meta ads: receive leads and send conversions");
+const ALL_ADS = t("إعلانات سناب شات وتيك توك", "Snapchat and TikTok ads");
+
 /** The business's own features, per package. A package lists what it adds to the one before it. */
 const OWN: Record<BusinessActivity, PerTier> = {
   food: {
-    [REGULAR_PLAN]: [...catalogFirst, t("أقرب فرع للعميل (حتى 30 فرعًا)", "Nearest branch for the customer (up to 30 branches)")],
+    [REGULAR_PLAN]: [catalogFirst[0]!, AD_LINKS("العميل", "customer"), META_ADS, ...catalogFirst.slice(1), t("أقرب فرع للعميل (حتى 30 فرعًا)", "Nearest branch for the customer (up to 30 branches)")],
     [SMALL_ORG_PLAN]: [t("حتى 200 منتج", "Up to 200 products"), t("برنامج الولاء", "Loyalty program"), t("إقفال اليوم وورديات الكاشير", "Daily closing and cashier shifts"), t("حتى 65 فرعًا", "Up to 65 branches")],
-    [LARGE_ORG_PLAN]: [t("حتى 300 منتج", "Up to 300 products"), t("حتى 100 فرع", "Up to 100 branches"), t("واجهة API لربط منصة خارجية أو نظام", "API to connect an external platform or system")]
+    [LARGE_ORG_PLAN]: [t("حتى 300 منتج", "Up to 300 products"), t("حتى 100 فرع", "Up to 100 branches"), ALL_ADS, t("واجهة API لربط منصة خارجية أو نظام", "API to connect an external platform or system")]
   },
   online: {
-    [REGULAR_PLAN]: catalogFirst,
+    [REGULAR_PLAN]: [catalogFirst[0]!, AD_LINKS("العميل", "customer"), META_ADS, ...catalogFirst.slice(1)],
     [SMALL_ORG_PLAN]: [t("حتى 200 منتج", "Up to 200 products"), t("برنامج الولاء", "Loyalty program"), t("إقفال اليوم", "Daily closing")],
-    [LARGE_ORG_PLAN]: [t("حتى 300 منتج", "Up to 300 products"), t("واجهة API لربط منصة خارجية أو نظام", "API to connect an external platform or system")]
+    [LARGE_ORG_PLAN]: [t("حتى 300 منتج", "Up to 300 products"), ALL_ADS, t("واجهة API لربط منصة خارجية أو نظام", "API to connect an external platform or system")]
   },
   store: {
-    [INDIVIDUALS_PLAN]: [t("ربط متجر سلة", "Salla store link"), t("ربط متجر زد", "Zid store link"), t("إشعارات الطلب والشحن على واتساب", "Order and shipping notifications on WhatsApp"), t("استرجاع السلات المتروكة", "Abandoned-cart recovery")],
-    [SMALL_ORG_PLAN]: [t("إرسال أحداث الشراء إلى إعلانات ميتا", "Purchase events to Meta ads")],
-    [LARGE_ORG_PLAN]: [t("أحداث سناب شات وتيك توك", "Snapchat and TikTok events"), t("واجهة API وWebhooks لربط أنظمتك", "API and webhooks for your systems")]
+    [INDIVIDUALS_PLAN]: [t("ربط متجر سلة", "Salla store link"), t("ربط متجر زد", "Zid store link"), AD_LINKS("العميل", "customer"), t("إشعارات الطلب والشحن على واتساب", "Order and shipping notifications on WhatsApp"), t("استرجاع السلات المتروكة", "Abandoned-cart recovery")],
+    [REGULAR_PLAN]: [META_ADS],
+    [LARGE_ORG_PLAN]: [ALL_ADS, t("واجهة API وWebhooks لربط أنظمتك", "API and webhooks for your systems")]
   },
   clinic: {
-    [REGULAR_PLAN]: [t("حتى 3 أطباء وفرع واحد", "Up to 3 doctors and 1 branch"), t("مواعيد الأطباء بلا تعارض", "Doctor appointments without clashes"), t("حجز المراجع بنفسه من واتساب", "Patients book themselves on WhatsApp"), t("تذكير وتأكيد وتغيير الموعد", "Reminders, confirmation and rescheduling"), t("ملفات المراجعين", "Patient files")],
-    [SMALL_ORG_PLAN]: [t("حتى 10 أطباء و3 فروع", "Up to 10 doctors and 3 branches"), t("إعلانات ميتا: استقبال المراجعين المحتملين", "Meta ads: receive prospective patients"), t("روابط الإعلانات: تعرف من أي إعلان جاءك المراجع", "Ad links: see which ad each patient came from"), t("إحصائيات المراجعين والمواعيد", "Patient and appointment statistics")],
-    [LARGE_ORG_PLAN]: [t("أطباء بلا حد وحتى 50 فرعًا", "Unlimited doctors and up to 50 branches"), t("إعلانات سناب شات وتيك توك", "Snapchat and TikTok ads"), t("واجهة API لربط منصة خارجية أو نظام العيادة", "API to connect an external platform or your clinic system")]
+    [REGULAR_PLAN]: [t("حتى 3 أطباء وفرع واحد", "Up to 3 doctors and 1 branch"), t("مواعيد الأطباء بلا تعارض", "Doctor appointments without clashes"), AD_LINKS("المراجع", "patient"), t("إعلانات ميتا: استقبال المراجعين المحتملين", "Meta ads: receive prospective patients"), t("حجز المراجع بنفسه من واتساب", "Patients book themselves on WhatsApp"), t("تذكير وتأكيد وتغيير الموعد", "Reminders, confirmation and rescheduling"), t("ملفات المراجعين", "Patient files")],
+    [SMALL_ORG_PLAN]: [t("حتى 10 أطباء و3 فروع", "Up to 10 doctors and 3 branches"), t("إحصائيات المراجعين والمواعيد", "Patient and appointment statistics")],
+    [LARGE_ORG_PLAN]: [t("أطباء بلا حد وحتى 50 فرعًا", "Unlimited doctors and up to 50 branches"), ALL_ADS, t("واجهة API لربط منصة خارجية أو نظام العيادة", "API to connect an external platform or your clinic system")]
   },
   realestate: {
-    [REGULAR_PLAN]: [t("حتى مشروعين", "Up to 2 projects"), t("العملاء المحتملون ومراحل البيع", "Leads and sales stages"), t("المشاريع والوحدات", "Projects and units"), t("جدولة الزيارات وتذكيرها", "Visit scheduling and reminders")],
-    [SMALL_ORG_PLAN]: [t("حتى 10 مشاريع", "Up to 10 projects"), t("إعلانات ميتا: استقبال العملاء والتحويلات", "Meta ads: receive leads and send conversions"), t("روابط الإعلانات: تعرف من أي إعلان جاءك العميل", "Ad links: see which ad each customer came from"), t("إحصائيات العملاء المحتملين والزيارات", "Lead and visit statistics")],
-    [LARGE_ORG_PLAN]: [t("مشاريع بلا حد", "Unlimited projects"), t("إعلانات سناب شات وتيك توك", "Snapchat and TikTok ads"), t("واجهة API لربط منصة خارجية أو نظام", "API to connect an external platform or system")]
+    [REGULAR_PLAN]: [t("حتى مشروعين", "Up to 2 projects"), t("العملاء المحتملون ومراحل البيع", "Leads and sales stages"), AD_LINKS("العميل", "customer"), META_ADS, t("المشاريع والوحدات", "Projects and units"), t("جدولة الزيارات وتذكيرها", "Visit scheduling and reminders")],
+    [SMALL_ORG_PLAN]: [t("حتى 10 مشاريع", "Up to 10 projects"), t("إحصائيات العملاء المحتملين والزيارات", "Lead and visit statistics")],
+    [LARGE_ORG_PLAN]: [t("مشاريع بلا حد", "Unlimited projects"), ALL_ADS, t("واجهة API لربط منصة خارجية أو نظام", "API to connect an external platform or system")]
   },
   other: {
-    [SMALL_ORG_PLAN]: [t("إعلانات ميتا: استقبال العملاء والتحويلات", "Meta ads: receive leads and send conversions")],
-    [LARGE_ORG_PLAN]: [t("إعلانات سناب شات وتيك توك", "Snapchat and TikTok ads"), t("واجهة API لربط منصة خارجية أو نظام", "API to connect an external platform or system")]
+    [INDIVIDUALS_PLAN]: [AD_LINKS("العميل", "customer")],
+    [REGULAR_PLAN]: [META_ADS],
+    [LARGE_ORG_PLAN]: [ALL_ADS, t("واجهة API لربط منصة خارجية أو نظام", "API to connect an external platform or system")]
   }
 };
 
@@ -73,14 +79,6 @@ const CUSTOM_ITEMS = (activity: BusinessActivity): Text[] => [
   t("مدير حساب ودعم مخصص", "Account manager and dedicated support")
 ];
 
-/** Ad lead-form channels: connected from the integrations page, which food and online sellers do not have. */
-const LEAD_FORM_CHANNELS = ["meta_leads", "snapchat"];
-const hasNoAdScreen = (activity: BusinessActivity) => activity === "food" || activity === "online";
-function channelsFor<T extends PlanNumbers>(activity: BusinessActivity, plan: T): T {
-  if (!hasNoAdScreen(activity) || plan.allowedChannels === "*") return plan;
-  return { ...plan, allowedChannels: plan.allowedChannels.split(",").map((key) => key.trim()).filter((key) => !LEAD_FORM_CHANNELS.includes(key)).join(",") };
-}
-
 /** The bullets of one package card for one kind of business. */
 export function activityPlanItems(activity: BusinessActivity, plan: PlanNumbers & { name: string }, lang: "ar" | "en"): string[] {
   const features = planFeatures[plan.name];
@@ -93,7 +91,7 @@ export function activityPlanItems(activity: BusinessActivity, plan: PlanNumbers 
   // A plan the platform team made itself keeps its own text.
   if (tier === -1) return getPlanDisplayItems(plan, lang);
   const start = PLAN_ORDER.indexOf(ACTIVITY_START_PLAN[activity]);
-  const [users, ...numbers] = buildPlanDynamicItems(channelsFor(activity, plan), lang, { skipQuota: isViewLockedForPlan(plan.name, "campaigns") });
+  const [users, ...numbers] = buildPlanDynamicItems(plan, lang, { skipQuota: isViewLockedForPlan(plan.name, "campaigns") });
   const first = tier === start;
   const before = !first && tier > 0 ? [lang === "ar" ? `كل ما في ${planFeatures[PLAN_ORDER[tier - 1]].shortName.ar}، ومعه:` : `Everything in ${planFeatures[PLAN_ORDER[tier - 1]].shortName.en}, plus:`] : [];
   const own = (OWN[activity][plan.name] ?? []).map((item) => item[lang]);
@@ -120,8 +118,6 @@ const catalogRows = (shifts: Text): ComparisonRow[] => [
   { ...shifts, cells: from(2) }
 ];
 
-const AD_LINKS_ROW: ComparisonRow = { ar: "روابط واتساب للإعلانات (تعرف من أي إعلان جاءك العميل)", en: "WhatsApp ad links (see which ad each customer came from)", cells: from(2) };
-
 const OWN_ROWS: Partial<Record<BusinessActivity, ComparisonRow[]>> = {
   food: catalogRows(t("إقفال اليوم وورديات الكاشير", "Daily closing and cashier shifts")),
   online: catalogRows(t("إقفال اليوم", "Daily closing")),
@@ -132,7 +128,6 @@ const OWN_ROWS: Partial<Record<BusinessActivity, ComparisonRow[]>> = {
     { ar: "حجز المراجع بنفسه من واتساب", en: "Patients book themselves on WhatsApp", cells: from(1) },
     { ar: "تذكير وتأكيد وتغيير الموعد", en: "Reminders, confirmation and rescheduling", cells: from(1) },
     { ar: "ملفات المراجعين", en: "Patient files", cells: from(1) },
-    AD_LINKS_ROW,
     { ar: "إحصائيات المراجعين والمواعيد", en: "Patient and appointment statistics", cells: from(2) }
   ],
   realestate: [
@@ -140,29 +135,23 @@ const OWN_ROWS: Partial<Record<BusinessActivity, ComparisonRow[]>> = {
     { ar: "العملاء المحتملون ومراحل البيع", en: "Leads and sales stages", cells: from(1) },
     { ar: "المشاريع والوحدات", en: "Projects and units", cells: from(1) },
     { ar: "جدولة الزيارات وتذكيرها", en: "Visit scheduling and reminders", cells: from(1) },
-    AD_LINKS_ROW,
     { ar: "إحصائيات العملاء المحتملين والزيارات", en: "Lead and visit statistics", cells: from(2) }
   ]
 };
 
-const AD_ROW: ComparisonRow = { ar: "تكاملات منصات الإعلانات (استقبال العملاء المحتملين)", en: "Ad-platform integrations (receiving leads)", cells: [no, no, note("ميتا", "Meta"), note("ميتا وسناب شات وتيك توك", "Meta, Snapchat and TikTok"), BY_AGREEMENT] };
+const AD_ROW: ComparisonRow = { ar: "تكاملات منصات الإعلانات (استقبال العملاء المحتملين)", en: "Ad-platform integrations (receiving leads)", cells: [no, note("ميتا", "Meta"), note("ميتا", "Meta"), note("ميتا وسناب شات وتيك توك", "Meta, Snapchat and TikTok"), BY_AGREEMENT] };
 const ENABLED_WHEN_LINKED = note("عند تفعيل الربط", "When enabled");
 
 /** The comparison table of one kind of business: the general table without what it does not see, plus its own rows. */
 export function activityComparisonRows(activity: BusinessActivity): ComparisonRow[] {
-  const sellsFromCatalog = activity === "food" || activity === "online";
   const rows: ComparisonRow[] = [];
   let inStores = false;
   for (const row of COMPARISON_ROWS) {
     if (row.heading) inStores = row.en.startsWith("Store integrations");
     if (inStores && activity !== "store") continue;
     if (row.view === "catalog") continue;
-    if (row.channel && hasNoAdScreen(activity) && LEAD_FORM_CHANNELS.includes(row.channel)) continue;
     if (row.view === "branches" && (activity === "store" || activity === "online" || activity === "clinic")) continue;
-    const isEvents = row.en.startsWith("Conversion events");
-    const isAdPlatforms = row.en.startsWith("Ad-platform integrations");
-    if ((isEvents || isAdPlatforms) && sellsFromCatalog) continue;
-    if (isAdPlatforms) rows.push(AD_ROW);
+    if (row.en.startsWith("Ad-platform integrations")) rows.push(AD_ROW);
     else if (activity === "store" && row.en.startsWith("Zid integration")) rows.push({ ...row, cells: PLAN_ORDER.map(() => ENABLED_WHEN_LINKED) });
     else rows.push(row);
   }

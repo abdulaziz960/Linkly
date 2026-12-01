@@ -51,6 +51,7 @@ function DashboardNavIcon({ view }: { view: ViewKey }) {
     inbox: <><path d="M4 5h16v11H8l-4 3V5Z" /><path d="M8 9h8M8 12h5" /></>,
     operations: <><circle cx="12" cy="12" r="9" /><path d="M8 12h2l1.5-4L13 16l1.5-4H16" /></>,
     contacts: <><circle cx="12" cy="8" r="3" /><path d="M5.5 19c.7-4 3-6 6.5-6s5.8 2 6.5 6" /></>,
+    adLinks: <><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></>,
     pipeline: <><rect x="3" y="4" width="5" height="16" rx="1" /><rect x="10" y="4" width="5" height="11" rx="1" /><rect x="17" y="4" width="4" height="7" rx="1" /></>,
     ai: <path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z" />,
     knowledgeBase: <><path d="M12 5v15M3 4h5l4 2 4-2h5v15h-5l-4 2-4-2H3z" /></>,
@@ -241,7 +242,7 @@ export default function DashboardSidebar({
   // Four blocks, most-used first: daily work, marketing, automation and AI, then administration.
   const navigationGroups: Array<{ label: string; labelEn: string; keys: ViewKey[] }> = [
     { label: "العمل اليومي", labelEn: "Daily work", keys: ["inbox", "quickReplies", "contacts", "tags", "pipeline", "catalog", "branches"] },
-    { label: "التسويق", labelEn: "Marketing", keys: ["campaigns", "emailPromotions", "templates"] },
+    { label: "التسويق", labelEn: "Marketing", keys: ["campaigns", "emailPromotions", "adLinks", "templates"] },
     { label: "الأتمتة والذكاء", labelEn: "Automation & AI", keys: ["bot", "automations", "ai", "knowledgeBase"] },
     { label: "الإدارة", labelEn: "Administration", keys: ["reports", "operations", "settings", "integrations", "developers", "employees", "teams", "workHours", "branding"] }
   ];

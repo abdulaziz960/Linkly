@@ -17,7 +17,7 @@ import type { BusinessActivity } from "./business-activity";
 export type PlanLimitKind = "teams" | "products" | "branches" | "kbEntries" | "doctors" | "clinicBranches" | "projects";
 
 /** Parts of a section a package can include or not, apart from the section itself (the catalog's extras, the leads page's ad links and statistics). */
-export type CatalogExtra = "loyalty" | "dailyClosing" | "adLinks" | "leadStats";
+export type CatalogExtra = "loyalty" | "dailyClosing" | "leadStats";
 const ANY_SIZE = { doctors: null, clinicBranches: null, projects: null } as const;
 
 /** Ad platforms Linkly can send conversion events to. */
@@ -61,7 +61,7 @@ export const ENTERPRISE_PLAN = "باقة الشركات";
 export const PLAN_ORDER = [INDIVIDUALS_PLAN, REGULAR_PLAN, SMALL_ORG_PLAN, LARGE_ORG_PLAN, ENTERPRISE_PLAN];
 
 // "integrations" (Salla only for plans below Large - see adIntegrations) and "templates" (the order messages Salla sends need them) are in every plan.
-const INDIVIDUALS_VIEWS: ViewKey[] = ["inbox", "contacts", "tags", "quickReplies", "bot", "reports", "settings", "employees", "integrations", "templates"];
+const INDIVIDUALS_VIEWS: ViewKey[] = ["inbox", "contacts", "tags", "quickReplies", "bot", "reports", "settings", "employees", "integrations", "templates", "adLinks"];
 // The regular plan opens the AI assistant too, but only with the customer's OWN API key: the Linkly-managed
 // AI (our key, our cost) stays a small-enterprises feature - it needs a positive aiDailyLimit on the Plan row, which this plan doesn't have.
 export const REAL_ESTATE_PROJECTS_VIEW: ViewKey = "pipeline";
@@ -105,7 +105,7 @@ export const RESTRICTED_PLANS: Record<string, PlanRestriction> = {
     recurringCampaigns: false,
     advancedSegments: false,
     reportsExcel: false,
-    adEvents: [],
+    adEvents: ["meta"],
     storeIntegrations: false,
     adIntegrations: false
   },
@@ -146,7 +146,7 @@ export const RESTRICTED_PLANS: Record<string, PlanRestriction> = {
 // and X (paid API) is enterprise-only via "*".
 export const PLAN_CHANNELS: Record<string, ChannelKey[] | "*"> = {
   [INDIVIDUALS_PLAN]: ["whatsapp"],
-  [REGULAR_PLAN]: ["whatsapp", "instagram", "telegram", "email"],
+  [REGULAR_PLAN]: ["whatsapp", "instagram", "telegram", "email", "meta_leads"],
   [SMALL_ORG_PLAN]: ["whatsapp", "instagram", "telegram", "email", "facebook", "google_maps", "meta_leads"],
   [LARGE_ORG_PLAN]: ["whatsapp", "instagram", "telegram", "email", "facebook", "google_maps", "meta_leads", "tiktok", "youtube", "linkedin", "snapchat", "sms"],
   [ENTERPRISE_PLAN]: "*"
@@ -438,13 +438,11 @@ export function buildPlanAccess(planName: string | null | undefined, allowedChan
   const baseChannels = allowedChannelsRaw ? parseAllowedChannels(allowedChannelsRaw) : "*";
   const allowedChannels = baseChannels === "*" ? "*" : Array.from(new Set([...baseChannels, ...grants.channels]));
   const unlimitedBot = grants.features.includes("unlimitedBot");
-  // The integrations page shows each ad platform the package includes (Meta from the small-enterprises package, all of
-  // them above it). A food or online seller has no use for them, unless the platform team opened them for it.
-  const noAds = (grants.activity === "food" || grants.activity === "online") && !grants.features.includes("adEvents");
+  // The integrations page shows each ad platform the package includes: Meta from the regular package, all of them
+  // from the large-enterprises one.
   const allPlatforms: AdEventPlatform[] = ["meta", "snapchat", "tiktok"];
-  const adPlatforms: AdEventPlatform[] = noAds ? []
-    : isAdIntegrationsAllowed(planName, grants) ? allPlatforms
-      : allPlatforms.filter((platform) => isAdEventsAllowed(planName, platform, grants));
+  const adPlatforms: AdEventPlatform[] = isAdIntegrationsAllowed(planName, grants) ? allPlatforms
+    : allPlatforms.filter((platform) => isAdEventsAllowed(planName, platform, grants));
   const adIntegrations = adPlatforms.length > 0;
   const stores: StoreName[] = !grants.activity
     ? (isAdIntegrationsAllowed(planName, grants) ? ["salla", "zid", "shopify"] : ["salla"])
@@ -458,6 +456,8 @@ export function buildPlanAccess(planName: string | null | undefined, allowedChan
     else hidden.delete("integrations");
   }
   if (!grants.views.includes(REAL_ESTATE_PROJECTS_VIEW)) hidden.add(REAL_ESTATE_PROJECTS_VIEW);
+  // The leads page has the ad links as a tab; the page of their own is for a workspace without it.
+  else hidden.add("adLinks");
   const hiddenViews = Array.from(hidden);
   return {
     planName: planName ?? "",
