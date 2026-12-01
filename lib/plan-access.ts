@@ -13,12 +13,12 @@ import { CHANNEL_CATALOG, channelLabel, isValidChannelKey, parseAllowedChannels,
 import type { ViewKey } from "../app/dashboard/types";
 import type { BusinessActivity } from "./business-activity";
 
-/** The last three are only ever capped by a business activity (lib/business-activity.ts); no plan caps them itself. */
-export type PlanLimitKind = "teams" | "products" | "branches" | "kbEntries" | "doctors" | "clinicBranches" | "projects";
+/** The last four are only ever capped by a business activity (lib/business-activity.ts); no plan caps them itself. */
+export type PlanLimitKind = "teams" | "products" | "branches" | "kbEntries" | "doctors" | "clinicBranches" | "projects" | "cars";
 
 /** Parts of a section a package can include or not, apart from the section itself (the catalog's extras, the leads page's ad links and statistics). */
 export type CatalogExtra = "loyalty" | "dailyClosing" | "leadStats";
-const ANY_SIZE = { doctors: null, clinicBranches: null, projects: null } as const;
+const ANY_SIZE = { doctors: null, clinicBranches: null, projects: null, cars: null } as const;
 
 /** Ad platforms Linkly can send conversion events to. */
 export type AdEventPlatform = "meta" | "snapchat" | "tiktok";
@@ -226,7 +226,7 @@ export const GRANT_FEATURE_LABELS: Record<GrantFeature, { ar: string; en: string
   storeIntegrations: { ar: "ربط المتاجر (سلة وزد وشوبيفاي)", en: "Store integrations (Salla and Zid, plus Shopify)" }
 };
 
-export const LIMIT_KIND_LABELS: Record<PlanLimitKind, string> = { teams: "عدد الفرق", products: "عدد المنتجات", branches: "عدد الفروع", kbEntries: "مدخلات قاعدة المعرفة", doctors: "عدد الأطباء", clinicBranches: "عدد فروع العيادة", projects: "عدد المشاريع العقارية" };
+export const LIMIT_KIND_LABELS: Record<PlanLimitKind, string> = { teams: "عدد الفرق", products: "عدد المنتجات", branches: "عدد الفروع", kbEntries: "مدخلات قاعدة المعرفة", doctors: "عدد الأطباء", clinicBranches: "عدد فروع العيادة", projects: "عدد المشاريع العقارية", cars: "عدد سيارات نموذج الطلب" };
 
 export const GRANT_NUMBERS = ["botMaxSteps", "aiDaily", "aiMonthly", "escalationMinutes"] as const;
 export type GrantNumber = typeof GRANT_NUMBERS[number];
@@ -336,7 +336,7 @@ export function planLimit(planName: string | null | undefined, kind: PlanLimitKi
   return getPlanRestriction(planName)?.limits[kind] ?? null;
 }
 
-const LIMIT_LABELS: Record<PlanLimitKind, string> = { teams: "الفرق", products: "المنتجات", branches: "الفروع", kbEntries: "مدخلات قاعدة المعرفة", doctors: "الأطباء", clinicBranches: "فروع العيادة", projects: "المشاريع" };
+const LIMIT_LABELS: Record<PlanLimitKind, string> = { teams: "الفرق", products: "المنتجات", branches: "الفروع", kbEntries: "مدخلات قاعدة المعرفة", doctors: "الأطباء", clinicBranches: "فروع العيادة", projects: "المشاريع", cars: "السيارات" };
 
 /** The cheapest plan that allows more than `limit` of this thing. */
 export function upgradeTargetForLimit(kind: PlanLimitKind, current: number): string {

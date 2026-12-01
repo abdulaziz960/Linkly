@@ -52,9 +52,9 @@ const OWN: Record<BusinessActivity, PerTier> = {
     [LARGE_ORG_PLAN]: [t("مشاريع بلا حد", "Unlimited projects"), ALL_ADS, t("واجهة API لربط منصة خارجية أو نظام", "API to connect an external platform or system")]
   },
   cars: {
-    [REGULAR_PLAN]: [t("طلبات العملاء: كاش وتمويل وتمارا", "Customer requests: cash, financing and Tamara"), t("حالة لكل طلب وإسناده لموظف المبيعات", "A status for every request, assigned to a sales employee"), AD_LINKS("العميل", "customer"), META_ADS],
-    [SMALL_ORG_PLAN]: [t("تقرير المبيعات حسب طريقة الدفع والموظف", "Sales report by payment method and employee")],
-    [LARGE_ORG_PLAN]: [t("واجهة API لربط نظام المعرض: استقبال الطلبات وتحديث حالتها بين النظامين", "API to connect your showroom system: receive requests and sync their status both ways"), ALL_ADS]
+    [REGULAR_PLAN]: [t("طلبات العملاء: كاش وتمويل وتمارا", "Customer requests: cash, financing and Tamara"), t("نموذج طلب جاهز من لنكلي (حتى 10 سيارات بفئاتها وألوانها وأسعارها)", "A ready-made Linkly order form (up to 10 cars with trims, colours and prices)"), t("حالة لكل طلب وإسناده لموظف المبيعات", "A status for every request, assigned to a sales employee"), AD_LINKS("العميل", "customer"), META_ADS],
+    [SMALL_ORG_PLAN]: [t("حتى 25 سيارة في نموذج الطلب", "Up to 25 cars on the order form"), t("تقرير المبيعات حسب طريقة الدفع والموظف", "Sales report by payment method and employee")],
+    [LARGE_ORG_PLAN]: [t("حتى 50 سيارة في نموذج الطلب", "Up to 50 cars on the order form"), t("واجهة API لربط موقعك أو نظامك مباشرة: استقبال الطلبات وتحديث حالتها", "API to connect your website or system directly: receive requests and sync their status"), ALL_ADS]
   },
   other: {
     [INDIVIDUALS_PLAN]: [AD_LINKS("العميل", "customer")],
@@ -145,8 +145,10 @@ const OWN_ROWS: Partial<Record<BusinessActivity, ComparisonRow[]>> = {
   cars: [
     { ar: "طلبات العملاء (كاش وتمويل وتمارا)", en: "Customer requests (cash, financing, Tamara)", cells: from(1) },
     { ar: "حالة لكل طلب وإسناده للموظف", en: "A status and an employee for every request", cells: from(1) },
+    { ar: "نموذج طلب جاهز من لنكلي (رابط للموقع والإعلانات)", en: "Ready-made Linkly order form (a link for website and ads)", cells: from(1) },
+    { ar: "عدد السيارات في نموذج الطلب", en: "Cars on the order form", cells: sizes([upTo(10), upTo(25), upTo(50)]) },
     { ar: "تقرير المبيعات حسب طريقة الدفع والموظف", en: "Sales report by payment method and employee", cells: from(2) },
-    { ar: "ربط نظام المعرض وتحديث الحالة بين النظامين", en: "Showroom system connection with two-way status updates", cells: from(3) }
+    { ar: "ربط موقعك أو نظامك مباشرة وتحديث الحالة", en: "Direct website or system connection with status updates", cells: from(3) }
   ]
 };
 

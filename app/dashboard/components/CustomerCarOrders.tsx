@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { DEFAULT_ORDER_STATUSES, PAYMENT_LABELS, type CarOrder } from "../../../lib/car-order-types";
 import CustomSelect from "../../components/CustomSelect";
+import { carDetails } from "../../../lib/car-catalog";
 import { useLanguage } from "../i18n";
 
 const REFRESH_MS = 20_000;
@@ -46,6 +47,9 @@ export default function CustomerCarOrders({ conversationId }: { conversationId: 
         <div key={order.id} className="car-side-order">
           <b>{order.car || t("طلب", "Request")}</b>
           <small>{[order.orderNumber ? `#${order.orderNumber}` : "", PAYMENT_LABELS[order.paymentMethod][language === "en" ? "en" : "ar"]].filter(Boolean).join(" · ")}</small>
+          {carDetails(order) ? <small>{carDetails(order)}</small> : null}
+          {order.city ? <small>{order.city}</small> : null}
+          {order.notes ? <small>{order.notes}</small> : null}
           <CustomSelect ariaLabel={t("حالة الطلب", "Status")} value={order.status} onChange={(value) => void change(order, value)} options={statuses.map((item) => ({ value: item, label: item }))} />
         </div>
       ))}

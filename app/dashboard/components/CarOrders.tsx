@@ -5,9 +5,11 @@ import { CANCELLED_STATUS, DEFAULT_ORDER_STATUSES, PAYMENT_LABELS, PAYMENT_METHO
 import CustomSelect from "../../components/CustomSelect";
 import { formatDateTime } from "../../../lib/time";
 import { useLanguage } from "../i18n";
+import CarOrderFormCard from "./CarOrderFormCard";
+import { carDetails } from "../../../lib/car-catalog";
 
 const REFRESH_MS = 20_000;
-const EMPTY_FORM = { customerName: "", customerPhone: "", car: "", paymentMethod: "", orderNumber: "" };
+const EMPTY_FORM = { customerName: "", customerPhone: "", car: "", trim: "", color: "", price: "", paymentMethod: "", orderNumber: "" };
 
 type Payload = { ok?: boolean; error?: string; data?: { orders: CarOrder[]; employees: string[] | null } };
 
@@ -49,7 +51,7 @@ export default function CarOrders({ showReport, onOpenConversation, onRefreshDat
     const query = search.trim().toLowerCase();
     return orders.filter((order) => (payment === "all" || order.paymentMethod === payment)
       && (status === "all" || order.status === status)
-      && (!query || [order.orderNumber, order.customerName, order.customerPhone, order.car, order.assignee].join(" ").toLowerCase().includes(query)));
+      && (!query || [order.orderNumber, order.customerName, order.customerPhone, order.car, order.trim, order.color, order.assignee, order.city].join(" ").toLowerCase().includes(query)));
   }, [orders, payment, status, search]);
 
   const report = useMemo(() => {
@@ -108,6 +110,9 @@ export default function CarOrders({ showReport, onOpenConversation, onRefreshDat
         })}
       </div>
 
+      {/* The owner's own link: only they get the employees' names, so that tells who this is. */}
+      {employees ? <CarOrderFormCard /> : null}
+
       <section className="lead-table-panel">
         <div className="car-order-tools">
           <div className="pipeline-tabs" role="group" aria-label={t("طريقة الدفع", "Payment method")}>
@@ -127,6 +132,9 @@ export default function CarOrders({ showReport, onOpenConversation, onRefreshDat
             {field("customerName", t("اسم العميل", "Customer name"), t("مثال: محمد العتيبي", "e.g. Mohammed"))}
             {field("customerPhone", t("الجوال", "Phone"), "05XXXXXXXX", true)}
             {field("car", t("السيارة المطلوبة", "Car"), t("مثال: كامري 2026", "e.g. Camry 2026"))}
+            {field("trim", t("الفئة", "Trim"), "GLE")}
+            {field("color", t("اللون", "Colour"), t("أبيض", "White"))}
+            {field("price", t("السعر", "Price"), "118000")}
             <div className="car-order-field">
               <span>{t("طريقة الدفع", "Payment method")}</span>
               <CustomSelect ariaLabel={t("طريقة الدفع", "Payment method")} value={form.paymentMethod} onChange={(value) => setForm({ ...form, paymentMethod: value })} options={[{ value: "", label: t("اختر", "Choose") }, ...PAYMENT_METHODS.map((method) => ({ value: method, label: paymentLabel(method) }))]} />
@@ -155,8 +163,8 @@ export default function CarOrders({ showReport, onOpenConversation, onRefreshDat
               {shown.map((order) => (
                 <tr key={order.id}>
                   <td data-label={t("رقم الطلب", "Order")}>{order.orderNumber || "—"}</td>
-                  <td data-label={t("العميل", "Customer")}><b>{order.customerName}</b><small dir="ltr">{order.customerPhone}</small></td>
-                  <td data-label={t("السيارة", "Car")}>{order.car || "—"}</td>
+                  <td data-label={t("العميل", "Customer")}><b>{order.customerName}</b><small dir="ltr">{order.customerPhone}</small>{order.city || order.email ? <small>{[order.city, order.email].filter(Boolean).join(" · ")}</small> : null}{order.notes ? <small className="car-order-note" title={order.notes}>{order.notes}</small> : null}</td>
+                  <td data-label={t("السيارة", "Car")}><b>{order.car || "—"}</b>{carDetails(order) ? <small>{carDetails(order)}</small> : null}</td>
                   <td data-label={t("طريقة الدفع", "Payment")}><span className="car-order-method" data-method={order.paymentMethod || undefined}>{paymentLabel(order.paymentMethod)}</span></td>
                   <td data-label={t("حالة الطلب", "Status")}>
                     <CustomSelect className="lead-table-stage-select" ariaLabel={t("حالة الطلب", "Status")} value={order.status} onChange={(value) => void send(`/api/car-orders/${order.id}`, "PATCH", { status: value })} options={statuses.map((item) => ({ value: item, label: item }))} />

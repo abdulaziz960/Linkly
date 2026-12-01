@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApiRequest } from "../../../../lib/developer-api";
 import { consumeRateLimit } from "../../../../lib/rate-limit";
-import { cleanCar, cleanOrderNumber, cleanStatus, saveCarOrder } from "../../../../lib/car-orders";
+import { cleanCar, cleanCity, cleanEmail, cleanNotes, cleanOrderNumber, cleanStatus, saveCarOrder } from "../../../../lib/car-orders";
 import { parsePaymentMethod } from "../../../../lib/car-order-types";
+import { cleanColor, cleanPrice, cleanTrim } from "../../../../lib/car-catalog";
 import { withCors } from "../../_utils/cors";
 
 export const runtime = "nodejs";
@@ -41,7 +42,13 @@ export async function POST(request: NextRequest) {
       orderNumber,
       paymentMethod,
       car: cleanCar(body.car),
+      trim: cleanTrim(body.trim),
+      color: cleanColor(body.color),
+      price: cleanPrice(body.price),
       status: cleanStatus(body.status),
+      email: cleanEmail(body.email),
+      city: cleanCity(body.city),
+      notes: cleanNotes(body.notes),
       assignee: { email: stringOf("assigneeEmail"), externalId: stringOf("assigneeId"), name: stringOf("assigneeName") }
     }, { name: "نظام المعرض", fromSystem: true });
     if (!result.ok) return fail(result.error, 400);

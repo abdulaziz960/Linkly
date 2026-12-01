@@ -159,8 +159,8 @@ describe("features, channels and caps unlocked for one workspace", () => {
     expect(enterprise.features).toEqual([]);
     expect(enterprise.channels).toEqual([]);
     // Numbers can be customized on any plan.
-    // The plan's four counted things, and the three a business activity caps (doctors, clinic branches, projects).
-    expect(enterprise.limits.length).toBe(7);
+    // The plan's four counted things, and the four a business activity caps (doctors, clinic branches, projects).
+    expect(enterprise.limits.length).toBe(8);
     expect(enterprise.numbers.length).toBe(4);
     expect(grantableForPlan("الباقة العادية", "whatsapp,instagram,telegram,email").limits).toContain("teams");
   });

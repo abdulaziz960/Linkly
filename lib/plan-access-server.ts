@@ -55,6 +55,7 @@ async function countFor(tenantId: string, kind: PlanLimitKind): Promise<number> 
   if (kind === "doctors") return (await (await import("./clinic")).listDoctors(tenantId)).length;
   if (kind === "clinicBranches") return (await (await import("./clinic")).listClinicBranches(tenantId)).length;
   if (kind === "projects") return (await (await import("./crm-projects")).listProjects(tenantId)).length;
+  if (kind === "cars") return (await import("./car-order-form")).countFormCars(tenantId);
   if (kind === "teams") return prisma.team.count({ where: { tenantId } });
   if (kind === "branches") return prisma.branch.count({ where: { tenantId } });
   if (kind === "products") return prisma.product.count({ where: { tenantId } });

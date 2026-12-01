@@ -86,7 +86,9 @@ const SIZE_CAPS: Partial<Record<BusinessActivity, Record<string, SizeCaps>>> = {
   food: { [REGULAR_PLAN]: { products: 100 }, [SMALL_ORG_PLAN]: { products: 200 }, [LARGE_ORG_PLAN]: { products: 300 } },
   online: { [REGULAR_PLAN]: { products: 100 }, [SMALL_ORG_PLAN]: { products: 200 }, [LARGE_ORG_PLAN]: { products: 300 } },
   clinic: { [REGULAR_PLAN]: { doctors: 3, clinicBranches: 1 }, [SMALL_ORG_PLAN]: { doctors: 10, clinicBranches: 3 }, [LARGE_ORG_PLAN]: { doctors: null, clinicBranches: 50 } },
-  realestate: { [REGULAR_PLAN]: { projects: 2 }, [SMALL_ORG_PLAN]: { projects: 10 }, [LARGE_ORG_PLAN]: { projects: null } }
+  realestate: { [REGULAR_PLAN]: { projects: 2 }, [SMALL_ORG_PLAN]: { projects: 10 }, [LARGE_ORG_PLAN]: { projects: null } },
+  // The cars on a showroom's order form. The individuals row is for a client the team puts on it by hand.
+  cars: { [INDIVIDUALS_PLAN]: { cars: 10 }, [REGULAR_PLAN]: { cars: 10 }, [SMALL_ORG_PLAN]: { cars: 25 }, [LARGE_ORG_PLAN]: { cars: 50 } }
 };
 
 /**

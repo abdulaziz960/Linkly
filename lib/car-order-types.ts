@@ -38,7 +38,15 @@ export type CarOrder = {
   orderNumber: string;
   paymentMethod: PaymentMethod;
   car: string;
+  trim: string;
+  color: string;
+  /** Whole riyals as digits, "" when unknown (lib/car-catalog.ts). */
+  price: string;
   status: string;
+  /** What else the customer wrote with the request (all optional). */
+  email: string;
+  city: string;
+  notes: string;
   createdAt: string;
   updatedAt: string;
   customerName: string;

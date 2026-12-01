@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { listCarOrders, cleanCar, cleanOrderNumber, saveCarOrder } from "../../../lib/car-orders";
 import { parsePaymentMethod } from "../../../lib/car-order-types";
+import { cleanColor, cleanPrice, cleanTrim } from "../../../lib/car-catalog";
 import { isTrustedOrigin } from "../../../lib/origin-guard";
 import { prisma } from "../../../lib/prisma";
 import { getEmployeeForUser, getVisibleAssigneeNames } from "../../../lib/permissions-server";
@@ -42,6 +43,7 @@ export async function POST(request: NextRequest) {
     customerPhone: phone,
     customerName: typeof body.customerName === "string" ? body.customerName.trim().slice(0, 100) : undefined,
     orderNumber, paymentMethod, car, status: "",
+    trim: cleanTrim(body.trim), color: cleanColor(body.color), price: cleanPrice(body.price),
     assignee: employee ? { email: employee.email } : {}
   }, { name: user.name || "موظف", fromSystem: false });
   if (!result.ok) return jsonError(result.error.startsWith("customerPhone") ? "رقم الجوال غير صالح" : "تعذر حفظ الطلب", 400);

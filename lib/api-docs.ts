@@ -75,6 +75,12 @@ export const ENDPOINTS: DocEndpoint[] = [
         { name: "paymentMethod", type: "string", description: "cash أو finance أو tamara، أو كاش أو تمويل أو تمارا. تُحدد مرة واحدة: القيمة المرسلة لطلب له طريقة دفع تُتجاهل.", example: "cash" },
         { name: "car", type: "string", description: "السيارة المطلوبة (حتى 120 حرفًا).", example: "كيا K5 2026" },
         { name: "status", type: "string", description: "حالة الطلب (حتى 40 حرفًا). الافتراضي «جديد». «تم البيع» تُحتسب بيعًا.", example: "جاري العمل" },
+        { name: "trim", type: "string", description: "الفئة (حتى 60 حرفًا).", example: "GLE" },
+        { name: "color", type: "string", description: "اللون (حتى 40 حرفًا).", example: "أبيض" },
+        { name: "price", type: "number", description: "السعر بالريال بدون هللات.", example: 118000 },
+        { name: "email", type: "string", description: "بريد العميل (اختياري).", example: "customer@example.com" },
+        { name: "city", type: "string", description: "المنطقة أو المدينة (حتى 60 حرفًا).", example: "الرياض" },
+        { name: "notes", type: "string", description: "ملاحظات العميل (حتى 500 حرف).", example: "أرغب بالتواصل مساءً" },
         { name: "assigneeEmail", type: "string", description: "بريد الموظف المسؤول. تُسند محادثة العميل له.", example: "employee@example.com" },
         { name: "assigneeId", type: "string", description: "بديل: معرّف الموظف في نظامكم بعد ربطه من المطورون ← ربط موظفي الـCRM." },
         { name: "assigneeName", type: "string", description: "بديل: اسم الموظف كما هو في لنكلي تمامًا." }
@@ -312,7 +318,7 @@ export const WEBHOOK_EVENTS: DocWebhookEvent[] = [
   },
   {
     name: "order.created",
-    description: "أضاف موظف طلبًا من لوحة لنكلي (معارض السيارات).",
+    description: "وصل طلب جديد داخل لنكلي: من نموذج الطلب أو أضافه موظف (معارض السيارات).",
     data: { orderId: "car-...", orderNumber: "", status: "جديد", paymentMethod: "تمويل", car: "هيونداي النترا 2025", customerName: "عميل", customerPhone: "966501234567", assigneeName: "عزام", assigneeEmail: "employee@example.com", conversationId: "c-...", changedBy: "عزام", changedAt: "2026-12-01T10:30:00.000Z" }
   },
   {

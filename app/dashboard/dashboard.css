@@ -14347,6 +14347,13 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .car-order-field { display: grid; gap: 6px; font-size: 12.5px; font-weight: 800; }
 .car-order-field input { min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; }
 .car-orders .form-error { padding: 0 16px; }
+.car-order-table td .car-order-note { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.car-form-card { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.car-form-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.car-form-head h3 { margin: 0; font-size: 15px; }
+.car-form-head p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.car-form-link { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.car-form-link code { flex: 1; min-width: 220px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); text-align: left; overflow-x: auto; white-space: nowrap; }
 .car-order-table td small { display: block; color: var(--muted); text-align: end; }
 .car-order-method { --tone: var(--brand-600); display: inline-block; padding: 3px 14px; border: 1px solid var(--tone); border-radius: var(--radius-pill); color: var(--tone); font-weight: 900; white-space: nowrap; }
 .car-order-method[data-method="finance"] { --tone: #2563eb; }
@@ -14365,3 +14372,12 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
   .car-order-tools .custom-select, .car-order-search, .car-order-tools .primary-action { flex: 1 1 100%; width: 100%; }
 }
 
+.car-form-cars { display: grid; gap: 10px; }
+.car-form-cars p { margin: 0; color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.car-form-row { display: grid; grid-template-columns: 2fr 1fr 1fr 2fr auto; gap: 10px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.car-form-row-actions { display: flex; gap: 6px; }
+.car-form-cars p.car-form-over { color: var(--danger, #a61b1b); }
+@media (max-width: 900px) {
+  .car-form-row { grid-template-columns: 1fr 1fr; }
+  .car-form-row-actions { grid-column: 1 / -1; }
+}

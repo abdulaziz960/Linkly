@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { applyActivity, activityOfBusinessType, ACTIVITY_START_PLAN } from "../lib/business-activity";
 import { activityPlanItems, activityComparisonRows } from "../lib/activity-pricing";
-import { LARGE_ORG_PLAN as P899, NO_GRANTS, REGULAR_PLAN as P349, SMALL_ORG_PLAN as P599, buildPlanAccess } from "../lib/plan-access";
+import { LARGE_ORG_PLAN as P899, NO_GRANTS, REGULAR_PLAN as P349, SMALL_ORG_PLAN as P599, buildPlanAccess, planLimit } from "../lib/plan-access";
 import { parsePaymentMethod } from "../lib/car-order-types";
 
 const sent: Array<{ tenantId: string; event: string; data: Record<string, unknown> }> = [];
@@ -75,10 +75,10 @@ describe("car showrooms as a business", () => {
   it("list their own features, with the system connection in the 899 package", () => {
     const card = (plan: string) => activityPlanItems("cars", { name: plan, employeeLimit: 3, allowedChannels: "whatsapp", messageQuota: 300 }, "ar").join(" | ");
     expect(card(P349)).toContain("كاش وتمويل وتمارا");
-    expect(card(P899)).toContain("لربط نظام المعرض");
-    expect(card(P599)).not.toContain("لربط نظام المعرض");
-    expect(activityComparisonRows("cars").find((row) => row.en.startsWith("Showroom system"))!.cells).toEqual([false, false, false, true, true]);
-    expect(activityComparisonRows("realestate").some((row) => row.en.startsWith("Showroom system"))).toBe(false);
+    expect(card(P899)).toContain("واجهة API لربط موقعك أو نظامك");
+    expect(card(P599)).not.toContain("واجهة API");
+    expect(activityComparisonRows("cars").find((row) => row.en.startsWith("Direct website"))!.cells).toEqual([false, false, false, true, true]);
+    expect(activityComparisonRows("realestate").some((row) => row.en.startsWith("Direct website"))).toBe(false);
   });
 
   it("read the payment method in Arabic or English", () => {
@@ -194,3 +194,117 @@ describe("requests from the showroom's system", () => {
     expect((await GET()).status).toBe(403);
   });
 });
+
+describe("the ready-made order form", () => {
+  const put = async (body: Record<string, unknown>) => {
+    const { PUT } = await import("../app/api/car-orders/form/route");
+    return PUT(new NextRequest("http://localhost/api/car-orders/form", { method: "PUT", body: JSON.stringify(body) }));
+  };
+  const submit = async (code: string, body: Record<string, unknown>) => {
+    const { POST } = await import("../app/api/order-form/[code]/route");
+    const response = await POST(new NextRequest(`http://localhost/api/order-form/${code}`, { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ code }) });
+    return { status: response.status, body: (await response.json()) as { ok: boolean; error?: string } };
+  };
+  const customer = { customerName: "محمد", customerPhone: "0551234567", car: "كامري 2026", trim: "GLE", color: "أبيض", price: "1", paymentMethod: "finance", city: "الرياض", email: "m@x.sa", notes: "أتصلوا مساءً" };
+
+  it("is in every package, listing 10, 25 and 50 cars", async () => {
+    const card = (plan: string) => activityPlanItems("cars", { name: plan, employeeLimit: 3, allowedChannels: "whatsapp", messageQuota: 300 }, "ar").join(" | ");
+    expect(card(P349)).toContain("حتى 10 سيارات");
+    expect(card(P599)).toContain("حتى 25 سيارة");
+    expect(card(P899)).toContain("حتى 50 سيارة");
+    const row = (english: string) => activityComparisonRows("cars").find((item) => item.en.startsWith(english))!;
+    expect(row("Ready-made").cells).toEqual([false, true, true, true, true]);
+    expect(row("Cars on the order form").cells!.slice(1, 4).map((cell) => (cell as { en: string }).en)).toEqual(["Up to 10", "Up to 25", "Up to 50"]);
+    expect([P349, P599, P899].map((plan) => planLimit(plan, "cars", applyActivity(NO_GRANTS, "cars", plan)))).toEqual([10, 25, 50]);
+    expect(planLimit(P349, "cars", applyActivity(NO_GRANTS, "realestate", P349))).toBeNull();
+  });
+
+  it("stops the eleventh car on 349, counting a car once whatever its trims, and trims the form after a smaller package", async () => {
+    await showroom("t-form-349", P349);
+    session.user = owner("t-form-349");
+    const cars = (count: number) => Array.from({ length: count }, (_, index) => ({ name: `سيارة ${index + 1}`, trim: "A" }));
+    expect((await put({ enabled: true, cars: [...cars(10), { name: "سيارة 1", trim: "B" }] })).status).toBe(200);
+    const refused = await put({ enabled: true, cars: cars(11) });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: string }).error).toContain(P599);
+
+    const { prisma } = await import("../lib/prisma");
+    const { invalidateTenantSubscriptionRow } = await import("../lib/tenant-subscription-row");
+    const move = async (plan: string) => { await prisma.subscription.update({ where: { tenantId: "t-form-349" }, data: { plan } }); invalidateTenantSubscriptionRow("t-form-349"); };
+    await move(P599);
+    expect((await put({ enabled: true, cars: cars(25) })).status).toBe(200);
+    await move(P349);
+    const { findOpenForm, getOrderForm } = await import("../lib/car-order-form");
+    const code = (await getOrderForm("t-form-349"))!.code;
+    expect((await findOpenForm(code))!.cars).toHaveLength(10);
+    // The saved list can still be switched off or made shorter, not longer.
+    expect((await put({ enabled: false, cars: cars(25) })).status).toBe(200);
+    expect((await put({ enabled: true, cars: cars(26) })).status).toBe(403);
+    expect((await put({ enabled: true, cars: cars(8) })).status).toBe(200);
+  });
+
+  it("turns a visitor's form into a request with everything they wrote, once", async () => {
+    await showroom("t-form", P599);
+    session.user = owner("t-form");
+    const rows = [{ name: "كامري 2026", trim: "GLE", price: "١١٨,٠٠٠ ريال", colors: "أبيض، أسود, أبيض" }, { name: "كامري 2026", trim: "SE", price: 105000, colors: [] }, { name: "النترا 2025", trim: "", price: "", colors: "" }, { name: "كامري 2026", trim: "GLE" }, { name: "" }];
+    const saved = ((await (await put({ enabled: true, cars: rows })).json()) as { data: { form: { code: string; cars: Array<{ name: string; trim: string; price: string; colors: string[] }> } } }).data.form;
+    expect(saved.cars).toEqual([
+      { name: "كامري 2026", trim: "GLE", price: "118000", colors: ["أبيض", "أسود"] },
+      { name: "كامري 2026", trim: "SE", price: "105000", colors: [] },
+      { name: "النترا 2025", trim: "", price: "", colors: [] }
+    ]);
+    session.user = null;
+    sent.length = 0;
+    expect((await submit(saved.code, customer)).status).toBe(200);
+    // A second press of the button.
+    expect((await submit(saved.code, customer)).status).toBe(200);
+    const { listCarOrders } = await import("../lib/car-orders");
+    const orders = await listCarOrders("t-form");
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).toMatchObject({ customerName: "محمد", car: "كامري 2026", trim: "GLE", color: "أبيض", price: "118000", paymentMethod: "finance", city: "الرياض", email: "m@x.sa", notes: "أتصلوا مساءً", status: "جديد", assignee: "" });
+    expect(orders[0]!.orderNumber).toMatch(/^LK-[0-9A-F]{8}$/);
+    const { prisma } = await import("../lib/prisma");
+    const message = await prisma.message.findFirstOrThrow({ where: { conversationId: orders[0]!.conversationId, direction: "in" } });
+    expect(message.text).toContain("المدينة: الرياض");
+    expect(message.text).toContain("السعر: 118,000 ريال");
+    // Below 899 there is no system to tell.
+    expect(sent.filter((item) => item.event.startsWith("order."))).toEqual([]);
+  });
+
+  it("tells the showroom's system about a form request on 899, keeping the same code when saved again", async () => {
+    await showroom("t-form-899", P899);
+    session.user = owner("t-form-899");
+    const first = ((await (await put({ enabled: true })).json()) as { data: { form: { code: string } } }).data.form.code;
+    const second = ((await (await put({ enabled: true, cars: [] })).json()) as { data: { form: { code: string } } }).data.form.code;
+    expect(second).toBe(first);
+    sent.length = 0;
+    expect((await submit(first, { ...customer, customerPhone: "0552223333" })).status).toBe(200);
+    expect(sent.find((item) => item.event === "order.created")!.data).toMatchObject({ city: "الرياض", paymentMethod: "تمويل" });
+  });
+
+  it("refuses bad entries, ignores bots, and closes when switched off or the business changes", async () => {
+    session.user = owner("t-form");
+    const { getOrderForm } = await import("../lib/car-order-form");
+    const code = (await getOrderForm("t-form"))!.code;
+    const { listCarOrders } = await import("../lib/car-orders");
+    for (const bad of [{ customerName: "" }, { customerPhone: "123" }, { car: "" }, { trim: "" }, { color: "" }, { paymentMethod: "" }, { email: "wrong" }]) {
+      expect((await submit(code, { ...customer, customerPhone: "0554445555", ...bad })).status).toBe(400);
+    }
+    expect((await submit(code, { ...customer, customerPhone: "0554445555", website: "spam" })).status).toBe(200);
+    expect(await listCarOrders("t-form")).toHaveLength(1);
+    // A car the visitor came with from the website is kept even when the list does not name it.
+    expect((await submit(code, { ...customer, customerPhone: "0556667777", car: "لكزس LX600" })).status).toBe(200);
+    const outside = (await listCarOrders("t-form")).find((order) => order.car === "لكزس LX600")!;
+    // It keeps the price the link carried; a listed car takes the showroom's own price, whatever was sent.
+    expect(outside).toMatchObject({ trim: "GLE", color: "أبيض", price: "1" });
+    await put({ enabled: false, cars: [] });
+    expect((await submit(code, customer)).status).toBe(404);
+    await put({ enabled: true, cars: [] });
+    const { setTenantActivity } = await import("../lib/tenant-activity");
+    await setTenantActivity("t-form", "realestate", "test");
+    const { findOpenForm } = await import("../lib/car-order-form");
+    expect(await findOpenForm(code)).toBeNull();
+    expect((await submit("0".repeat(18), customer)).status).toBe(404);
+  });
+});
+
