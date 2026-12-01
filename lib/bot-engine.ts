@@ -116,6 +116,12 @@ function settingsId(tenantId: string, channel: BotChannel) {
   return `bot-settings-${tenantId}-${channel}`;
 }
 
+/** The flow steps where the AI keeps answering: a conversation waiting on one of them is in its hands. */
+export async function aiReplyNodeIds(tenantId: string): Promise<Set<string>> {
+  const rows = await prisma.botNode.findMany({ where: { tenantId, type: AI_REPLY_NODE_TYPE }, select: { id: true } });
+  return new Set(rows.map((row) => row.id));
+}
+
 export async function getBotSettings(tenantId = "tenant-demo", channel: BotChannel = "whatsapp") {
   await ensureSchema();
   const row = await prisma.botSettings.findUnique({ where: { id: settingsId(tenantId, channel) } });

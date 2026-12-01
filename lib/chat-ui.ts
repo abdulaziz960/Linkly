@@ -1,4 +1,5 @@
 import { riyadhDayKey } from "./time";
+import { lastUnansweredMessage, type ThreadMessage } from "./reply-status";
 
 /** Pure rules of the chat screen: whose draft is whose, and which messages read as one group. */
 
@@ -82,17 +83,13 @@ export function keepNewestOnResize<T extends ScrollBox>(box: T, isFollowing: () 
   return () => observer.disconnect();
 }
 
-type Waitable = { status: string; lastActivityAt?: string; messages: { direction: string; createdAt?: string }[] };
+type Waitable = { status: string; lastActivityAt?: string; messages: ThreadMessage[] };
 
-/** When the customer started waiting: their first message nobody has answered, in milliseconds. 0 when nobody waits. */
+/** Since when the customer is waiting: their last message, unanswered by the team, in milliseconds. 0 when nobody waits. */
 export function waitingSince(conversation: Waitable): number {
   if (conversation.status === "closed") return 0;
-  let since = "";
-  for (let i = conversation.messages.length - 1; i >= 0; i--) {
-    const { direction, createdAt } = conversation.messages[i];
-    if (direction === "out") break;
-    if (direction === "in") since = createdAt || conversation.lastActivityAt || since;
-  }
+  const last = lastUnansweredMessage(conversation.messages);
+  const since = last ? last.createdAt || conversation.lastActivityAt : "";
   return (since && new Date(since).getTime()) || 0;
 }
 

@@ -168,11 +168,22 @@ describe("staying at the newest message when the thread changes height", () => {
 });
 
 describe("who is waiting for a reply", () => {
-  const talk = (name: string, steps: Array<[string, number]>, status = "assigned") => ({ name, status, messages: steps.map(([direction, minute]) => ({ direction, createdAt: at(minute) })) });
+  const talk = (name: string, steps: Array<[string, number, string?, string?]>, status = "assigned") => ({ name, status, messages: steps.map(([direction, minute, author, deliveryStatus]) => ({ direction, createdAt: at(minute), author, deliveryStatus })) });
   const time = (minute: number) => new Date(at(minute)).getTime();
 
-  it("counts from the first message nobody has answered, whatever follows it", () => {
-    expect(waitingSince(talk("a", [["out", 0], ["in", 5], ["in", 40], ["note", 41]]))).toBe(time(5));
+  it("counts from the customer's last message, whatever notes follow it", () => {
+    expect(waitingSince(talk("a", [["out", 0], ["in", 5], ["in", 40], ["note", 41]]))).toBe(time(40));
+  });
+
+  it("keeps waiting through the bot, the off-hours notice and a reply that failed to send", () => {
+    for (const [author, status] of [["الرد الآلي"], ["رد آلي - خارج أوقات الدوام"], ["الأتمتة"], ["Linkly"], ["سارة", "failed"]]) {
+      expect(waitingSince(talk("a", [["in", 5], ["out", 6, author, status]]))).toBe(time(5));
+    }
+  });
+
+  it("ends the wait with a reply from the team, the channel's own app or the developers' API", () => {
+    for (const author of ["سارة", "", "واجهة API"]) expect(waitingSince(talk("a", [["in", 5], ["out", 6, author]]))).toBe(0);
+    expect(waitingSince(talk("a", [["in", 5], ["out", 6, "سارة"], ["out", 7, "الرد الآلي"]]))).toBe(0);
   });
 
   it("is nobody once the team replied or the conversation closed", () => {
@@ -184,7 +195,8 @@ describe("who is waiting for a reply", () => {
   it("lists the longest waiting first, then the rest in the order asked for", () => {
     const list = [talk("answered-old", [["out", 1]]), talk("new-wait", [["in", 50]]), talk("answered-new", [["out", 60]]), talk("old-wait", [["in", 10], ["in", 55]])];
     const newest = (a: (typeof list)[number], b: (typeof list)[number]) => b.messages.at(-1)!.createdAt.localeCompare(a.messages.at(-1)!.createdAt);
-    expect(list.sort((a, b) => byLongestWaiting(a, b, newest)).map((c) => c.name)).toEqual(["old-wait", "new-wait", "answered-new", "answered-old"]);
+    // "old-wait" wrote again at 55, so it has now waited less than "new-wait".
+    expect(list.sort((a, b) => byLongestWaiting(a, b, newest)).map((c) => c.name)).toEqual(["new-wait", "old-wait", "answered-new", "answered-old"]);
   });
 });
 

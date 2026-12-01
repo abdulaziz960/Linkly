@@ -85,8 +85,8 @@ describe("operations metrics", () => {
     ], now);
 
     expect(rows.map((row) => row.conversation.id)).toEqual(["auto-replied", "noted", "asked-again"]);
-    // waiting is counted from the customer's first unanswered message, not the newest one
-    expect(Math.round(rows[0].minutes)).toBe(120);
+    // waiting is counted from the customer's last unanswered message
+    expect(Math.round(rows[0].minutes)).toBe(100);
     expect(Math.round(rows[1].minutes)).toBe(50);
     expect(Math.round(rows[2].minutes)).toBe(30);
   });

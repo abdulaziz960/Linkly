@@ -1,4 +1,4 @@
-import { stillAwaitsReply } from "./needs-reply";
+import { isStillEscalated } from "./needs-reply";
 import { loadCampaignStats } from "./campaign-stats";
 import { emailBodyToText } from "./email-text";
 import { getXHandles } from "./x-handles";
@@ -3349,11 +3349,9 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
       adPlatform: (adSources.get(conversation.id)?.platform || undefined) as Conversation["adPlatform"],
       adHeadline: adSources.get(conversation.id)?.headline || undefined,
       leadKind: (formConversationIds.has(conversation.id) || adSources.get(conversation.id)?.matchedBy === "lead_form" ? "form" : "contact") as Conversation["leadKind"],
-      isEscalated: (Boolean(conversation.escalatedForMessageId)
-        && lastRealMessage?.id === conversation.escalatedForMessageId
-        && lastRealMessage?.direction === "in"
-        // Also takes out conversations escalated before closing messages ("ok, thanks") stopped counting.
-        && stillAwaitsReply(conversation.messages)) || undefined
+      // Stays escalated until a person replies, even when the customer writes again in the meantime. The closing
+      // check also takes out conversations escalated before "ok, thanks" stopped counting.
+      isEscalated: (Boolean(conversation.escalatedForMessageId) && isStillEscalated(conversation.messages, conversation.escalatedForMessageId)) || undefined
     };
   });
 }

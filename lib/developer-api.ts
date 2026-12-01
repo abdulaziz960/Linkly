@@ -5,6 +5,7 @@ import { prisma } from "./prisma";
 import { runInboundMessageAutomations } from "./automation-engine";
 import { sendWhatsAppTextMessage } from "./whatsapp-send";
 import { formatMessageTime } from "./time";
+import { API_REPLY_AUTHOR } from "./reply-status";
 
 const KEY_PREFIX = "lk_";
 
@@ -170,7 +171,7 @@ export async function sendApiMessage(tenantId: string, input: { conversationId: 
   });
   if (!conversation) return null;
 
-  return sendWhatsAppTextMessage({ tenantId, conversationId: conversation.id, to: conversation.customer.phone, text: input.text });
+  return sendWhatsAppTextMessage({ tenantId, conversationId: conversation.id, to: conversation.customer.phone, text: input.text, author: API_REPLY_AUTHOR });
 }
 
 export async function listApiCustomers(tenantId: string, options: { limit: number; cursor?: string }) {

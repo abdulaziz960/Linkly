@@ -273,4 +273,148 @@ describe("escalateUnansweredConversations", () => {
     const conversation = await prisma.conversation.findUnique({ where: { id: "conv-sla-custom-long" } });
     expect(conversation?.escalatedForMessageId).toBe("");
   });
+
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString();
+  async function addMessage(conversationId: string, id: string, direction: "in" | "out", text: string, ago: number, author = "", deliveryStatus = "") {
+    const { prisma } = await import("../lib/prisma");
+    await prisma.message.create({ data: { id, conversationId, direction, text, time: "00:00", createdAt: minutesAgo(ago), author, deliveryStatus } });
+    await prisma.conversation.update({ where: { id: conversationId }, data: { lastActivityAt: minutesAgo(ago) } });
+  }
+  const escalatedFor = async (id: string) => (await (await import("../lib/prisma")).prisma.conversation.findUnique({ where: { id } }))?.escalatedForMessageId;
+  const run = async () => (await import("../lib/response-sla")).escalateUnansweredConversations();
+
+  it("counts the wait from the customer's last message, using the workspace's own duration", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const id = "conv-sla-last-message";
+    await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+    await addMessage(id, "last-2", "in", "وينكم؟", 3);
+    await prisma.tenantPreference.upsert({ where: { tenantId }, update: { escalationMinutes: 5 }, create: { tenantId, escalationMinutes: 5, updatedAt: minutesAgo(0) } });
+
+    await run();
+    expect(await escalatedFor(id)).toBe("");
+
+    await prisma.message.update({ where: { id: "last-2" }, data: { createdAt: minutesAgo(6) } });
+    await run();
+    expect(await escalatedFor(id)).toBe("last-2");
+    await prisma.tenantPreference.update({ where: { tenantId }, data: { escalationMinutes: 30 } });
+  });
+
+  it("does not take the bot, the off-hours notice or a failed send as a reply, and does take a person's", async () => {
+    const cases: Array<[string, string, string]> = [["bot", "الرد الآلي", ""], ["offhours", "رد آلي - خارج أوقات الدوام", ""], ["failed", "سارة", "failed"], ["person", "سارة", "sent"]];
+    for (const [name, author, status] of cases) {
+      const id = `conv-sla-${name}`;
+      await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+      await addMessage(id, `out-${name}`, "out", "تم استلام رسالتك", 35, author, status);
+    }
+
+    await run();
+
+    for (const name of ["bot", "offhours", "failed"]) expect(await escalatedFor(`conv-sla-${name}`)).toBe(`msg-conv-sla-${name}`);
+    expect(await escalatedFor("conv-sla-person")).toBe("");
+  });
+
+  it("leaves a closing message alone even when an automatic notice followed it", async () => {
+    const id = "conv-sla-thanks-then-notice";
+    await seedConversation({ id, assignee: "بدون موظف", lastDirection: "out" });
+    await addMessage(id, "thanks", "in", "شكرا", 38);
+    await addMessage(id, "notice", "out", "نحن الآن خارج أوقات الدوام", 37, "رد آلي - خارج أوقات الدوام");
+
+    await run();
+
+    expect(await escalatedFor(id)).toBe("");
+  });
+
+  it("stays in the escalated list when the customer writes again, until a person replies", async () => {
+    const { getConversations } = await import("../lib/database");
+    const id = "conv-sla-keeps-flag";
+    await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+    await run();
+    const listed = async () => Boolean((await getConversations(tenantId)).find((item) => item.id === id)?.isEscalated);
+
+    await addMessage(id, "again", "in", "؟", 0);
+    expect(await listed()).toBe(true);
+    await addMessage(id, "answer", "out", "أبشر", 0, "سارة");
+    expect(await listed()).toBe(false);
+  });
+
+  it("checks every waiting conversation, however many older ones are still open", async () => {
+    const crowded = "tenant-sla-crowded";
+    const { prisma } = await import("../lib/prisma");
+    const old = minutesAgo(600);
+    const ids = Array.from({ length: 230 }, (_, index) => `crowd-${String(index).padStart(3, "0")}`);
+    await prisma.customer.createMany({ data: ids.map((id) => ({ id: `cust-${id}`, name: "عميل", phone: "966500000000", initial: "ع", tenantId: crowded })) });
+    await prisma.conversation.createMany({ data: ids.map((id) => ({ id, customerId: `cust-${id}`, channel: "whatsapp", lastMessage: "x", status: "assigned", assignee: "بدون موظف", lastActivityAt: old, tenantId: crowded })) });
+    // The first 150 were answered long ago and never closed; the other 80 are still waiting.
+    await prisma.message.createMany({ data: ids.map((id) => ({ id: `q-${id}`, conversationId: id, direction: "in", text: "سؤال؟", time: "00:00", createdAt: old })) });
+    await prisma.message.createMany({ data: ids.slice(0, 150).map((id) => ({ id: `a-${id}`, conversationId: id, direction: "out", text: "رد", author: "سارة", time: "00:00", createdAt: minutesAgo(590) })) });
+
+    await run();
+
+    expect(await prisma.conversation.count({ where: { tenantId: crowded, escalatedForMessageId: { not: "" } } })).toBe(80);
+  });
+
+  it("checks every workspace, not only the first fifty", async () => {
+    const { prisma } = await import("../lib/prisma");
+    for (let index = 0; index < 60; index += 1) {
+      const id = `many-${index}`;
+      await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+      await prisma.customer.update({ where: { id: `cust-${id}` }, data: { tenantId: `tenant-many-${index}` } });
+      await prisma.conversation.update({ where: { id }, data: { tenantId: `tenant-many-${index}` } });
+    }
+
+    await run();
+
+    expect(await prisma.conversation.count({ where: { tenantId: { startsWith: "tenant-many-" }, escalatedForMessageId: { not: "" } } })).toBe(60);
+  });
+
+  it("leaves messages older than the window alone", async () => {
+    const { escalationWindowStart } = await import("../lib/response-sla");
+    const id = "conv-sla-ancient";
+    await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in", lastActivityAt: new Date(Date.parse(escalationWindowStart()) - 60_000).toISOString() });
+
+    await run();
+
+    expect(await escalatedFor(id)).toBe("");
+    // At the start only the day before the fix; later, the last seven days.
+    expect(escalationWindowStart(Date.parse("2026-12-01T09:00:00.000Z"))).toBe("2026-11-30T09:00:00.000Z");
+    expect(escalationWindowStart(Date.parse("2026-12-20T00:00:00.000Z"))).toBe("2026-12-13T00:00:00.000Z");
+  });
+
+  it("leaves a chat the AI agent is handling, and escalates it once the AI hands over or does not answer", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { conversationsWithActiveAi } = await import("../lib/crm-ai");
+    await conversationsWithActiveAi(tenantId); // creates the AI agent's table
+    const cases: Array<[string, number, string | null, string]> = [
+      ["answering", 1, "الرد الآلي", "sent"], ["handed-over", 0, "الرد الآلي", "sent"], ["silent", 1, null, ""],
+      ["send-failed", 1, "الرد الآلي", "failed"], ["only-notice", 1, "رد آلي - خارج أوقات الدوام", "sent"]
+    ];
+    for (const [name, active, author, status] of cases) {
+      const id = `conv-sla-ai-${name}`;
+      await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+      if (author) await addMessage(id, `ai-${name}`, "out", "أهلًا، وش المساحة المناسبة لك؟", 39, author, status);
+      const now = minutesAgo(40);
+      await prisma.$executeRaw`INSERT INTO crm_ai_threads (conversation_id, tenant_id, employee, active, started_at, updated_at) VALUES (${id}, ${tenantId}, '', ${active}, ${now}, ${now})`;
+    }
+
+    await run();
+
+    expect(await escalatedFor("conv-sla-ai-answering")).toBe("");
+    for (const name of ["handed-over", "silent", "send-failed", "only-notice"]) expect(await escalatedFor(`conv-sla-ai-${name}`)).toBe(`msg-conv-sla-ai-${name}`);
+  });
+
+  it("leaves a chat waiting on the bot's AI step, but not one waiting on an ordinary menu", async () => {
+    const { prisma } = await import("../lib/prisma");
+    for (const [name, type] of [["ai-step", "رد AI تلقائي"], ["menu", "إرسال قائمة قصيرة"]]) {
+      const id = `conv-sla-${name}`;
+      await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+      await addMessage(id, `reply-${name}`, "out", "تفضل", 39, "الرد الآلي");
+      await prisma.botNode.create({ data: { id: `node-${name}`, tenantId, type, title: name, content: "{}", createdAt: minutesAgo(0) } });
+      await prisma.conversation.update({ where: { id }, data: { botWaitingNodeId: `node-${name}` } });
+    }
+
+    await run();
+
+    expect(await escalatedFor("conv-sla-ai-step")).toBe("");
+    expect(await escalatedFor("conv-sla-menu")).toBe("msg-conv-sla-menu");
+  });
 });

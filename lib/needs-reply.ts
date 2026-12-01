@@ -1,3 +1,5 @@
+import { lastTeamReplyIndex, type ThreadMessage } from "./reply-status";
+
 /**
  * Whether the customer is still waiting for the team, so an unanswered conversation should be escalated (lib/response-sla.ts).
  *
@@ -111,11 +113,23 @@ function judge(message: PendingMessage): Verdict {
   return acknowledgement.found ? "answer" : "closing";
 }
 
-/** The same question asked of a whole thread, oldest first; system notes are ignored. */
-export function stillAwaitsReply(thread: Array<PendingMessage & { direction: string }>): boolean {
+/**
+ * The same question asked of a whole thread, oldest first; system notes are ignored. What is pending is everything the
+ * customer sent since a person last replied (an automatic message in between answers nothing). An "ok" is read against
+ * the message they were answering: the last one that reached them before their newest.
+ */
+export function stillAwaitsReply(thread: Array<PendingMessage & ThreadMessage>): boolean {
   const real = thread.filter((message) => message.direction === "in" || message.direction === "out");
-  const replyAt = real.map((message) => message.direction).lastIndexOf("out");
-  return needsReply(real.slice(replyAt + 1), replyAt === -1 ? "" : real[replyAt].text);
+  const pending = real.slice(lastTeamReplyIndex(real) + 1).filter((message) => message.direction === "in");
+  const newest = real.map((message) => message.direction).lastIndexOf("in");
+  const answered = real.slice(0, Math.max(newest, 0)).reverse().find((message) => message.direction === "out" && message.deliveryStatus !== "failed");
+  return needsReply(pending, answered?.text ?? "");
+}
+
+/** Whether the alert raised for `messageId` still stands: no team reply since that message, and something still pending. */
+export function isStillEscalated(thread: Array<PendingMessage & ThreadMessage & { id: string }>, messageId: string): boolean {
+  const at = thread.findIndex((message) => message.id === messageId);
+  return at !== -1 && at > lastTeamReplyIndex(thread) && stillAwaitsReply(thread);
 }
 
 /**

@@ -159,6 +159,13 @@ export async function startPlatformLeadAi(tenantId: string, conversationId: stri
 
 type Thread = { conversation_id: string; employee: string; active: number; replies: number; lock_until: string; started_at: string; brochure_sent: string };
 
+/** The conversations of a workspace the AI agent is in charge of right now (not handed over, not ended). */
+export async function conversationsWithActiveAi(tenantId: string): Promise<Set<string>> {
+  await ensureTables();
+  const rows = await prisma.$queryRaw<Array<{ conversation_id: string }>>`SELECT conversation_id FROM crm_ai_threads WHERE tenant_id = ${tenantId} AND active = 1`;
+  return new Set(rows.map((row) => row.conversation_id));
+}
+
 async function readThread(conversationId: string): Promise<Thread | null> {
   await ensureTables();
   const rows = await prisma.$queryRaw<Thread[]>`SELECT conversation_id, employee, active, replies, lock_until, started_at, brochure_sent FROM crm_ai_threads WHERE conversation_id = ${conversationId} LIMIT 1`;
