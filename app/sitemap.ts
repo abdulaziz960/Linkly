@@ -19,7 +19,7 @@ const LANDING_UPDATED = new Date("2026-11-08");
 const PRICING_UPDATED = new Date("2026-11-08");
 const ORIGINAL_GUIDES_UPDATED = new Date("2026-10-26");
 const STORE_GUIDE_UPDATED = new Date("2026-11-08");
-const pages: Array<{ ar: string; en: string; changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"]; priority: number; lastModified?: Date }> = [
+const pages: PageEntry[] = [
   { ar: "/", en: "/en", changeFrequency: "weekly", priority: 1, lastModified: LANDING_UPDATED },
   { ar: "/pricing", en: "/en/pricing", changeFrequency: "weekly", priority: 0.9, lastModified: PRICING_UPDATED },
   { ar: "/solutions", en: "/en/solutions", changeFrequency: "weekly", priority: 0.8 },
@@ -29,7 +29,9 @@ const pages: Array<{ ar: string; en: string; changeFrequency: MetadataRoute.Site
   { ar: "/meeting", en: "/en/meeting", changeFrequency: "monthly", priority: 0.4 },
   { ar: "/terms", en: "/en/terms", changeFrequency: "yearly", priority: 0.3 },
   { ar: "/privacy", en: "/en/privacy", changeFrequency: "yearly", priority: 0.3 },
-  { ar: "/data-deletion", en: "/en/data-deletion", changeFrequency: "yearly", priority: 0.3 }
+  { ar: "/data-deletion", en: "/en/data-deletion", changeFrequency: "yearly", priority: 0.3 },
+  // The API docs are Arabic only: /en/developers does not exist.
+  { ar: "/developers", changeFrequency: "monthly", priority: 0.5 }
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -49,7 +51,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.5
   }));
   // Fixed pages an admin marked noindex are left out of the sitemap (both languages' URLs are checked separately).
-  const fixedPages = pages.filter((page) => !noindexPaths.has(page.ar)).map((page) => (noindexPaths.has(page.en) ? { ...page, en: undefined } : page));
+  const fixedPages = pages.filter((page) => !noindexPaths.has(page.ar)).map((page) => (page.en && noindexPaths.has(page.en) ? { ...page, en: undefined } : page));
   // A solution guide an admin marked noindex is left out too (per language, like the fixed pages).
   const solutionPages: PageEntry[] = solutions.filter((item) => !noindexPaths.has(solutionPath(item.slug, "ar"))).map((item) => ({
     ar: solutionPath(item.slug, "ar"),
