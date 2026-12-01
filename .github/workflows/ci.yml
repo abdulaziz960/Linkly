@@ -16,7 +16,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       DATABASE_URL: file:./ci.db
       AUTH_SECRET: ci-only-auth-secret-with-at-least-32-characters

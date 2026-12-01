@@ -5,7 +5,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import CustomSelect from "../components/CustomSelect";
-import { ACTIVITY_LABELS, activityOfBusinessType, isPlanOpenForActivity } from "../../lib/business-activity";
+import { ACTIVITY_LABELS, activityOfBusinessType, isPlanOpenForActivity, type BusinessActivity } from "../../lib/business-activity";
 
 const businessTypes = {
   ar: [
@@ -103,10 +103,17 @@ const PHONE_PATTERN = /^(00966|\+966|966|0)?5\d{8}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 type FieldName = "companyName" | "businessType" | "ownerName" | "ownerEmail" | "phone" | "terms";
 
-export default function SignupForm({ lang = "ar", plans, defaultPlanId, defaultBusinessType = "" }: { lang?: "ar" | "en"; plans: { id: string; name: string }[]; defaultPlanId: string; defaultBusinessType?: string }) {
+/** `name` is the plan's stored name (it decides what is offered); `shown` is what to call it. */
+export type SignupPlan = { id: string; name: string; shown?: { ar: string; en: string } };
+
+export default function SignupForm({ lang = "ar", plans, defaultPlanId, defaultBusinessType = "", activityNames, hiddenActivities = [] }: { lang?: "ar" | "en"; plans: SignupPlan[]; defaultPlanId: string; defaultBusinessType?: string; activityNames?: Record<BusinessActivity, { ar: string; en: string }>; hiddenActivities?: BusinessActivity[] }) {
   const router = useRouter();
   const text = copy[lang];
-  const businessTypeOptions = businessTypes[lang];
+  // The types of an activity the platform team hid are not offered.
+  const businessTypeOptions = businessTypes[lang].filter((option) => {
+    const kind = activityOfBusinessType(option.value);
+    return !kind || !hiddenActivities.includes(kind);
+  });
   const [businessType, setBusinessType] = useState(defaultBusinessType);
   const [planId, setPlanId] = useState(defaultPlanId);
   // Each kind of business starts at its own package; a cheaper choice moves up to the first one open to it.
@@ -183,8 +190,8 @@ export default function SignupForm({ lang = "ar", plans, defaultPlanId, defaultB
     <label>{text.phone}<input name="phone" type="tel" required inputMode="tel" maxLength={30} autoComplete="tel" dir="ltr" placeholder={text.phonePlaceholder} aria-invalid={Boolean(errors.phone)} aria-describedby={describe("phone", "signup-phone-hint")} onBlur={(event) => validateOne("phone", event.target.value)} /><small className="field-hint" id="signup-phone-hint">{text.phoneHint}</small>{fieldError("phone")}</label>
     <label>{lang === "en" ? "VAT number (optional)" : "الرقم الضريبي للمنشأة (اختياري)"}<input name="vatNumber" dir="ltr" inputMode="numeric" maxLength={20} placeholder="3XXXXXXXXXXXXX3" /></label>
     <label className="signup-honeypot" aria-hidden="true">{text.website}<input name="website" tabIndex={-1} autoComplete="off" /></label>
-    {plans.length ? <label>{text.plan}<CustomSelect name="planId" value={chosenPlanId} onChange={setPlanId} options={offered.map((plan) => ({ value: plan.id, label: plan.name }))} />
-      {activity && offered.length < plans.length ? <small className="field-hint">{lang === "en" ? "These are the plans for your kind of business." : `هذه الباقات المتاحة لنشاط «${ACTIVITY_LABELS[activity].ar}».`}</small> : null}
+    {plans.length ? <label>{text.plan}<CustomSelect name="planId" value={chosenPlanId} onChange={setPlanId} options={offered.map((plan) => ({ value: plan.id, label: plan.shown?.[lang] ?? plan.name }))} />
+      {activity && offered.length < plans.length ? <small className="field-hint">{lang === "en" ? "These are the plans for your kind of business." : `هذه الباقات المتاحة لنشاط «${(activityNames ?? ACTIVITY_LABELS)[activity].ar}».`}</small> : null}
     </label> : null}
     <label className="signup-terms">
       <input type="checkbox" checked={termsAccepted} onChange={(event) => { setTermsAccepted(event.target.checked); setErrors((current) => ({ ...current, terms: event.target.checked ? "" : text.termsRequired })); }} aria-invalid={Boolean(errors.terms)} aria-describedby={describe("terms")} />

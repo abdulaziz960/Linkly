@@ -2,7 +2,8 @@
 
 import type { BillingCycle } from "../../lib/billing-pricing";
 import Link from "next/link";
-import SignupForm from "./SignupForm";
+import SignupForm, { type SignupPlan } from "./SignupForm";
+import type { BusinessActivity } from "../../lib/business-activity";
 import LandingNav from "../LandingNav";
 import SiteFooter from "../SiteFooter";
 import shell from "../page.module.css";
@@ -60,7 +61,7 @@ const copy = {
   }
 } as const;
 
-export default function SignupPageClient({ selectedPlan, selectedBilling, plans, defaultPlanId, defaultBusinessType }: { selectedPlan: { id: string; name: string } | null; selectedBilling: BillingCycle; plans: { id: string; name: string }[]; defaultPlanId: string; defaultBusinessType: string }) {
+export default function SignupPageClient({ selectedPlan, selectedBilling, plans, defaultPlanId, defaultBusinessType, activityNames, hiddenActivities }: { selectedPlan: SignupPlan | null; selectedBilling: BillingCycle; plans: SignupPlan[]; defaultPlanId: string; defaultBusinessType: string; activityNames?: Record<BusinessActivity, { ar: string; en: string }>; hiddenActivities?: BusinessActivity[] }) {
   const [lang, setLang] = useStoredLanguage("ar");
   const text = copy[lang];
 
@@ -85,11 +86,11 @@ export default function SignupPageClient({ selectedPlan, selectedBilling, plans,
           <div className="journey-card-head"><span>{text.stepLabel}</span><h2>{text.cardTitle}</h2><p>{text.cardCopy}</p></div>
           {selectedPlan ? <div className="signup-selected-plan" data-testid="signup-selected-plan">
             <span>{text.selectedPlan}</span>
-            <strong>{selectedPlan.name}</strong>
+            <strong>{selectedPlan.shown?.[lang] ?? selectedPlan.name}</strong>
             <small>{{ "شهري": text.billingMonthly, "ربع سنوي": text.billingQuarterly, "نصف سنوي": text.billingSemiannual, "سنوي": text.billingYearly }[selectedBilling]}</small>
             <p>{text.planNote}</p>
           </div> : null}
-          <SignupForm lang={lang} plans={plans} defaultPlanId={defaultPlanId} defaultBusinessType={defaultBusinessType} />
+          <SignupForm lang={lang} plans={plans} defaultPlanId={defaultPlanId} defaultBusinessType={defaultBusinessType} activityNames={activityNames} hiddenActivities={hiddenActivities} />
           <small>{text.haveAccount} <Link href="/login">{text.login}</Link></small>
           <small><button type="button" className="signup-cookie-settings" onClick={() => window.dispatchEvent(new Event(REOPEN_COOKIE_BANNER_EVENT))}>{text.cookieSettings}</button></small>
         </section>

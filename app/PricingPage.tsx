@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import LandingNav from "./LandingNav";
 import PricingByActivity from "./PricingByActivity";
+import { shownPlanName } from "../lib/pricing-display";
+import { getPricingDisplay } from "../lib/pricing-display-store";
 import PricingNotes from "./PricingNotes";
 import SiteFooter from "./SiteFooter";
 import JsonLd from "./JsonLd";
@@ -89,7 +91,7 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
     moreTitle: await landingText(lang, built.moreTitle),
     ctaTitle: await landingText(lang, built.ctaTitle)
   };
-  const [{ dbPlans, low, high }, faqs] = await Promise.all([loadPlans(), getFaqs(lang)]);
+  const [{ dbPlans, low, high }, faqs, display] = await Promise.all([loadPlans(), getFaqs(lang), getPricingDisplay()]);
   const home = lang === "en" ? "/en" : "/";
   const path = lang === "en" ? "/en/pricing" : "/pricing";
   const jsonLd = {
@@ -103,7 +105,7 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
         url: `https://linklysa.io${path}`,
         offers: dbPlans.filter((plan) => plan.monthlyPrice > 0 && !planFeatures[plan.name]?.custom).map((plan) => ({
           "@type": "Offer",
-          name: planFeatures[plan.name]?.shortName[lang] ?? plan.name,
+          name: shownPlanName(plan.name, lang, display),
           price: String(plan.monthlyPrice),
           priceCurrency: "SAR",
           priceSpecification: { "@type": "UnitPriceSpecification", price: String(plan.monthlyPrice), priceCurrency: "SAR", unitCode: "MON", valueAddedTaxIncluded: false }

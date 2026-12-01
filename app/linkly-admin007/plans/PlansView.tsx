@@ -176,7 +176,7 @@ export default function PlansView({ plans, subscriberCounts }: Props) {
                     <li><span>بريد تسويقي</span><strong>{emailPromotionCreditLabel(plan.name, "ar", plan.emailQuota)}</strong></li>
                   </ul>
                   <div className="ds-plan-feature-preview">
-                    <span>المزايا الظاهرة للعملاء</span>
+                    <span>مزايا عامة (للمشتركين بدون نشاط)</span>
                     <ul>
                       {visibleFeatures.slice(0, 6).map((item) => <li key={item}>{item}</li>)}
                       {visibleFeatures.length > 6 ? <li>+ {formatNumber(visibleFeatures.length - 6)} مزايا إضافية</li> : null}
@@ -231,12 +231,12 @@ export default function PlansView({ plans, subscriberCounts }: Props) {
             </label>
             <div style={{ display: "grid", gap: 14, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
               <label className="ds-field">
-                المزايا الظاهرة للعملاء (عربي)
+                المزايا العامة (عربي)
                 <textarea className="ds-textarea" rows={8} value={draft.featureItemsAr} onChange={(event) => setField("featureItemsAr", event.target.value)} placeholder={"اكتب كل ميزة في سطر مستقل.\nاتركها فارغة لاستخدام مزايا الباقة الافتراضية."} />
-                <small>تظهر في الصفحة الرئيسية وصفحة الباقات داخل لوحة العميل.</small>
+                <small>تظهر للمشتركين بدون نشاط محدد، وفي الباقات التي تضيفها أنت. مزايا صفحة الأسعار لكل نشاط تُعدّل من «عرض الأسعار».</small>
               </label>
               <label className="ds-field">
-                المزايا الظاهرة للعملاء (English)
+                المزايا العامة (English)
                 <textarea className="ds-textarea" dir="ltr" rows={8} value={draft.featureItemsEn} onChange={(event) => setField("featureItemsEn", event.target.value)} placeholder={"Write one feature per line.\nLeave empty to use the default features."} />
                 <small>اختياري، يستخدم في النسخة الإنجليزية.</small>
               </label>

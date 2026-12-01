@@ -2,6 +2,7 @@ import { getPlans } from "../../../lib/plans";
 import { getVisibleSubscriptions } from "../../../lib/admin-hidden-clients";
 import AdminPageHeader from "../AdminPageHeader";
 import PlansView from "./PlansView";
+import { LinkButton } from "../ds/primitives";
 import { guardPage } from "../guard";
 import { getShopifyPlanPrices } from "../../../lib/shopify-billing";
 
@@ -30,6 +31,7 @@ export default async function AdminPlansPage() {
         eyebrow={["الباقات", "Plans"]}
         title={["إدارة الباقات والأسعار", "Manage plans and pricing"]}
         description={["الباقات المعروضة عند إضافة عميل جديد وسعرها الشهري وحد المستخدمين.", "The plans shown when adding a new client, their monthly price, and their user limit."]}
+        actions={<LinkButton href="/linkly-admin007/plans/display" variant="primary" icon="edit">الأسماء والمزايا والأنشطة</LinkButton>}
       />
       <PlansView plans={visiblePlans} subscriberCounts={Object.fromEntries(subscriberCounts)} />
     </>

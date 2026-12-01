@@ -98,6 +98,7 @@ const TEMPLATES: Record<string, Template> = {
   "create-manual-invoice": { title: (a) => `أنشأ ${a} فاتورة يدوية لأحد العملاء`, tone: "warning" },
   "create-plan": { title: (a) => `أنشأ ${a} باقة جديدة`, tone: "success" },
   "update-plan": { title: (a) => `عدّل ${a} إعدادات إحدى الباقات`, tone: "info" },
+  "update-pricing-display": { title: (a) => `عدّل ${a} ما يظهر في صفحة الأسعار`, tone: "info" },
   "create-discount-code": { title: (a) => `أنشأ ${a} كود خصم جديدًا`, tone: "success" },
   "update-discount-code": { title: (a) => `عدّل ${a} كود خصم`, tone: "info" },
   "delete-discount-code": { title: (a) => `حذف ${a} كود خصم`, tone: "danger" },

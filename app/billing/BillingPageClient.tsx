@@ -3,7 +3,7 @@
 import { confirmDialog } from "../../lib/ui-dialogs";
 import DialogHost from "../components/DialogHost";
 
-import { planDisplayName } from "../../lib/plan-features";
+import { EMPTY_DISPLAY, billingPlanName, type PricingDisplay } from "../../lib/pricing-display";
 import InboxBackLink from "../dashboard/components/InboxBackLink";
 import Image from "next/image";
 import { useState } from "react";
@@ -102,7 +102,8 @@ export default function BillingPageClient({
   shopifyResult = "",
   scheduledPlan = null,
   activity = null,
-  extraProjects = null
+  extraProjects = null,
+  display = EMPTY_DISPLAY
 }: {
   plans: Plan[];
   subscription: Subscription;
@@ -115,6 +116,8 @@ export default function BillingPageClient({
   shopifyResult?: string;
   scheduledPlan?: { planName: string; billingCycle: string } | null;
   activity?: BusinessActivity | null;
+  /** What the platform team renamed or rewrote for the plan cards (lib/pricing-display.ts). */
+  display?: PricingDisplay;
   /** Multi-project accounts: projects bought beyond the plan and what they add to every payment (riyals per month, before tax). */
   extraProjects?: { count: number; unitPrice: number; monthly: number } | null;
 }) {
@@ -196,7 +199,7 @@ export default function BillingPageClient({
         ) : null}
         {subscription ? (
           <div className="current-plan">
-            {text.currentPlan} <b>{planDisplayName(subscription.plan, lang)}</b>
+            {text.currentPlan} <b>{billingPlanName(subscription.plan, lang, display)}</b>
             <em>{cancelledAt ? text.cancelled : subscriptionStatusLabel(subscription.status, lang)}</em>
             {subscription.createdAt ? <span className="current-plan-date">{text.startDate}: {formatDate(subscription.createdAt, lang)}</span> : null}
             {subscription.renewalAt ? (
@@ -227,7 +230,7 @@ export default function BillingPageClient({
           </div>
         ) : null}
       </section>
-      {scheduledPlan ? <p className="billing-success" role="status">{lang === "ar" ? `باقتك القادمة: ${planDisplayName(scheduledPlan.planName, "ar")} (${scheduledPlan.billingCycle}). سيكون التجديد القادم عليها، وتبقى باقتك الحالية كما هي حتى ذلك الحين. لتجديد الآن اختر هذه الباقة ودورة الفوترة.` : `Your next plan: ${planDisplayName(scheduledPlan.planName, "en")} (${scheduledPlan.billingCycle}). Your next renewal will be on it; your current plan stays as is until then. To renew now, choose this plan and billing cycle.`}</p> : null}
+      {scheduledPlan ? <p className="billing-success" role="status">{lang === "ar" ? `باقتك القادمة: ${billingPlanName(scheduledPlan.planName, "ar", display)} (${scheduledPlan.billingCycle}). سيكون التجديد القادم عليها، وتبقى باقتك الحالية كما هي حتى ذلك الحين. لتجديد الآن اختر هذه الباقة ودورة الفوترة.` : `Your next plan: ${billingPlanName(scheduledPlan.planName, "en", display)} (${scheduledPlan.billingCycle}). Your next renewal will be on it; your current plan stays as is until then. To renew now, choose this plan and billing cycle.`}</p> : null}
       {shopifyResult && shopifyResultText[lang][shopifyResult] ? <p className={shopifyResult === "paid" ? "billing-success" : "billing-error"} role="status">{shopifyResultText[lang][shopifyResult]}</p> : null}
       {extraProjects && extraProjects.count > 0 ? (
         <p className="billing-success" role="status">
@@ -236,7 +239,7 @@ export default function BillingPageClient({
             : `Extra projects on your account: ${extraProjects.count} × ${extraProjects.unitPrice} = ${extraProjects.monthly} SAR per month (before tax), added to the plan price on every payment and renewal, with the same cycle discount.`}
         </p>
       ) : null}
-      <BillingClient plans={plans} currentPlan={subscription?.plan || ""} currentSubscription={subscription} lang={lang} isTestMode={isTestMode} shopifyPrices={shopifyPrices} activity={activity} />
+      <BillingClient plans={plans} currentPlan={subscription?.plan || ""} currentSubscription={subscription} lang={lang} isTestMode={isTestMode} shopifyPrices={shopifyPrices} activity={activity} display={display} />
     </main>
   );
 }

@@ -38,6 +38,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "create-manual-invoice": "إنشاء فاتورة يدوية",
   "create-plan": "إنشاء باقة",
   "update-plan": "تعديل باقة",
+  "update-pricing-display": "تعديل عرض الأسعار",
   "edit-client-employee": "تعديل موظف لدى عميل",
   "invite-platform-admin": "دعوة عضو للفريق",
   "connect-meeting-google": "ربط حساب Google للاجتماعات",

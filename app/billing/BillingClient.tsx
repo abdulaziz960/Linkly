@@ -1,10 +1,10 @@
 "use client";
 import VatNote from "../VatNote";
 import { useState } from "react";
-import { planDisplayName } from "../../lib/plan-features";
 import { SELLABLE_BILLING_CYCLES, agreedPrice, agreedPriceOf, isSamePlanRenewalTooEarly, priceForCycle } from "../../lib/billing-pricing";
 import { cycleSavings, cycleSavingsLabel, formatPrice, perMonthPrice, cycleBilledNote, cyclePriceSuffix, cycleSaveBadge, cycleTabLabel } from "../../lib/billing-cycle-copy";
-import { planFeatures, getPlanDisplayItems } from "../../lib/plan-features";
+import { getPlanDisplayItems } from "../../lib/plan-features";
+import { EMPTY_DISPLAY, billingPlanName, isFeaturedPlan, type PricingDisplay } from "../../lib/pricing-display";
 import { useBillingCycle } from "../useBillingCycle";
 import { activityPlanItems } from "../../lib/activity-pricing";
 import type { BusinessActivity } from "../../lib/business-activity";
@@ -68,7 +68,7 @@ const copy = {
   }
 } as const;
 
-export default function BillingClient({ plans, currentPlan, currentSubscription = null, lang = "ar", isTestMode, shopifyPrices = null, activity = null }: { plans: Plan[]; currentPlan: string; currentSubscription?: { plan?: string; status?: string; renewalAt?: string; billingCycle?: string; customPrice?: number; customPriceCycle?: string; customPricePlan?: string } | null; lang?: "ar" | "en"; isTestMode: boolean; shopifyPrices?: Record<string, number> | null; activity?: BusinessActivity | null }) {
+export default function BillingClient({ plans, currentPlan, currentSubscription = null, lang = "ar", isTestMode, shopifyPrices = null, activity = null, display = EMPTY_DISPLAY }: { plans: Plan[]; currentPlan: string; currentSubscription?: { plan?: string; status?: string; renewalAt?: string; billingCycle?: string; customPrice?: number; customPriceCycle?: string; customPricePlan?: string } | null; lang?: "ar" | "en"; isTestMode: boolean; shopifyPrices?: Record<string, number> | null; activity?: BusinessActivity | null; display?: PricingDisplay }) {
   const text = copy[lang];
   // A trial has nothing to upgrade or renew: every plan is a first subscription.
   const onTrial = currentSubscription?.status === "تجربة";
@@ -101,8 +101,8 @@ export default function BillingClient({ plans, currentPlan, currentSubscription 
       const cycleTotal = agreedNow ?? priceForCycle(plan.monthlyPrice, billingCycle);
       const displayedPrice = perMonthPrice(cycleTotal, billingCycle);
       // A business sees its packages described for it, exactly as the pricing page described them.
-      const items = activity ? activityPlanItems(activity, plan, lang) : getPlanDisplayItems(plan, lang);
-      const featured = Boolean(planFeatures[plan.name]?.featured);
+      const items = activity ? activityPlanItems(activity, plan, lang, display) : getPlanDisplayItems(plan, lang);
+      const featured = isFeaturedPlan(plan.name, display);
       const isCurrent = currentPlan === plan.name;
       const renewalTooEarly = isCurrent && isSamePlanRenewalTooEarly(currentSubscription, plan.name, billingCycle);
       // Shopify-billed workspaces see and pay the plan's US-dollar price (set per plan in the admin).
@@ -115,7 +115,7 @@ export default function BillingClient({ plans, currentPlan, currentSubscription 
           ? (billingCycle !== "شهري" && usdSavings > 0 ? <span className="plan-ribbon">{text.save(formatUsd(usdSavings))}</span> : null)
           : (!agreedNow && billingCycle !== "شهري" && cycleSavings(plan.monthlyPrice, cycleTotal, billingCycle) > 0 ? <span className="plan-ribbon">{cycleSavingsLabel(cycleSavings(plan.monthlyPrice, cycleTotal, billingCycle), lang)}</span> : null)}
         {isCurrent ? <span className="current-badge">{text.currentPlanBadge}</span> : featured ? <span className="recommended">{text.recommended}</span> : null}
-        <h2>{planDisplayName(plan.name, lang)}</h2>
+        <h2>{billingPlanName(plan.name, lang, display)}</h2>
         {shopifyPrices ? <>
           <div className="plan-price"><b>{unavailable ? "—" : formatUsd(Math.round((usdTotal / CYCLE_MONTHS[billingCycle]) * 100) / 100)}</b><span>{cyclePriceSuffix(billingCycle, lang)}</span></div>
           {billingCycle !== "شهري" && !unavailable ? <p className="plan-price-note">{text.shopifyYearly(formatUsd(usdTotal))}</p> : null}

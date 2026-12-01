@@ -3,6 +3,8 @@ import PlanComparison from "./PlanComparison";
 import { activityComparisonRows, activityPlanItems } from "../lib/activity-pricing";
 import { BUSINESS_ACTIVITIES, isPlanOpenForActivity, type BusinessActivity } from "../lib/business-activity";
 import { planFeatures } from "../lib/plan-features";
+import { isFeaturedPlan, renamedPlan, shownActivity, shownAudience, shownPlanName, visibleActivities } from "../lib/pricing-display";
+import { getPricingDisplay } from "../lib/pricing-display-store";
 import type { getActivePlansForLanding } from "../lib/plans";
 
 type Lang = "ar" | "en";
@@ -13,7 +15,9 @@ const planCta: Record<Lang, Record<string, string>> = {
 };
 
 /** Builds every business's packages on the server; the browser only switches between them. */
-export default function PricingByActivity({ plans, lang }: { plans: Awaited<ReturnType<typeof getActivePlansForLanding>>; lang: Lang }) {
+export default async function PricingByActivity({ plans, lang }: { plans: Awaited<ReturnType<typeof getActivePlansForLanding>>; lang: Lang }) {
+  // What the platform team renamed, reordered, hid or rewrote from the admin panel.
+  const display = await getPricingDisplay();
   const sections = Object.fromEntries(BUSINESS_ACTIVITIES.map((activity) => {
     const open = plans.filter((plan) => isPlanOpenForActivity(plan.name, activity));
     const section: ActivitySection = {
@@ -21,18 +25,20 @@ export default function PricingByActivity({ plans, lang }: { plans: Awaited<Retu
         const features = planFeatures[plan.name];
         return {
           id: plan.id,
-          name: features?.shortName[lang] ?? plan.name,
+          name: shownPlanName(plan.name, lang, display),
           price: String(plan.monthlyPrice),
-          audience: features?.audience[lang] ?? (lang === "ar" ? "باقة مرنة تناسب احتياج فريقك." : "A flexible plan that fits your team's needs."),
-          cta: planCta[lang][plan.name] ?? (lang === "ar" ? "ابدأ التجربة" : "Start the trial"),
-          featured: features?.featured,
+          audience: shownAudience(plan.name, lang, display),
+          // The built-in button texts name the plan, so a renamed one gets the plain text.
+          cta: (!renamedPlan(plan.name, lang, display) || features?.custom ? planCta[lang][plan.name] : undefined) ?? (lang === "ar" ? "ابدأ التجربة" : "Start the trial"),
+          featured: isFeaturedPlan(plan.name, display),
           custom: features?.custom,
-          items: activityPlanItems(activity, plan, lang)
+          items: activityPlanItems(activity, plan, lang, display)
         };
       }),
-      comparison: <PlanComparison plans={open} lang={lang} rows={activityComparisonRows(activity)} />
+      comparison: <PlanComparison plans={open} lang={lang} rows={activityComparisonRows(activity, display)} display={display} />
     };
     return [activity, section];
   })) as Record<BusinessActivity, ActivitySection>;
-  return <ActivityPlans sections={sections} lang={lang} />;
+  const activities = visibleActivities(display).map((key) => ({ key, ...shownActivity(key, lang, display) }));
+  return <ActivityPlans activities={activities} sections={sections} lang={lang} />;
 }

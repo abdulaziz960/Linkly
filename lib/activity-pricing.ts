@@ -3,8 +3,9 @@
 // lib/business-activity.ts and lib/plan-access.ts enforce - tests/activity-pricing.test.ts keeps them together.
 
 import { INDIVIDUALS_PLAN, LARGE_ORG_PLAN, PLAN_ORDER, REGULAR_PLAN, SMALL_ORG_PLAN, isViewLockedForPlan } from "./plan-access";
-import { ACTIVITY_LABELS, ACTIVITY_START_PLAN, type BusinessActivity } from "./business-activity";
+import { ACTIVITY_START_PLAN, type BusinessActivity } from "./business-activity";
 import { BY_AGREEMENT, buildPlanDynamicItems, getPlanDisplayItems, planFeatures, type PlanNumbers } from "./plan-features";
+import { EMPTY_DISPLAY, itemsKey, shownActivity, shownPlanName, type PricingDisplay } from "./pricing-display";
 import { COMPARISON_ROWS, type ComparisonCell, type ComparisonRow } from "./plan-comparison";
 
 type Text = { ar: string; en: string };
@@ -76,32 +77,64 @@ const FIRST_COMMON: Text[] = [
   t("صندوق محادثات موحد", "Shared inbox"), ...COMMON[REGULAR_PLAN]!, t("وسوم وردود سريعة وقوالب", "Tags, quick replies and templates"), t("تقرير أساسي", "Basic report")
 ];
 
-const CUSTOM_ITEMS = (activity: BusinessActivity): Text[] => [
-  t(`كل خصائص ${ACTIVITY_LABELS[activity].ar}`, `Every feature for ${ACTIVITY_LABELS[activity].en.toLowerCase()}`),
+const CUSTOM_ITEMS = (activity: BusinessActivity, display: PricingDisplay): Text[] => [
+  t(`كل خصائص ${shownActivity(activity, "ar", display).label}`, `Every feature for ${shownActivity(activity, "en", display).label.toLowerCase()}`),
   t("عدد المستخدمين والقنوات حسب الاتفاق", "Users and channels by agreement"),
   t("رسائل تسويقية بلا حدود", "Unlimited marketing messages"),
   t("علامتك التجارية على اللوحة", "Your own brand on the dashboard"),
   t("مدير حساب ودعم مخصص", "Account manager and dedicated support")
 ];
 
-/** The bullets of one package card for one kind of business. */
-export function activityPlanItems(activity: BusinessActivity, plan: PlanNumbers & { name: string }, lang: "ar" | "en"): string[] {
+type CardParts = {
+  /** The users line, from the live plan. */
+  users: string[];
+  /** "Everything in the package before, plus". */
+  before: string[];
+  own: string[];
+  /** Channels and message allowances, from the live plan. */
+  numbers: string[];
+  common: string[];
+};
+
+function cardParts(activity: BusinessActivity, plan: PlanNumbers & { name: string }, lang: "ar" | "en", display: PricingDisplay): CardParts {
+  const none: CardParts = { users: [], before: [], own: [], numbers: [], common: [] };
   const features = planFeatures[plan.name];
   if (features?.custom) {
     const written = (lang === "ar" ? plan.featureItemsAr : plan.featureItemsEn)?.trim();
     // A text the platform team wrote for the quote card is general; it is used only when nothing is written for this business.
-    return activity === "other" && written ? getPlanDisplayItems(plan, lang) : CUSTOM_ITEMS(activity).map((item) => item[lang]);
+    return { ...none, own: activity === "other" && written ? getPlanDisplayItems(plan, lang) : CUSTOM_ITEMS(activity, display).map((item) => item[lang]) };
   }
   const tier = PLAN_ORDER.indexOf(plan.name);
   // A plan the platform team made itself keeps its own text.
-  if (tier === -1) return getPlanDisplayItems(plan, lang);
+  if (tier === -1) {
+    const [users, ...numbers] = buildPlanDynamicItems(plan, lang);
+    return { ...none, users: [users!], numbers, common: getPlanDisplayItems(plan, lang).slice(numbers.length + 1) };
+  }
   const start = PLAN_ORDER.indexOf(ACTIVITY_START_PLAN[activity]);
   const [users, ...numbers] = buildPlanDynamicItems(plan, lang, { skipQuota: isViewLockedForPlan(plan.name, "campaigns") });
   const first = tier === start;
-  const before = !first && tier > 0 ? [lang === "ar" ? `كل ما في ${planFeatures[PLAN_ORDER[tier - 1]].shortName.ar}، ومعه:` : `Everything in ${planFeatures[PLAN_ORDER[tier - 1]].shortName.en}, plus:`] : [];
-  const own = (OWN[activity][plan.name] ?? []).map((item) => item[lang]);
-  const common = (first && tier > 0 ? FIRST_COMMON : COMMON[plan.name] ?? []).map((item) => item[lang]);
-  return [users, ...before, ...own, ...numbers, ...common];
+  const previous = !first && tier > 0 ? shownPlanName(PLAN_ORDER[tier - 1]!, lang, display) : "";
+  return {
+    users: [users!],
+    before: previous ? [lang === "ar" ? `كل ما في ${previous}، ومعه:` : `Everything in ${previous}, plus:`] : [],
+    own: (OWN[activity][plan.name] ?? []).map((item) => item[lang]),
+    numbers,
+    common: (first && tier > 0 ? FIRST_COMMON : COMMON[plan.name] ?? []).map((item) => item[lang])
+  };
+}
+
+/** The built-in text of a card that the platform team may rewrite: everything but the lines made from the live plan. */
+export function defaultCardText(activity: BusinessActivity, plan: PlanNumbers & { name: string }, lang: "ar" | "en", display: PricingDisplay = EMPTY_DISPLAY): string[] {
+  const { own, common } = cardParts(activity, plan, lang, display);
+  return [...own, ...common];
+}
+
+/** The bullets of one package card for one kind of business. */
+export function activityPlanItems(activity: BusinessActivity, plan: PlanNumbers & { name: string }, lang: "ar" | "en", display: PricingDisplay = EMPTY_DISPLAY): string[] {
+  const { users, before, own, numbers, common } = cardParts(activity, plan, lang, display);
+  const written = display.items[itemsKey(activity, plan.name)]?.[lang];
+  if (written?.length) return [...users, ...before, ...written, ...numbers];
+  return [...users, ...before, ...own, ...numbers, ...common];
 }
 
 // ---- Comparison table
@@ -156,7 +189,7 @@ const AD_ROW: ComparisonRow = { ar: "تكاملات منصات الإعلانا�
 const ENABLED_WHEN_LINKED = note("عند تفعيل الربط", "When enabled");
 
 /** The comparison table of one kind of business: the general table without what it does not see, plus its own rows. */
-export function activityComparisonRows(activity: BusinessActivity): ComparisonRow[] {
+export function activityComparisonRows(activity: BusinessActivity, display: PricingDisplay = EMPTY_DISPLAY): ComparisonRow[] {
   const rows: ComparisonRow[] = [];
   let inStores = false;
   for (const row of COMPARISON_ROWS) {
@@ -169,5 +202,5 @@ export function activityComparisonRows(activity: BusinessActivity): ComparisonRo
     else rows.push(row);
   }
   const own = OWN_ROWS[activity];
-  return own ? [{ ar: ACTIVITY_LABELS[activity].ar, en: ACTIVITY_LABELS[activity].en, heading: true }, ...own, ...rows] : rows;
+  return own ? [{ ar: shownActivity(activity, "ar", display).label, en: shownActivity(activity, "en", display).label, heading: true }, ...own, ...rows] : rows;
 }

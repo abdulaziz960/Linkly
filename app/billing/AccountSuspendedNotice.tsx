@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useStoredLanguage } from "../useStoredLanguage";
 import { isSellableBillingCycle, SELLABLE_BILLING_CYCLES } from "../../lib/billing-pricing";
 import { cycleTabLabel } from "../../lib/billing-cycle-copy";
-import { planDisplayName } from "../../lib/plan-features";
+import { EMPTY_DISPLAY, billingPlanName, type PricingDisplay } from "../../lib/pricing-display";
 
 type Plan = { id: string; name: string };
 type Subscription = { plan: string; billingCycle: string; status: string };
@@ -43,11 +43,13 @@ const copy = {
 export default function AccountSuspendedNotice({
   branding,
   subscription,
-  plans
+  plans,
+  display = EMPTY_DISPLAY
 }: {
   branding: { name: string; logoDataUrl: string };
   subscription: Subscription | null;
   plans: Plan[];
+  display?: PricingDisplay;
 }) {
   const [lang, setLang] = useStoredLanguage("ar");
   const router = useRouter();
@@ -109,7 +111,7 @@ export default function AccountSuspendedNotice({
             <div className="suspended-checkout-field">
               <label htmlFor="suspended-plan">{text.plan}</label>
               <select id="suspended-plan" value={planId} onChange={(event) => { setPlanId(event.target.value); setError(""); }} disabled={loading}>
-                {plans.map((plan) => <option value={plan.id} key={plan.id}>{planDisplayName(plan.name, lang)}</option>)}
+                {plans.map((plan) => <option value={plan.id} key={plan.id}>{billingPlanName(plan.name, lang, display)}</option>)}
               </select>
             </div>
             <div className="suspended-checkout-field">
