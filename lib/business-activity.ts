@@ -11,7 +11,7 @@ import {
 import type { ViewKey } from "../app/dashboard/types";
 
 /** In the order the pricing page shows them. */
-export const BUSINESS_ACTIVITIES = ["food", "store", "clinic", "realestate", "online", "other"] as const;
+export const BUSINESS_ACTIVITIES = ["food", "store", "clinic", "realestate", "cars", "online", "other"] as const;
 export type BusinessActivity = (typeof BUSINESS_ACTIVITIES)[number];
 
 export const ACTIVITY_LABELS: Record<BusinessActivity, { ar: string; en: string; plansAr: string; plansEn: string }> = {
@@ -19,6 +19,7 @@ export const ACTIVITY_LABELS: Record<BusinessActivity, { ar: string; en: string;
   store: { ar: "المتاجر الإلكترونية", en: "Online stores", plansAr: "باقات المتاجر الإلكترونية", plansEn: "Plans for online stores" },
   clinic: { ar: "العيادات", en: "Clinics", plansAr: "باقات العيادات", plansEn: "Plans for clinics" },
   realestate: { ar: "العقار", en: "Real estate", plansAr: "باقات العقار", plansEn: "Plans for real estate" },
+  cars: { ar: "معارض السيارات", en: "Car showrooms", plansAr: "باقات معارض السيارات", plansEn: "Plans for car showrooms" },
   online: { ar: "البيع بدون متجر", en: "Selling without a store", plansAr: "باقات البيع بدون متجر", plansEn: "Plans for selling without a store" },
   other: { ar: "نشاط آخر", en: "Other business", plansAr: "باقات الأنشطة الأخرى", plansEn: "Plans for other businesses" }
 };
@@ -29,7 +30,7 @@ export function isBusinessActivity(value: unknown): value is BusinessActivity {
 
 /** The signup form's business types (app/signup) mapped to the activity whose packages they get. */
 const SIGNUP_TYPES: Record<string, BusinessActivity> = {
-  restaurant: "food", retail: "food", ecommerce: "store", healthcare: "clinic", real_estate: "realestate", online_seller: "online",
+  restaurant: "food", retail: "food", ecommerce: "store", healthcare: "clinic", real_estate: "realestate", car_dealer: "cars", online_seller: "online",
   beauty: "other", education: "other", automotive: "other", travel: "other", professional_services: "other", other: "other"
 };
 
@@ -39,19 +40,19 @@ export function activityOfBusinessType(businessType: string | null | undefined):
 
 /** The signup business type to preselect for a visitor coming from an activity's packages (none where several fit). */
 export function signupTypeForActivity(activity: string | null | undefined): string {
-  const only: Partial<Record<BusinessActivity, string>> = { store: "ecommerce", clinic: "healthcare", realestate: "real_estate", online: "online_seller" };
+  const only: Partial<Record<BusinessActivity, string>> = { store: "ecommerce", clinic: "healthcare", realestate: "real_estate", cars: "car_dealer", online: "online_seller" };
   return isBusinessActivity(activity) ? only[activity] ?? "" : "";
 }
 
 /** The business type recorded for an account the platform team creates for a business of this activity. */
 export function businessTypeForActivity(activity: BusinessActivity): string {
-  const types: Record<BusinessActivity, string> = { food: "restaurant", store: "ecommerce", clinic: "healthcare", realestate: "real_estate", online: "online_seller", other: "other" };
+  const types: Record<BusinessActivity, string> = { food: "restaurant", store: "ecommerce", clinic: "healthcare", realestate: "real_estate", cars: "car_dealer", online: "online_seller", other: "other" };
   return types[activity];
 }
 
 /** The cheapest package a new subscriber of this activity may take. */
 export const ACTIVITY_START_PLAN: Record<BusinessActivity, string> = {
-  store: INDIVIDUALS_PLAN, other: INDIVIDUALS_PLAN, food: REGULAR_PLAN, online: REGULAR_PLAN, clinic: REGULAR_PLAN, realestate: REGULAR_PLAN
+  store: INDIVIDUALS_PLAN, other: INDIVIDUALS_PLAN, food: REGULAR_PLAN, online: REGULAR_PLAN, clinic: REGULAR_PLAN, realestate: REGULAR_PLAN, cars: REGULAR_PLAN
 };
 
 /** Whether a package is offered to this activity. A plan outside the standard tiers (custom, admin-made) is always offered. */
@@ -73,6 +74,8 @@ const HIDDEN_VIEWS: Record<BusinessActivity, ViewKey[]> = {
   // A clinic keeps its branches with its doctors, apart from the catalog's branches.
   clinic: ["catalog", "branches"],
   realestate: ["catalog"],
+  // A showroom keeps its cars and stock in its own system; Linkly holds its customers and their requests.
+  cars: ["catalog"],
   other: ["catalog"]
 };
 
@@ -95,7 +98,7 @@ export function applyActivity(manual: Grants, activity: BusinessActivity | null 
   const sellsFromCatalog = (activity === "food" || activity === "online") && Boolean(planName) && Object.hasOwn(SIZE_CAPS[activity]!, planName!);
   const views = new Set<ViewKey>(manual.views);
   if (sellsFromCatalog) views.add("catalog");
-  if (activity === "clinic" || activity === "realestate") views.add(REAL_ESTATE_PROJECTS_VIEW);
+  if (activity === "clinic" || activity === "realestate" || activity === "cars") views.add(REAL_ESTATE_PROJECTS_VIEW);
   const blocked: CatalogExtra[] = sellsFromCatalog && planName === REGULAR_PLAN && !manual.views.includes("catalog") ? ["loyalty", "dailyClosing"] : [];
   // The leads page's statistics come from the small-enterprises package.
   if (planName === INDIVIDUALS_PLAN || planName === REGULAR_PLAN) blocked.push("leadStats");

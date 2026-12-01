@@ -9,6 +9,8 @@ import { EmptyState, SkeletonLines } from "../components/StateBlocks";
 import { PageHero } from "../components/PageHero";
 import AdSourceBanner from "../components/AdSourceBanner";
 import LeadStatusControl from "../components/LeadStatusControl";
+import CustomerCarOrders from "../components/CustomerCarOrders";
+import { usePlanAccess } from "../plan-access-context";
 import { JumpToLatest, MessageTicks, PendingAttachmentBar, RecordingBar, useAutoGrow, useChatScroll, type ActiveRecording } from "../components/chat-experience";
 import { byLongestWaiting, holdAttachment, isGroupedMessage, releaseAttachment, restoreFailedText, setAttachmentSending, settleAttachment, waitingSince, type ConversationDrafts, type HeldAttachments } from "../../../lib/chat-ui";
 import { ChangeEvent, CSSProperties, Dispatch, Fragment, FormEvent, SetStateAction, useEffect, useMemo, useRef, useState } from "react";
@@ -386,6 +388,8 @@ export default function InboxView({
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspacesOn]);
+  // A car showroom follows each request on its own, in place of the single sales status of the chat.
+  const isCarShowroom = usePlanAccess().access.activity === "cars";
   const { t, language } = useLanguage();
   // The conversation's images and files, in order, for the media viewer (opened from any of them).
   const viewerItems = useMemo(() => activeConversation.messages
@@ -1136,8 +1140,9 @@ export default function InboxView({
         <dl className="side-rows">
           <div><dt>{t("الجوال", "Phone")}</dt><dd dir="ltr">{activeConversation.phone}</dd></div>
           <div><dt>{t("المسؤول", "Assigned to")}</dt><dd>{activeConversation.assignee}</dd></div>
-          <div><dt>{t("الحالة", "Lead status")}</dt><dd><LeadStatusControl conversationId={activeConversation.id} /></dd></div>
+          {isCarShowroom ? null : <div><dt>{t("الحالة", "Lead status")}</dt><dd><LeadStatusControl conversationId={activeConversation.id} /></dd></div>}
         </dl>
+        {isCarShowroom ? <CustomerCarOrders conversationId={activeConversation.id} /> : null}
         {activeConversation.attrPageId ? <section className="side-source" aria-label={t("مصدر العميل", "Customer attribution")}>
           <h3 className="side-title">{t("مصدر العميل", "Customer attribution")}</h3>
           <dl className="side-rows">

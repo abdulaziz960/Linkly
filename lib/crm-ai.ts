@@ -3,6 +3,7 @@ import { prisma } from "./prisma";
 import { AI_NO_ANSWER } from "./ai-provider";
 import { findKbContext } from "./knowledge-base";
 import { humanHasJoined, sendBotText } from "./bot-engine";
+import { getTenantActivity } from "./tenant-activity";
 import { isWhatsAppReplyWindowExpired, sendWhatsAppUploadedMedia } from "./whatsapp-send";
 import { loadAutomationMedia } from "./automation-media";
 import { runWorkspaceAi, getPublicAiSettings } from "./workspace-ai";
@@ -77,6 +78,8 @@ function ensureTables() {
   return ready;
 }
 
+const isCarShowroom = async (tenantId: string) => (await getTenantActivity(tenantId)) === "cars";
+
 export async function getCrmAiSettings(tenantId: string) {
   await ensureTables();
   const rows = await prisma.$queryRaw<Array<{ enabled: number }>>`SELECT enabled FROM crm_ai_settings WHERE tenant_id = ${tenantId} LIMIT 1`;
@@ -119,7 +122,7 @@ export async function startInquiryAi(tenantId: string, conversationId: string): 
   try {
     const settings = await getCrmAiSettings(tenantId);
     // Without the workspace's own AI key it could not answer, and the bot flow must stay free to greet.
-    if (!settings.enabled || !settings.inquiries || !settings.aiReady) return false;
+    if (!settings.enabled || !settings.inquiries || !settings.aiReady || (await isCarShowroom(tenantId))) return false;
     const conversation = await prisma.conversation.findFirst({ where: { id: conversationId, tenantId }, select: { botRanAt: true, status: true } });
     if (!conversation || conversation.botRanAt) return false;
     const existing = await readThread(conversationId);
@@ -148,7 +151,7 @@ export async function startInquiryAi(tenantId: string, conversationId: string): 
 export async function startPlatformLeadAi(tenantId: string, conversationId: string): Promise<boolean> {
   try {
     const settings = await getCrmAiSettings(tenantId);
-    if (!settings.enabled || !settings.platformLeads || !settings.aiReady) return false;
+    if (!settings.enabled || !settings.platformLeads || !settings.aiReady || (await isCarShowroom(tenantId))) return false;
     if (await readThread(conversationId)) return false;
     return await startCrmAiThread(tenantId, conversationId, "");
   } catch (error) {
@@ -201,7 +204,8 @@ export async function startCrmAiThread(tenantId: string, conversationId: string,
   const settings = await getCrmAiSettings(tenantId);
   // A clinic books against doctors' time slots (lib/clinic.ts); the sales assistant speaks as a real-estate
   // sales team and books bare visits, so it stays off for clinics.
-  if (!settings.enabled || (await isClinic(tenantId))) return false;
+  // It also stays off for a car showroom: it talks about properties and visits.
+  if (!settings.enabled || (await isClinic(tenantId)) || (await isCarShowroom(tenantId))) return false;
   const now = new Date().toISOString();
   const existing = await readThread(conversationId);
   if (existing) {

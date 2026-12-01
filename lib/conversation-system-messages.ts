@@ -2,6 +2,9 @@ import { randomUUID } from "crypto";
 import { prisma } from "./prisma";
 import { formatMessageTime } from "./time";
 
+/** Who "assigned" a conversation when an outside system did it. */
+export const CRM_ASSIGNER = "نظام CRM";
+
 /**
  * Records a visible, in-thread note whenever a conversation's assignee
  * changes to a real employee/team - so an agent opening the chat sees who
@@ -39,6 +42,11 @@ export async function logAssignmentMessage(params: {
     // A failed audit note must never break the assignment itself.
     console.error("Failed to log assignment system message", error);
   });
+  // A car showroom's system keeps the same employee on the customer's open requests - unless the change came from it.
+  if (params.tenantId && params.assignedBy !== CRM_ASSIGNER) {
+    const { notifyOrderAssignment } = await import("./car-orders");
+    await notifyOrderAssignment(params.tenantId, params.conversationId, params.assignedBy || "تلقائي");
+  }
 }
 
 /**

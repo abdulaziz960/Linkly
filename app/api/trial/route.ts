@@ -71,6 +71,7 @@ export async function POST(request: NextRequest) {
     healthcare: "عيادات وصحة",
     beauty: "صالونات وتجميل",
     education: "تعليم وتدريب",
+    car_dealer: "معارض السيارات",
     automotive: "سيارات وخدماتها",
     travel: "سفر وسياحة",
     professional_services: "خدمات مهنية",

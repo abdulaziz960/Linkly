@@ -503,7 +503,7 @@ export default function EmployeesView({
                         checked={form.permissions.includes(permission)}
                         onChange={() => togglePermission(permission)}
                       />
-                      <span>{permission === "المواعيد" && access.activity === "clinic" ? t("المواعيد", "Appointments") : permission === "المواعيد" && access.activity === "realestate" ? t("العملاء المحتملون والزيارات", "Leads and visits") : permissionLabel(permission, t)}</span>
+                      <span>{permission === "المواعيد" && access.activity === "clinic" ? t("المواعيد", "Appointments") : permission === "المواعيد" && access.activity === "realestate" ? t("العملاء المحتملون والزيارات", "Leads and visits") : permission === "المواعيد" && access.activity === "cars" ? t("طلبات العملاء", "Customer requests") : permissionLabel(permission, t)}</span>
                     </label>
                   ))}
                 </div>

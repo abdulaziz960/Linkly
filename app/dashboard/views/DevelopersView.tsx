@@ -13,7 +13,9 @@ const EVENT_OPTIONS: Array<{ value: string; ar: string; en: string }> = [
   { value: "conversation.closed", ar: "إغلاق محادثة", en: "Conversation closed" },
   { value: "lead.created", ar: "عميل محتمل جديد", en: "New lead" },
   { value: "appointment.booked", ar: "حجز موعد (العيادة)", en: "Appointment booked (clinic)" },
-  { value: "appointment.updated", ar: "تغيير موعد (العيادة)", en: "Appointment changed (clinic)" }
+  { value: "appointment.updated", ar: "تغيير موعد (العيادة)", en: "Appointment changed (clinic)" },
+  { value: "order.created", ar: "طلب جديد (معارض السيارات)", en: "New request (car showrooms)" },
+  { value: "order.updated", ar: "تغيير طلب (معارض السيارات)", en: "Request changed (car showrooms)" }
 ];
 
 export default function DevelopersView() {

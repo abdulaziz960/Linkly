@@ -6,6 +6,8 @@ import { runInboundMessageAutomations } from "./automation-engine";
 import { sendWhatsAppTextMessage } from "./whatsapp-send";
 import { formatMessageTime } from "./time";
 import { API_REPLY_AUTHOR } from "./reply-status";
+import { getTenantActivity } from "./tenant-activity";
+import { isViewLockedForTenant } from "./plan-access-server";
 
 const KEY_PREFIX = "lk_";
 
@@ -44,7 +46,17 @@ export async function authenticateApiRequest(request: Request): Promise<{ tenant
   if (!rawKey) return null;
 
   const tenantId = await resolveApiKeyTenant(rawKey);
-  return tenantId ? { tenantId, rawKey } : null;
+  if (!tenantId || !(await apiIncludedInPackage(tenantId))) return null;
+  return { tenantId, rawKey };
+}
+
+/**
+ * A key stops working when its workspace's package no longer includes connecting outside systems. Held for workspaces
+ * with a recorded business activity only: subscribers from before activities keep whatever they connected.
+ */
+async function apiIncludedInPackage(tenantId: string): Promise<boolean> {
+  if (!(await getTenantActivity(tenantId))) return true;
+  return !(await isViewLockedForTenant(tenantId, "developers"));
 }
 
 export async function resolveApiKeyTenant(rawKey: string): Promise<string | null> {

@@ -51,6 +51,11 @@ const OWN: Record<BusinessActivity, PerTier> = {
     [SMALL_ORG_PLAN]: [t("حتى 10 مشاريع", "Up to 10 projects"), t("إحصائيات العملاء المحتملين والزيارات", "Lead and visit statistics")],
     [LARGE_ORG_PLAN]: [t("مشاريع بلا حد", "Unlimited projects"), ALL_ADS, t("واجهة API لربط منصة خارجية أو نظام", "API to connect an external platform or system")]
   },
+  cars: {
+    [REGULAR_PLAN]: [t("طلبات العملاء: كاش وتمويل وتمارا", "Customer requests: cash, financing and Tamara"), t("حالة لكل طلب وإسناده لموظف المبيعات", "A status for every request, assigned to a sales employee"), AD_LINKS("العميل", "customer"), META_ADS],
+    [SMALL_ORG_PLAN]: [t("تقرير المبيعات حسب طريقة الدفع والموظف", "Sales report by payment method and employee")],
+    [LARGE_ORG_PLAN]: [t("واجهة API لربط نظام المعرض: استقبال الطلبات وتحديث حالتها بين النظامين", "API to connect your showroom system: receive requests and sync their status both ways"), ALL_ADS]
+  },
   other: {
     [INDIVIDUALS_PLAN]: [AD_LINKS("العميل", "customer")],
     [REGULAR_PLAN]: [META_ADS],
@@ -136,6 +141,12 @@ const OWN_ROWS: Partial<Record<BusinessActivity, ComparisonRow[]>> = {
     { ar: "المشاريع والوحدات", en: "Projects and units", cells: from(1) },
     { ar: "جدولة الزيارات وتذكيرها", en: "Visit scheduling and reminders", cells: from(1) },
     { ar: "إحصائيات العملاء المحتملين والزيارات", en: "Lead and visit statistics", cells: from(2) }
+  ],
+  cars: [
+    { ar: "طلبات العملاء (كاش وتمويل وتمارا)", en: "Customer requests (cash, financing, Tamara)", cells: from(1) },
+    { ar: "حالة لكل طلب وإسناده للموظف", en: "A status and an employee for every request", cells: from(1) },
+    { ar: "تقرير المبيعات حسب طريقة الدفع والموظف", en: "Sales report by payment method and employee", cells: from(2) },
+    { ar: "ربط نظام المعرض وتحديث الحالة بين النظامين", en: "Showroom system connection with two-way status updates", cells: from(3) }
   ]
 };
 

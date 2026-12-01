@@ -1,5 +1,5 @@
 import { prisma } from "./prisma";
-import { logAssignmentMessage } from "./conversation-system-messages";
+import { CRM_ASSIGNER, logAssignmentMessage } from "./conversation-system-messages";
 
 /**
  * Assigning a lead to an employee from an external CRM.
@@ -94,7 +94,7 @@ export async function assignConversationFromCrm(input: { tenantId: string; conve
     where: { id: input.conversationId, tenantId: input.tenantId },
     data: { assignee: match.employee.name, status: "assigned", botWaitingNodeId: "" }
   });
-  await logAssignmentMessage({ conversationId: input.conversationId, tenantId: input.tenantId, assignee: match.employee.name, assignedBy: "نظام CRM" });
+  await logAssignmentMessage({ conversationId: input.conversationId, tenantId: input.tenantId, assignee: match.employee.name, assignedBy: CRM_ASSIGNER });
   return { assigned: true, employee: match.employee.name, by: match.by };
 }
 

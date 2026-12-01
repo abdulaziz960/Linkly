@@ -26,6 +26,7 @@ import EmployeesView from "./EmployeesView";
 import IntegrationsView from "./IntegrationsView";
 import PipelineView from "./PipelineView";
 import { useClinic } from "../hooks/use-clinic";
+import { usePlanAccess } from "../plan-access-context";
 import QuickRepliesView from "./QuickRepliesView";
 import ViewTabs from "./ViewTabs";
 import OperationsView from "./OperationsView";
@@ -122,6 +123,7 @@ export default function DashboardViewRouter({
 }: DashboardViewRouterProps) {
   const { t } = useLanguage();
   const clinic = useClinic(view === "contacts" || view === "tags" || view === "pipeline");
+  const cars = usePlanAccess().access.activity === "cars";
   if (view === "operations" || view === "reports") {
     return (
       <ViewTabs
@@ -138,10 +140,10 @@ export default function DashboardViewRouter({
     return (
       <ViewTabs
         initialKey={view}
-        ariaLabel={canViewPipeline || view === "pipeline" ? t("العملاء والعملاء المحتملون والوسوم", "Customers, leads and tags") : t("العملاء والوسوم", "Customers and tags")}
+        ariaLabel={cars ? t("العملاء والطلبات والوسوم", "Customers, requests and tags") : canViewPipeline || view === "pipeline" ? t("العملاء والعملاء المحتملون والوسوم", "Customers, leads and tags") : t("العملاء والوسوم", "Customers and tags")}
         tabs={[
           { viewKey: "contacts", label: t("العملاء", "Customers"), available: view === "contacts" || canViewContacts, content: <ContactsView customers={customers} tagList={tags} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> },
-          { viewKey: "pipeline", label: clinic.enabled ? t("المراجعون والمواعيد", "Patients and appointments") : t("العملاء المحتملون", "Leads"), available: view === "pipeline" || canViewPipeline, content: <PipelineView conversations={conversations} automationRules={automationRules} templates={templates} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> },
+          { viewKey: "pipeline", label: cars ? t("طلبات العملاء", "Customer requests") : clinic.enabled ? t("المراجعون والمواعيد", "Patients and appointments") : t("العملاء المحتملون", "Leads"), available: view === "pipeline" || canViewPipeline, content: <PipelineView conversations={conversations} automationRules={automationRules} templates={templates} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> },
           { viewKey: "tags", label: t("الوسوم", "Tags"), available: view === "tags" || canViewTags, content: <TagsView conversations={conversations} tags={tags} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> }
         ]}
       />

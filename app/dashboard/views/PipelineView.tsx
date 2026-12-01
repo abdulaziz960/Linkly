@@ -26,6 +26,7 @@ import CustomSelect from "../../components/CustomSelect";
 import { confirmDialog } from "../../../lib/ui-dialogs";
 import { usePlanAccess } from "../plan-access-context";
 import WaLinks from "../components/WaLinks";
+import CarOrders from "../components/CarOrders";
 
 type PipelineViewProps = {
   conversations: Conversation[];
@@ -35,7 +36,7 @@ type PipelineViewProps = {
   onRefreshData: () => Promise<void>;
 };
 
-type PipelineTab = "external" | "internal" | "links" | "projects" | "visits" | "doctors" | "branches" | "patients" | "stats";
+type PipelineTab = "orders" | "external" | "internal" | "links" | "projects" | "visits" | "doctors" | "branches" | "patients" | "stats";
 
 function stageLabel(stage: PipelineStage, t: (ar: string, en: string) => string) {
   const labels: Record<string, [string, string]> = {
@@ -618,7 +619,9 @@ export default function PipelineView({ conversations, automationRules, templates
   const hasStats = !access.blockedExtras.includes("leadStats");
   // Until someone picks a tab, a clinic opens on its appointments and everyone else on the platform links.
   const [pickedTab, setActiveTab] = useState<PipelineTab | null>(null);
-  const activeTab: PipelineTab = pickedTab ?? (clinic.enabled ? "visits" : canConnectExternal ? "external" : "internal");
+  // A car showroom works from its customers' requests; the projects, visits and sales board are not part of it.
+  const cars = access.activity === "cars";
+  const activeTab: PipelineTab = pickedTab ?? (cars ? "orders" : clinic.enabled ? "visits" : canConnectExternal ? "external" : "internal");
   const [layout, setLayout] = useState<"board" | "table">("board");
   const [localStages, setLocalStages] = useState<Record<string, PipelineStage>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -716,14 +719,22 @@ export default function PipelineView({ conversations, automationRules, templates
     <StagesProvider stages={stages}>
     <OpenLeadDetailProvider open={setDetailId}>
     <section className={clinic.enabled ? "pipeline-view clinic" : "pipeline-view"}>
-      <PageHero
-        eyebrow={t("العمل اليومي", "DAILY WORK")}
-        title={clinic.enabled ? t("المراجعون والمواعيد", "Patients and appointments") : t("العملاء المحتملون", "Leads")}
-        description={clinic.enabled ? t("مواعيد الأطباء وملفات المراجعين ومتابعة المستفسرين حتى زيارتهم.", "Doctors' appointments, patient files, and following enquiries until the visit.") : t("استقبل الليدات من منصة خارجية أو تابع العملاء المحتملين داخل لنكلي حسب المرحلة.", "Receive leads from an external platform or track leads inside Linkly by stage.")}
-        chips={clinic.enabled
-          ? [t(`${conversations.length} مراجع`, `${conversations.length} patients`), t(`${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} تمت زيارتهم`, `${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} visited`)]
-          : [t(`${conversations.length} ليد`, `${conversations.length} leads`), t(`${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} تم بيعها`, `${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} sold`)]}
-      />
+      {cars ? (
+        <PageHero
+          eyebrow={t("العمل اليومي", "DAILY WORK")}
+          title={t("طلبات العملاء", "Customer requests")}
+          description={t("طلبات الكاش والتمويل وتمارا في مكان واحد، كل طلب بحالته وموظفه ومحادثته.", "Cash, financing and Tamara requests in one place, each with its status, employee and chat.")}
+        />
+      ) : (
+        <PageHero
+          eyebrow={t("العمل اليومي", "DAILY WORK")}
+          title={clinic.enabled ? t("المراجعون والمواعيد", "Patients and appointments") : t("العملاء المحتملون", "Leads")}
+          description={clinic.enabled ? t("مواعيد الأطباء وملفات المراجعين ومتابعة المستفسرين حتى زيارتهم.", "Doctors' appointments, patient files, and following enquiries until the visit.") : t("استقبل الليدات من منصة خارجية أو تابع العملاء المحتملين داخل لنكلي حسب المرحلة.", "Receive leads from an external platform or track leads inside Linkly by stage.")}
+          chips={clinic.enabled
+            ? [t(`${conversations.length} مراجع`, `${conversations.length} patients`), t(`${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} تمت زيارتهم`, `${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} visited`)]
+            : [t(`${conversations.length} ليد`, `${conversations.length} leads`), t(`${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} تم بيعها`, `${conversations.filter((conversation) => conversation.pipelineStage === "فاز").length} sold`)]}
+        />
+      )}
       <div className="pipeline-head">
         <div className={clinic.enabled ? "pipeline-tabs clinic-tabs" : "pipeline-tabs"} role="tablist" aria-label={t("تبويبات العملاء المحتملين", "Leads tabs")}>
           {clinic.enabled ? (
@@ -734,19 +745,21 @@ export default function PipelineView({ conversations, automationRules, templates
               {clinic.medical ? <button type="button" role="tab" aria-selected={activeTab === "patients"} onClick={() => setActiveTab("patients")}>{t("ملفات المراجعين", "Patient files")}</button> : null}
             </>
           ) : null}
-          {canConnectExternal ? <button type="button" role="tab" aria-selected={activeTab === "external"} onClick={() => setActiveTab("external")}>{t("ربط منصة خارجية", "External platform")}</button> : null}
+          {cars ? <button type="button" role="tab" aria-selected={activeTab === "orders"} onClick={() => setActiveTab("orders")}>{t("الطلبات", "Requests")}</button> : null}
+          {canConnectExternal && !cars ? <button type="button" role="tab" aria-selected={activeTab === "external"} onClick={() => setActiveTab("external")}>{t("ربط منصة خارجية", "External platform")}</button> : null}
           <button type="button" role="tab" aria-selected={activeTab === "links"} onClick={() => setActiveTab("links")}>{t("روابط الإعلانات", "Ad links")}</button>
-          <button type="button" role="tab" aria-selected={activeTab === "internal"} onClick={() => setActiveTab("internal")}>{t("CRM", "CRM")}</button>
-          {clinic.enabled ? null : (
+          {cars ? null : <button type="button" role="tab" aria-selected={activeTab === "internal"} onClick={() => setActiveTab("internal")}>{t("CRM", "CRM")}</button>}
+          {clinic.enabled || cars ? null : (
             <>
               <button type="button" role="tab" aria-selected={activeTab === "projects"} onClick={() => setActiveTab("projects")}>{t("المشاريع", "Projects")}</button>
               <button type="button" role="tab" aria-selected={activeTab === "visits"} onClick={() => setActiveTab("visits")}>{t("المواعيد", "Visits")}</button>
             </>
           )}
-          {hasStats ? <button type="button" role="tab" aria-selected={activeTab === "stats"} onClick={() => setActiveTab("stats")}>{t("الإحصائيات", "Stats")}</button> : null}
+          {hasStats && !cars ? <button type="button" role="tab" aria-selected={activeTab === "stats"} onClick={() => setActiveTab("stats")}>{t("الإحصائيات", "Stats")}</button> : null}
         </div>
       </div>
-      {clinic.enabled && activeTab === "visits" ? <ClinicSchedule onManageDoctors={() => setActiveTab("doctors")} />
+      {cars && activeTab === "orders" ? <CarOrders showReport={hasStats} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} />
+        : clinic.enabled && activeTab === "visits" ? <ClinicSchedule onManageDoctors={() => setActiveTab("doctors")} />
         : clinic.enabled && activeTab === "doctors" ? <ClinicDoctors />
         : clinic.enabled && activeTab === "branches" ? <ClinicBranches />
         : clinic.enabled && clinic.medical && activeTab === "patients" ? <ClinicPatients />

@@ -1504,6 +1504,7 @@ export async function deleteTenant(tenantId: string) {
     }],
     ["supportTicket", () => prisma.supportTicket.deleteMany({ where: { tenantId } })],
     ["apiKey", () => prisma.apiKey.deleteMany({ where: { tenantId } })],
+    ["carOrder", async () => (await import("./car-orders")).deleteCarOrdersOfTenant(tenantId)],
     ["webhookDelivery", () => prisma.webhookDelivery.deleteMany({ where: { tenantId } })],
     ["webhookRetry", () => prisma.webhookRetry.deleteMany({ where: { tenantId } })],
     ["webhook", () => prisma.webhook.deleteMany({ where: { tenantId } })],

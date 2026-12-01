@@ -19,7 +19,7 @@ export type DocEndpoint = {
   id: string;
   method: "GET" | "POST" | "DELETE";
   path: string; // relative to API_BASE_URL, OpenAPI style: /products/{id}
-  tag: "المحادثات" | "الرسائل" | "العملاء" | "العملاء المحتملون" | "المنتجات" | "مواعيد العيادة";
+  tag: "المحادثات" | "الرسائل" | "العملاء" | "العملاء المحتملون" | "المنتجات" | "مواعيد العيادة" | "طلبات معارض السيارات";
   summary: string;
   description: string;
   pathParams?: DocField[];
@@ -59,6 +59,36 @@ export const ERROR_CODES: Array<{ status: number; meaning: string; action: strin
 const phoneField: DocField = { name: "customerPhone", type: "string", required: true, description: "جوال العميل. يقبل أيضًا الأسماء phone_number أو phone أو mobile.", example: "0501234567" };
 
 export const ENDPOINTS: DocEndpoint[] = [
+  {
+    id: "upsert-order",
+    method: "POST",
+    path: "/orders",
+    tag: "طلبات معارض السيارات",
+    summary: "إضافة طلب عميل أو تحديثه",
+    description: "لمعارض السيارات. رقم طلب جديد ينشئ الطلب ويظهر العميل في لنكلي، ورقم موجود يحدّث الطلب نفسه (الحالة أو السيارة أو الموظف) بدون إضافة رسالة. طريقة الدفع هي اختيار العميل ولا تتغير بعد تحديدها.",
+    body: {
+      contentTypes: ["application/json"],
+      fields: [
+        { name: "orderNumber", type: "string", required: true, description: "رقم الطلب في نظامكم (حتى 60 حرفًا). هو مفتاح التحديث.", example: "1247" },
+        { name: "customerPhone", type: "string", description: "جوال سعودي صالح. إلزامي عند إنشاء الطلب.", example: "0501234567" },
+        { name: "customerName", type: "string", description: "اسم العميل (حتى 100 حرف).", example: "عميل" },
+        { name: "paymentMethod", type: "string", description: "cash أو finance أو tamara، أو كاش أو تمويل أو تمارا. تُحدد مرة واحدة: القيمة المرسلة لطلب له طريقة دفع تُتجاهل.", example: "cash" },
+        { name: "car", type: "string", description: "السيارة المطلوبة (حتى 120 حرفًا).", example: "كيا K5 2026" },
+        { name: "status", type: "string", description: "حالة الطلب (حتى 40 حرفًا). الافتراضي «جديد». «تم البيع» تُحتسب بيعًا.", example: "جاري العمل" },
+        { name: "assigneeEmail", type: "string", description: "بريد الموظف المسؤول. تُسند محادثة العميل له.", example: "employee@example.com" },
+        { name: "assigneeId", type: "string", description: "بديل: معرّف الموظف في نظامكم بعد ربطه من المطورون ← ربط موظفي الـCRM." },
+        { name: "assigneeName", type: "string", description: "بديل: اسم الموظف كما هو في لنكلي تمامًا." }
+      ],
+      example: { orderNumber: "1247", customerPhone: "0501234567", customerName: "عميل", paymentMethod: "cash", car: "كيا K5 2026", assigneeEmail: "employee@example.com" }
+    },
+    responseExample: { ok: true, data: { orderId: "car-...", orderNumber: "1247", created: true, status: "جديد", conversationId: "c-...", assignment: { assigned: true, employee: "عزام", by: "email" }, welcome: "off" } },
+    errors: [400, 401, 429, 500],
+    notes: [
+      "عند الإنشاء لا يُنقل عميل مسند لموظف آخر. عند التحديث يُنقل للموظف المرسل.",
+      "التغيير القادم من نظامكم لا يُعاد إرساله إليكم عبر الـ Webhooks.",
+      "إن فعّلت رسالة الترحيب للعملاء المحتملين الخارجيين، تُرسل عند إنشاء الطلب."
+    ]
+  },
   {
     id: "open-conversation",
     method: "POST",
@@ -274,6 +304,17 @@ export const ENDPOINTS: DocEndpoint[] = [
 export type DocWebhookEvent = { name: string; description: string; data: unknown; notes?: string };
 
 export const WEBHOOK_EVENTS: DocWebhookEvent[] = [
+  {
+    name: "order.updated",
+    description: "تغيّر طلب في لنكلي: حالته أو السيارة أو الموظف المسؤول (معارض السيارات).",
+    data: { orderId: "car-...", orderNumber: "1247", status: "تم البيع", previousStatus: "جاري العمل", paymentMethod: "كاش", car: "كيا K5 2026", customerName: "عميل", customerPhone: "966501234567", assigneeName: "عزام", assigneeEmail: "employee@example.com", conversationId: "c-...", changedBy: "عزام", changedAt: "2026-12-01T10:30:00.000Z" },
+    notes: "previousStatus يظهر عند تغيّر الحالة فقط."
+  },
+  {
+    name: "order.created",
+    description: "أضاف موظف طلبًا من لوحة لنكلي (معارض السيارات).",
+    data: { orderId: "car-...", orderNumber: "", status: "جديد", paymentMethod: "تمويل", car: "هيونداي النترا 2025", customerName: "عميل", customerPhone: "966501234567", assigneeName: "عزام", assigneeEmail: "employee@example.com", conversationId: "c-...", changedBy: "عزام", changedAt: "2026-12-01T10:30:00.000Z" }
+  },
   {
     name: "message.received",
     description: "وصلت رسالة جديدة من عميل (من أي قناة متصلة).",

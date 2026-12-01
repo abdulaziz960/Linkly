@@ -10,6 +10,7 @@ import PwaInstallButton from "./PwaInstallButton";
 import { getChannelName } from "../../channel-names";
 import type { ConversationChannel, ConversationChannelFilter, ViewKey } from "../types";
 import { navItems, navItemLabelsEn } from "../data/navigation";
+import { usePlanAccess } from "../plan-access-context";
 import { ChannelIcon } from "../views/SettingsView";
 import { useClinic } from "../hooks/use-clinic";
 
@@ -103,6 +104,7 @@ export default function DashboardSidebar({
   onToggleExpanded
 }: DashboardSidebarProps) {
   const clinic = useClinic(allowedViews.includes("pipeline"));
+  const cars = usePlanAccess().access.activity === "cars";
   const [navigationSearchOpen, setNavigationSearchOpen] = useState(false);
   const [navigationSearch, setNavigationSearch] = useState("");
   const [sidebarTooltip, setSidebarTooltip] = useState<SidebarTooltipState | null>(null);
@@ -209,6 +211,7 @@ export default function DashboardSidebar({
       : item.key === "ai" && mergedAi ? (isEnglish ? "AI assistant & knowledge base" : "مساعد AI وقاعدة المعرفة")
       : item.key === "catalog" && catalogPair ? (allowedViews.includes("catalog") && allowedViews.includes("branches") ? (isEnglish ? "Catalog & branches" : "الكتالوج والفروع") : allowedViews.includes("catalog") ? (isEnglish ? "Catalog" : "الكتالوج") : (isEnglish ? "Branches" : "الفروع"))
       : item.key === "contacts" && clinic.enabled && leadsInContacts ? (isEnglish ? "Customers, appointments & tags" : "العملاء والمواعيد والوسوم")
+      : item.key === "contacts" && cars && leadsInContacts ? (isEnglish ? "Customers, requests & tags" : "العملاء والطلبات والوسوم")
       : item.key === "contacts" && leadsInContacts ? (isEnglish ? "Customers, leads & tags" : "العملاء والعملاء المحتملون والوسوم")
       : item.key === "contacts" && mergedContacts ? (isEnglish ? "Customers & tags" : "العملاء والوسوم")
       : item.key === "campaigns" && partOf("emailPromotions", "campaigns") ? (isEnglish ? "Campaigns & email promotions" : "الحملات والعروض البريدية")
