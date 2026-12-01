@@ -85,6 +85,8 @@ type InboxViewProps = {
   tags: Tag[];
   visibleConversations: Conversation[];
   onChangeAssignee: (assignee: string) => void;
+  /** Removes conversations from the escalated list without replying; only given to the owner and supervisors. */
+  onDismissEscalation?: (conversationIds: string[]) => Promise<void>;
   /** Applies an action to the selected conversations; only given to people who may assign. */
   onBulkAction?: (conversationIds: string[], action: { type: "assign"; assignee: string } | { type: "close" } | { type: "reopen" } | { type: "delete" }) => Promise<void>;
   onChangeChatPanel: (panel: ChatPanel) => void;
@@ -340,6 +342,7 @@ export default function InboxView({
   visibleConversations,
   onChangeAssignee,
   onBulkAction,
+  onDismissEscalation,
   onChangeChatPanel,
   onChangeComposerMode,
   onChangeFilter,
@@ -1362,6 +1365,14 @@ export default function InboxView({
             <button className="bulk-cancel" type="button" aria-label={t("إلغاء التحديد", "Clear selection")} title={t("إلغاء التحديد", "Clear selection")} onClick={() => { setSelectedIds([]); setBulkAssignee(""); }}>×</button>
           </div>
         ) : null}
+        {filter === "escalated" && onDismissEscalation && displayedConversations.length > 1 ? (
+          <div className="escalation-bar">
+            <span>{t("لا تحتاج رداً؟", "No reply needed?")}</span>
+            <button type="button" onClick={() => void onDismissEscalation((selecting ? displayedConversations.filter((conversation) => selectedIds.includes(conversation.id)) : displayedConversations).map((conversation) => conversation.id)).then(() => setSelectedIds([]))}>
+              {selecting ? t("إزالة المحدد من التصعيد", "Remove selected") : t(`إزالة الكل من التصعيد (${displayedConversations.length})`, `Remove all (${displayedConversations.length})`)}
+            </button>
+          </div>
+        ) : null}
         <div className={`conversation-list ${onBulkAction && canChangeAssignee ? "has-pick" : ""}`} aria-live="polite">
           {pagedConversations.map((conversation) => {
             const priority = getConversationPriority(conversation);
@@ -1435,6 +1446,11 @@ export default function InboxView({
                 ) : null}
               </span>
             </button>
+              {filter === "escalated" && onDismissEscalation ? (
+                <button type="button" className="dismiss-escalation" aria-label={t(`إزالة ${conversation.customer} من التصعيد`, `Remove ${conversation.customer} from the escalated list`)} onClick={() => void onDismissEscalation([conversation.id])}>
+                  {t("إزالة من التصعيد", "Remove from escalated")}
+                </button>
+              ) : null}
               {onBulkAction && canChangeAssignee ? (
                 <input
                   className="pick-check"
@@ -1487,6 +1503,17 @@ export default function InboxView({
               >
                 {contextConversation.status === "closed" ? t("إعادة فتح المحادثة", "Reopen conversation") : t("إغلاق المحادثة", "Close conversation")}
               </button>
+              {contextConversation.isEscalated && onDismissEscalation ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConversationMenu(null);
+                    void onDismissEscalation([contextConversation.id]);
+                  }}
+                >
+                  {t("إزالة من التصعيد", "Remove from escalated")}
+                </button>
+              ) : null}
               {canChangeAssignee ? (
                 <div className="context-menu-section">
                   <span>{t("إسناد إلى", "Assign to")}</span>
@@ -1613,7 +1640,7 @@ export default function InboxView({
                   if (before && !Number.isNaN(before.getTime()) && riyadhDayKey(before) === riyadhDayKey(when)) return null;
                   return <div className="message-day-chip"><span>{messageDayLabel(when, language === "en" ? "en" : "ar")}</span></div>;
                 })()}
-                {item.source?.type === "system_assignment" || item.source?.type === "system_escalation" ? (
+                {item.source?.type === "system_assignment" || item.source?.type === "system_escalation" || item.source?.type === "system_escalation_dismissed" ? (
                   <div className="message-system-line" key={item.id}>
                     <span>{item.text}</span>
                   </div>

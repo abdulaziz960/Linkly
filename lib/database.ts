@@ -3349,8 +3349,8 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
       adPlatform: (adSources.get(conversation.id)?.platform || undefined) as Conversation["adPlatform"],
       adHeadline: adSources.get(conversation.id)?.headline || undefined,
       leadKind: (formConversationIds.has(conversation.id) || adSources.get(conversation.id)?.matchedBy === "lead_form" ? "form" : "contact") as Conversation["leadKind"],
-      // Stays escalated until a person replies, even when the customer writes again in the meantime. The closing
-      // check also takes out conversations escalated before "ok, thanks" stopped counting.
+      // Stays escalated (closed or not) until a person replies or removes it, even when the customer writes again in the
+      // meantime. The closing-message check also takes out conversations escalated before "ok, thanks" stopped counting.
       isEscalated: (Boolean(conversation.escalatedForMessageId) && isStillEscalated(conversation.messages, conversation.escalatedForMessageId)) || undefined
     };
   });

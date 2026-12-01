@@ -126,6 +126,15 @@ export function stillAwaitsReply(thread: Array<PendingMessage & ThreadMessage>):
   return needsReply(pending, answered?.text ?? "");
 }
 
+/** What `escalatedForMessageId` holds once a person removed the alert by hand, up to the customer's message `messageId`. */
+export const dismissedMarker = (messageId: string) => `dismissed:${messageId}`;
+
+/** The messages that came after the ones an alert was removed for (the whole thread when none was). */
+export function sinceDismissal<T extends { id: string }>(thread: T[], marker: string): T[] {
+  const at = thread.findIndex((message) => dismissedMarker(message.id) === marker);
+  return at === -1 ? thread : thread.slice(at + 1);
+}
+
 /** Whether the alert raised for `messageId` still stands: no team reply since that message, and something still pending. */
 export function isStillEscalated(thread: Array<PendingMessage & ThreadMessage & { id: string }>, messageId: string): boolean {
   const at = thread.findIndex((message) => message.id === messageId);

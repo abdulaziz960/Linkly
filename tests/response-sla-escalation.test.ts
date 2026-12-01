@@ -417,4 +417,68 @@ describe("escalateUnansweredConversations", () => {
     expect(await escalatedFor("conv-sla-ai-step")).toBe("");
     expect(await escalatedFor("conv-sla-menu")).toBe("msg-conv-sla-menu");
   });
+
+  const flagged = async (id: string) => Boolean((await (await import("../lib/database")).getConversations(tenantId)).find((item) => item.id === id)?.isEscalated);
+
+  it("keeps a closed conversation on the escalated list until someone removes it", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { dismissEscalation } = await import("../lib/conversation-escalation");
+    const id = "conv-sla-closed";
+    await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+    await run();
+    await prisma.conversation.update({ where: { id }, data: { status: "closed" } });
+    expect(await flagged(id)).toBe(true);
+    expect(await dismissEscalation({ tenantId, conversationId: id, by: "المالك" })).toBe(true);
+    expect(await flagged(id)).toBe(false);
+    expect((await prisma.conversation.findUniqueOrThrow({ where: { id } })).status).toBe("closed");
+  });
+
+  it("removes an alert by hand without replying, and raises it again only for a newer message that needs an answer", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { dismissEscalation } = await import("../lib/conversation-escalation");
+    const id = "conv-sla-dismiss";
+    await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+    await run();
+    const before = await prisma.conversation.findUniqueOrThrow({ where: { id } });
+
+    expect(await dismissEscalation({ tenantId: "tenant-other", conversationId: id, by: "غريب" })).toBe(false);
+    expect(await dismissEscalation({ tenantId, conversationId: id, by: "المالك", assignees: ["موظف آخر"] })).toBe(false);
+    expect(await dismissEscalation({ tenantId, conversationId: id, by: "المالك" })).toBe(true);
+    expect(await dismissEscalation({ tenantId, conversationId: id, by: "المالك" })).toBe(false);
+    const after = await prisma.conversation.findUniqueOrThrow({ where: { id } });
+    // Nothing else about the conversation changes, and nothing is sent.
+    expect([after.status, after.unread, after.lastActivityAt]).toEqual([before.status, before.unread, before.lastActivityAt]);
+    expect(await prisma.message.count({ where: { conversationId: id, direction: "out" } })).toBe(0);
+    expect((await prisma.message.findFirstOrThrow({ where: { conversationId: id, sourceType: "system_escalation_dismissed" } })).text).toContain("المالك");
+    expect(await flagged(id)).toBe(false);
+    await run();
+    expect(await flagged(id)).toBe(false);
+
+    // A thank-you afterwards does not bring the old question back.
+    await addMessage(id, "dismiss-thanks", "in", "شكرا", 38);
+    await run();
+    expect(await flagged(id)).toBe(false);
+    await addMessage(id, "dismiss-again", "in", "متى تردون؟", 35);
+    await run();
+    expect(await escalatedFor(id)).toBe("dismiss-again");
+    expect(await flagged(id)).toBe(true);
+  });
+
+  it("lets only the owner or a supervisor remove an alert", async () => {
+    const id = "conv-sla-dismiss-role";
+    await seedConversation({ id, assignee: "بدون موظف", lastDirection: "in" });
+    await run();
+    const session = { id: "u", name: "موظف", email: "agent-role@x.sa", role: "موظف دعم", tenantId };
+    vi.doMock("../lib/auth", () => ({ getCurrentUser: async () => session }));
+    const { DELETE } = await import("../app/api/conversations/escalation/route");
+    const { NextRequest } = await import("next/server");
+    const call = () => DELETE(new NextRequest("http://localhost/api/conversations/escalation", { method: "DELETE", body: JSON.stringify({ ids: [id] }) }));
+    expect((await call()).status).toBe(403);
+    expect(await flagged(id)).toBe(true);
+    session.role = "مالك الحساب";
+    expect(((await (await call()).json()) as { data: { removed: number } }).data.removed).toBe(1);
+    expect(await flagged(id)).toBe(false);
+    vi.doUnmock("../lib/auth");
+  });
 });
+

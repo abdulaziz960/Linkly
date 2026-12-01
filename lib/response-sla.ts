@@ -6,7 +6,7 @@ import { notifyUsers } from "./push-notifications";
 import { getTenantPlanName } from "./plan-access-server";
 import { getTenantGrants } from "./plan-grants";
 import { isEscalationAllowedForPlan } from "./plan-access";
-import { stillAwaitsReply } from "./needs-reply";
+import { sinceDismissal, stillAwaitsReply } from "./needs-reply";
 import { answeredByAssistant, lastUnansweredMessage } from "./reply-status";
 import { conversationsWithActiveAi } from "./crm-ai";
 import { aiReplyNodeIds } from "./bot-engine";
@@ -119,13 +119,15 @@ async function escalateTenant(tenantId: string, minutes: number, windowStart: st
     });
 
     for (const conversation of batch) {
-      const last = lastUnansweredMessage(conversation.messages);
+      // What a person already took off the list by hand does not count again; only what the customer wrote after it.
+      const thread = sinceDismissal(conversation.messages, conversation.escalatedForMessageId);
+      const last = lastUnansweredMessage(thread);
       // The wait is counted from the customer's last message: a newer one starts it again.
       if (!last || last.createdAt > cutoff) continue;
       if (conversation.escalatedForMessageId === last.id) continue;
       if ((aiThreads.has(conversation.id) || aiSteps.has(conversation.botWaitingNodeId)) && answeredByAssistant(conversation.messages, last)) continue;
       // "ok, thanks" ends a conversation: only what still expects a reply is escalated (lib/needs-reply.ts).
-      if (!stillAwaitsReply(conversation.messages)) continue;
+      if (!stillAwaitsReply(thread)) continue;
 
       try {
         // Claimed first, so two overlapping runs cannot both raise the same alert.

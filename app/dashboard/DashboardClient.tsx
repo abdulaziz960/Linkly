@@ -1177,6 +1177,19 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
     await loadDashboardData();
   }
 
+  /** Takes conversations off the escalated list without replying (owner or supervisor): nothing reaches the customer. */
+  async function handleDismissEscalation(conversationIds: string[]) {
+    if (!conversationIds.length) return;
+    if (conversationIds.length > 1 && !(await confirmDialog(
+      t(`إزالة ${conversationIds.length} محادثة من التصعيد؟ لا يُرسل أي شيء للعملاء، ولا تُغلق المحادثات.`, `Remove ${conversationIds.length} conversations from the escalated list? Nothing is sent to the customers and they stay open.`),
+      { confirmLabel: t("إزالة", "Remove"), cancelLabel: t("تراجع", "Cancel") }
+    ))) return;
+    const response = await fetch("/api/conversations/escalation", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: conversationIds }) }).catch(() => null);
+    if (!response?.ok) notify(response ? await readApiError(response, language) : t("تعذر الاتصال بالخادم", "Could not reach the server"), "error");
+    else notify(conversationIds.length > 1 ? t("أُزيلت المحادثات من التصعيد", "Removed from the escalated list") : t("أُزيلت من التصعيد", "Removed from the escalated list"), "success");
+    await loadDashboardData();
+  }
+
   /** Applies one action to several conversations through the same PATCH the single actions use, a few at a time, then reloads once. */
   async function handleBulkAction(conversationIds: string[], action: { type: "assign"; assignee: string } | { type: "close" } | { type: "reopen" } | { type: "delete" }) {
     if (!conversationIds.length) return;
@@ -1810,6 +1823,7 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
             tags={tags}
             visibleConversations={visibleConversations}
             onChangeAssignee={handleAssigneeChange}
+            onDismissEscalation={initialUser.role === "مالك الحساب" || currentEmployee.role === "مشرف" ? handleDismissEscalation : undefined}
             onBulkAction={handleBulkAction}
             onChangeChatPanel={setChatPanel}
             onChangeComposerMode={setComposerMode}
