@@ -1,5 +1,5 @@
 import { mkdirSync } from "fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { skipPwaInstallPopup } from "./support";
 
 const shots = process.env.PRICING_SHOTS_DIR;
@@ -22,6 +22,13 @@ async function signInAdmin(page: Page) {
   await expect(page).not.toHaveURL(/login/);
 }
 
+/** Presses a save button and waits until the server has kept it: leaving the page sooner would cancel the request. */
+async function saved(page: Page, button: Locator) {
+  const response = page.waitForResponse((item) => item.url().endsWith("/api/admin/plans/display") && item.request().method() === "PUT");
+  await button.click();
+  expect((await response).ok()).toBeTruthy();
+}
+
 test("the platform admin renames plans and activities and rewrites a card, and the visitor reads it", async ({ page, browser }) => {
   test.setTimeout(240000);
   await signInAdmin(page);
@@ -31,14 +38,14 @@ test("the platform admin renames plans and activities and rewrites a card, and t
 
   const plan = page.getByRole("form", { name: PLAN });
   await plan.getByLabel("الاسم الظاهر (عربي)").fill("الانطلاقة");
-  await plan.getByRole("button", { name: "حفظ" }).click();
+  await saved(page, plan.getByRole("button", { name: "حفظ" }));
   await expect(page.getByText("تم حفظ اسم الباقة ووصفها")).toBeVisible();
 
   const clinics = page.getByRole("group", { name: "العيادات", exact: true });
   await clinics.getByLabel("اسم العيادات بالعربية").fill("المراكز الطبية");
   await page.getByRole("button", { name: "قدّم العيادات" }).click();
   await page.getByRole("button", { name: "قدّم العيادات" }).click();
-  await page.getByRole("button", { name: "حفظ الأنشطة" }).click();
+  await saved(page, page.getByRole("button", { name: "حفظ الأنشطة" }));
   await expect(page.getByText("تم حفظ الأنشطة")).toBeVisible();
 
   await page.getByLabel("النشاط", { exact: true }).selectOption("clinic");
@@ -46,7 +53,7 @@ test("the platform admin renames plans and activities and rewrites a card, and t
   const written = card.getByLabel("المزايا (عربي)");
   const original = await written.inputValue();
   await written.fill(`ميزة كتبتها الإدارة\n${original}`);
-  await card.getByRole("button", { name: "حفظ", exact: true }).click();
+  await saved(page, card.getByRole("button", { name: "حفظ", exact: true }));
   await expect(card.getByRole("button", { name: "استرجاع النص الأصلي" })).toBeVisible();
   await shot(page, "admin-display", true);
   await card.scrollIntoViewIfNeeded();
@@ -71,17 +78,15 @@ test("the platform admin renames plans and activities and rewrites a card, and t
   await visitorContext.close();
 
   // Back to the built-in texts, as the other tests expect them.
-  await card.getByRole("button", { name: "استرجاع النص الأصلي" }).click();
+  await saved(page, card.getByRole("button", { name: "استرجاع النص الأصلي" }));
   await expect(card.getByRole("button", { name: "استرجاع النص الأصلي" })).toBeHidden();
   await plan.getByLabel("الاسم الظاهر (عربي)").fill("");
-  await plan.getByRole("button", { name: "حفظ" }).click();
+  await saved(page, plan.getByRole("button", { name: "حفظ" }));
   await clinics.getByLabel("اسم العيادات بالعربية").fill("");
   await page.getByRole("button", { name: "أخّر العيادات" }).click();
   await page.getByRole("button", { name: "أخّر العيادات" }).click();
-  await page.getByRole("button", { name: "حفظ الأنشطة" }).click();
-  await expect(async () => {
-    await page.reload();
-    await expect(page.getByRole("group", { name: "العيادات", exact: true }).getByLabel("اسم العيادات بالعربية")).toHaveValue("");
-    await expect(page.getByRole("form", { name: PLAN }).getByLabel("الاسم الظاهر (عربي)")).toHaveValue("");
-  }).toPass({ timeout: 30000 });
+  await saved(page, page.getByRole("button", { name: "حفظ الأنشطة" }));
+  await page.reload();
+  await expect(page.getByRole("group", { name: "العيادات", exact: true }).getByLabel("اسم العيادات بالعربية")).toHaveValue("");
+  await expect(page.getByRole("form", { name: PLAN }).getByLabel("الاسم الظاهر (عربي)")).toHaveValue("");
 });
