@@ -46,7 +46,7 @@ export function ProductNextSteps({ lang }: { lang: "ar" | "en" }) {
     <h2>{en ? "Choose your next step" : "اختر خطوتك التالية"}</h2>
     <p>{en ? "Review the channels and capacity you need, or ask us to walk through your workflow. The three-day trial starts when you create your account." : "راجع القنوات وسعة الفريق التي تحتاجها، أو اطلب شرحًا يناسب سير عملك. التجربة ثلاثة أيام تبدأ عند إنشاء الحساب."}</p>
     <nav className="legal-links">
-      <Link href={`${en ? "/en" : "/"}#pricing`}>{en ? "Compare plans and fees" : "قارن الباقات والرسوم"}</Link>
+      <Link href={en ? "/en/pricing" : "/pricing"}>{en ? "Compare plans and fees" : "قارن الباقات والرسوم"}</Link>
       <Link href={en ? "/en/contact" : "/contact"}>{en ? "Request a walkthrough" : "اطلب عرضًا توضيحيًا"}</Link>
       <Link href="/signup" data-primary-cta="true">{en ? "Start your free trial" : "ابدأ تجربتك مجانًا"}</Link>
     </nav>

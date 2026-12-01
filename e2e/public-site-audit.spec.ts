@@ -48,7 +48,7 @@ test("mobile notice stays compact and guides are discoverable in both languages"
   await page.getByRole("link", { name: "إدارة واتساب لفريق خدمة العملاء من صندوق واحد", exact: true }).click();
   await expect(page).toHaveURL(/\/solutions\/whatsapp-team-inbox$/);
   await expect(page.locator("h1")).toHaveCount(1);
-  await expect(page.getByRole("link", { name: "قارن الباقات والرسوم" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "قارن الباقات والرسوم" })).toHaveAttribute("href", "/pricing");
   await page.getByRole("link", { name: "English", exact: true }).click();
   await expect(page).toHaveURL(/\/en\/solutions\/whatsapp-team-inbox$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");

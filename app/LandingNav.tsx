@@ -106,7 +106,7 @@ export default function LandingNav({ lang = "ar", anchorBase = "", skipTo, onSwi
           <a href={`${anchorBase}#features`} onClick={close}>{text.features}</a>
           <a href={`${anchorBase}#how`} onClick={close}>{text.how}</a>
           <Link href={lang === "en" ? "/en/solutions" : "/solutions"} onClick={close}>{text.solutions}</Link>
-          <a href={`${anchorBase}#pricing`} onClick={close}>{text.pricing}</a>
+          <Link href={lang === "en" ? "/en/pricing" : "/pricing"} onClick={close}>{text.pricing}</Link>
           <Link href={lang === "en" ? "/en/blog" : "/blog"} onClick={close}>{text.blog}</Link>
           <a href={`${anchorBase}#faq`} onClick={close}>{text.faq}</a>
           <span className={s.mobileLang}>{languageSwitch}</span>
