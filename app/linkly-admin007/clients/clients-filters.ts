@@ -1,5 +1,6 @@
 import type { SubscriptionRow } from "../types";
 import { EXTRA_USER_PRICE, parseTimestamp } from "../utils";
+import { clientGroupLabel, type ClientGroupMap } from "../../../lib/client-groups";
 
 const DAY = 86_400_000;
 
@@ -76,13 +77,13 @@ function csvCell(value: string | number) {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-const CSV_HEADERS = ["العميل", "المالك", "البريد الإلكتروني", "حالة الاشتراك", "الباقة", "دورة الفوترة", "المبلغ", "عدد المستخدمين", "حد المستخدمين", "الفاتورة الشهرية", "المحادثات", "تاريخ التجديد", "تاريخ الانضمام"];
+const CSV_HEADERS = ["العميل", "المالك", "البريد الإلكتروني", "حالة الاشتراك", "الباقة", "دورة الفوترة", "المبلغ", "عدد المستخدمين", "حد المستخدمين", "الفاتورة الشهرية", "المحادثات", "تاريخ التجديد", "تاريخ الانضمام", "التصنيف"];
 
-export function clientsToCsv(clients: SubscriptionRow[]): string {
+export function clientsToCsv(clients: SubscriptionRow[], groups: ClientGroupMap = {}): string {
   const rows = clients.map((client) => [
     client.companyName, client.ownerName, client.ownerEmail, client.status, client.plan, client.billingCycle, client.amount,
     client.employeeCount, client.employeeLimit, client.amount + Math.max(0, client.employeeCount - client.employeeLimit) * EXTRA_USER_PRICE,
-    client.conversationCount, client.renewalAt || "", client.createdAt || ""
+    client.conversationCount, client.renewalAt || "", client.createdAt || "", clientGroupLabel(groups[client.tenantId])
   ]);
   // BOM so Excel opens the Arabic text as UTF-8.
   return `\uFEFF${[CSV_HEADERS, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n")}`;

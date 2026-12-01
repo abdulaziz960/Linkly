@@ -10,19 +10,21 @@ import { Dialog, useConfirm } from "../ds/Dialog";
 import { useToast } from "../ds/Toast";
 import ActionMenu from "../ds/ActionMenu";
 import ChargeDialog from "./ChargeDialog";
+import ClientGroupSelect from "./ClientGroupSelect";
 import Icon from "../ds/Icon";
 import { useQueryFlag } from "../ds/useQueryFlag";
 import { useAdminPermissions } from "../ds/permissions-context";
 import Pagination from "../ds/Pagination";
 import { useSavedViews } from "../ds/useSavedViews";
+import { CLIENT_GROUPS, CLIENT_GROUP_LABELS, NO_CLIENT_GROUP_LABEL, clientGroupLabel, matchesClientGroup, type ClientGroup, type ClientGroupFilter, type ClientGroupMap } from "../../../lib/client-groups";
 import { RENEWAL_FILTER_OPTIONS, USAGE_FILTER_OPTIONS } from "./clients-filter-options";
 import { NO_ADVANCED_FILTERS, clientsToCsv, countAdvancedFilters, deriveClient, matchesAdvanced, paginate, type AdvancedFilters, type RenewalFilter, type UsageFilter } from "./clients-filters";
 import { SORT_OPTIONS, STATUS_FILTERS, clientCounts, filterClients, formatRenewalDate, annualInvoice, invoiceBreakdown, sortClients, type ClientSort, type ClientStatusFilter } from "./clients-data";
 
-type Props = { subscriptions: SubscriptionRow[]; plans: PlanRow[]; generatedAt: number; hiddenCount: number; showingHidden: boolean; logoTenantIds: string[] };
+type Props = { subscriptions: SubscriptionRow[]; plans: PlanRow[]; generatedAt: number; hiddenCount: number; showingHidden: boolean; logoTenantIds: string[]; groups: ClientGroupMap };
 
-type ClientDraft = { company: string; owner: string; ownerEmail: string; plan: string; status: string; renewal: string; amount: string; billingCycle: string };
-type CreatePayload = { company: string; owner: string; ownerEmail: string; plan: string; status: string; renewal: string; amount: number; billingCycle: string };
+type ClientDraft = { company: string; owner: string; ownerEmail: string; plan: string; status: string; renewal: string; amount: string; billingCycle: string; group: ClientGroup | "" };
+type CreatePayload = { company: string; owner: string; ownerEmail: string; plan: string; status: string; renewal: string; amount: number; billingCycle: string; group: ClientGroup | "" };
 type Modal =
   | { kind: "add" }
   | { kind: "limit" | "plan" | "balance" | "charge"; client: SubscriptionRow }
@@ -49,10 +51,10 @@ async function call<T = unknown>(url: string, method: "POST" | "PATCH", body: un
 
 function emptyDraft(plans: PlanRow[]): ClientDraft {
   const first = plans.find((plan) => plan.active === 1);
-  return { company: "", owner: "", ownerEmail: "", plan: first?.name || "", status: "تجربة", renewal: "", amount: String(first?.monthlyPrice ?? 0), billingCycle: "تجربة 3 أيام" };
+  return { company: "", owner: "", ownerEmail: "", plan: first?.name || "", status: "تجربة", renewal: "", amount: String(first?.monthlyPrice ?? 0), billingCycle: "تجربة 3 أيام", group: "" };
 }
 
-export default function ClientsView({ subscriptions, plans, generatedAt, hiddenCount, showingHidden, logoTenantIds }: Props) {
+export default function ClientsView({ subscriptions, plans, generatedAt, hiddenCount, showingHidden, logoTenantIds, groups }: Props) {
   const logoSet = useMemo(() => new Set(logoTenantIds), [logoTenantIds]);
   const router = useRouter();
   const confirm = useConfirm();
@@ -63,13 +65,14 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
   const [status, setStatus] = useState<ClientStatusFilter>("الكل");
   const [sort, setSort] = useState<ClientSort>("recent");
   const [followUpOnly, setFollowUpOnly] = useState(false);
+  const [group, setGroup] = useState<ClientGroupFilter>("all");
   const [advanced, setAdvanced] = useState<AdvancedFilters>(NO_ADVANCED_FILTERS);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
-  const { views, save: saveView, remove: removeView } = useSavedViews<{ query: string; status: ClientStatusFilter; followUpOnly: boolean; advanced: AdvancedFilters }>("linkly_admin_clients_views");
+  const { views, save: saveView, remove: removeView } = useSavedViews<{ query: string; status: ClientStatusFilter; followUpOnly: boolean; advanced: AdvancedFilters; group?: ClientGroupFilter }>("linkly_admin_clients_views");
 
   const [modal, setModal] = useState<Modal>(null);
   const [busy, setBusy] = useState(false);
@@ -94,27 +97,29 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
   const derived = useMemo(() => new Map(subscriptions.map((client) => [client.tenantId, deriveClient(client, generatedAt)])), [subscriptions, generatedAt]);
   const advancedCount = countAdvancedFilters(advanced);
   const visible = useMemo(
-    () => sortClients(filterClients(subscriptions, { query, status, followUpOnly }), sort).filter((client) => matchesAdvanced(client, derived.get(client.tenantId)!, advanced)),
-    [subscriptions, query, status, followUpOnly, sort, advanced, derived]
+    () => sortClients(filterClients(subscriptions, { query, status, followUpOnly }), sort).filter((client) => matchesClientGroup(groups[client.tenantId], group) && matchesAdvanced(client, derived.get(client.tenantId)!, advanced)),
+    [subscriptions, query, status, followUpOnly, sort, advanced, derived, groups, group]
   );
-  const hasFilters = Boolean(query.trim()) || status !== "الكل" || followUpOnly || advancedCount > 0;
+  const hasFilters = Boolean(query.trim()) || status !== "الكل" || followUpOnly || group !== "all" || advancedCount > 0;
+  const groupCount = (filter: ClientGroupFilter) => subscriptions.filter((client) => matchesClientGroup(groups[client.tenantId], filter)).length;
   const paged = useMemo(() => paginate(visible, page, pageSize), [visible, page, pageSize]);
   const planNames = useMemo(() => Array.from(new Set([...plans.map((plan) => plan.name), ...subscriptions.map((client) => client.plan)])).filter(Boolean), [plans, subscriptions]);
   const selectedClients = useMemo(() => subscriptions.filter((client) => selected.has(client.tenantId)), [subscriptions, selected]);
 
   // Back to page 1 whenever the result set changes; selection never outlives its rows.
-  useEffect(() => setPage(1), [query, status, followUpOnly, sort, advanced, pageSize]);
+  useEffect(() => setPage(1), [query, status, followUpOnly, group, sort, advanced, pageSize]);
   useEffect(() => setSelected((current) => new Set([...current].filter((key) => subscriptions.some((client) => client.tenantId === key)))), [subscriptions]);
 
   function clearFilters() {
     setQuery("");
     setStatus("الكل");
     setFollowUpOnly(false);
+    setGroup("all");
     setAdvanced(NO_ADVANCED_FILTERS);
   }
 
   function exportCsv(rows: SubscriptionRow[], label: string) {
-    const blob = new Blob([clientsToCsv(rows)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([clientsToCsv(rows, groups)], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -166,6 +171,17 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
     setBulkBusy(false);
     if (result.ok) toast("success", hidden ? "تم الإخفاء" : "تم الإظهار", `${formatNumber(targets.length)} حساب`);
     else toast("error", "تعذر التنفيذ", result.error);
+    setSelected(new Set());
+    router.refresh();
+  }
+
+  async function assignGroup(targets: SubscriptionRow[], next: ClientGroup) {
+    if (!targets.length) return;
+    setBulkBusy(true);
+    const result = await call("/api/admin/clients/groups", "POST", { tenantIds: targets.map((client) => client.tenantId), group: next });
+    setBulkBusy(false);
+    if (!result.ok) return toast("error", "تعذر تغيير التصنيف", result.error);
+    toast("success", `التصنيف: ${CLIENT_GROUP_LABELS[next]}`, `${formatNumber(targets.length)} عميل`);
     setSelected(new Set());
     router.refresh();
   }
@@ -285,7 +301,8 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
       status: draft.status,
       renewal: draft.renewal,
       amount: Number(draft.amount || 0),
-      billingCycle: draft.billingCycle
+      billingCycle: draft.billingCycle,
+      group: draft.group
     };
     if (subscriptions.some((client) => client.ownerEmail.toLowerCase() === payload.ownerEmail)) {
       return setError("هذا البريد مرتبط بعميل موجود. افتح حسابه بدلًا من إنشاء حساب مكرر.");
@@ -341,6 +358,16 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
             <input className="ds-input" type="search" placeholder="ابحث بالاسم أو البريد الإلكتروني…" aria-label="بحث في العملاء" value={query} onChange={(event) => setQuery(event.target.value)} />
           </div>
           <Segmented
+            label="تصفية حسب التصنيف"
+            value={group}
+            onChange={setGroup}
+            options={[
+              { value: "all", label: `كل العملاء (${formatNumber(subscriptions.length)})` },
+              ...CLIENT_GROUPS.map((value) => ({ value, label: `${CLIENT_GROUP_LABELS[value]} (${formatNumber(groupCount(value))})` })),
+              { value: "none" as const, label: `${NO_CLIENT_GROUP_LABEL} (${formatNumber(groupCount("none"))})` }
+            ]}
+          />
+          <Segmented
             label="تصفية حسب الحالة"
             value={status}
             onChange={setStatus}
@@ -389,7 +416,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
               <Button variant="ghost" disabled={!hasFilters} onClick={clearFilters}>مسح كل الفلاتر</Button>
               <Button variant="outline" disabled={!hasFilters} onClick={() => {
                 const name = window.prompt("اسم العرض المحفوظ:");
-                if (name?.trim()) { saveView(name.trim(), { query, status, followUpOnly, advanced }); toast("success", "تم حفظ العرض", name.trim()); }
+                if (name?.trim()) { saveView(name.trim(), { query, status, followUpOnly, advanced, group }); toast("success", "تم حفظ العرض", name.trim()); }
               }}>حفظ كعرض</Button>
             </div>
             {views.length ? (
@@ -398,7 +425,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
                 <div className="ds-chip-row">
                   {views.map((view) => (
                     <span key={view.id} className="ds-chip" style={{ paddingInlineEnd: 4 }}>
-                      <button type="button" style={{ all: "unset", cursor: "pointer" }} onClick={() => { setQuery(view.filters.query); setStatus(view.filters.status); setFollowUpOnly(view.filters.followUpOnly); setAdvanced(view.filters.advanced); }}>{view.name}</button>
+                      <button type="button" style={{ all: "unset", cursor: "pointer" }} onClick={() => { setQuery(view.filters.query); setStatus(view.filters.status); setFollowUpOnly(view.filters.followUpOnly); setAdvanced(view.filters.advanced); setGroup(view.filters.group ?? "all"); }}>{view.name}</button>
                       <button type="button" className="ds-icon-btn" style={{ width: 24, height: 24 }} aria-label={`حذف العرض ${view.name}`} onClick={() => removeView(view.id)}><Icon name="x" size={13} /></button>
                     </span>
                   ))}
@@ -416,6 +443,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
             <Button variant="outline" loading={bulkBusy} disabled={!selectedClients.some((client) => client.status === "متوقف")} onClick={() => bulkSetStatus(selectedClients.filter((client) => client.status === "متوقف"), "نشط")}>تفعيل</Button>
             <Button variant="danger" loading={bulkBusy} disabled={!selectedClients.some((client) => client.status !== "متوقف")} onClick={() => bulkSetStatus(selectedClients.filter((client) => client.status !== "متوقف"), "متوقف")}>تعطيل</Button>
             {can("clients") ? <Button variant="outline" loading={bulkBusy} onClick={() => bulkSetHidden(selectedClients, !showingHidden)}>{showingHidden ? "إظهار في القوائم" : "إخفاء من القوائم"}</Button> : null}
+            {CLIENT_GROUPS.map((value) => <Button key={value} variant="outline" loading={bulkBusy} onClick={() => assignGroup(selectedClients, value)}>تصنيف: {CLIENT_GROUP_LABELS[value]}</Button>)}
             <Button variant="ghost" onClick={() => setSelected(new Set())}>إلغاء التحديد</Button>
           </div>
         ) : null}
@@ -431,7 +459,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
           />
         ) : (
           <div className="ds-table-wrap">
-            <table className="ds-table">
+            <table className="ds-table ds-table-dense">
               <thead>
                 <tr>
                   <th scope="col" className="ds-table-check">
@@ -444,6 +472,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
                     />
                   </th>
                   <th scope="col">العميل</th>
+                  <th scope="col">التصنيف</th>
                   <th scope="col">الحالة</th>
                   <th scope="col">الباقة</th>
                   <th scope="col">المستخدمون</th>
@@ -470,6 +499,9 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
                             <span>{client.ownerName} · <bdi dir="ltr">{client.ownerEmail}</bdi></span>
                           </div>
                         </div>
+                      </td>
+                      <td data-label="التصنيف">
+                        <ClientGroupSelect key={`${client.tenantId}-${groups[client.tenantId] ?? ""}`} tenantId={client.tenantId} group={groups[client.tenantId] ?? ""} label={`تصنيف ${client.companyName}`} compact />
                       </td>
                       <td data-label="الحالة"><Badge tone={STATUS_TONE[client.status] ?? "neutral"}>{client.status}</Badge></td>
                       <td data-label="الباقة">
@@ -584,6 +616,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
               <dt style={{ color: "var(--ds-text-muted)" }}>السعر</dt><dd style={{ margin: 0, fontWeight: 700 }}>{formatNumber(review.amount)} ر.س</dd>
               <dt style={{ color: "var(--ds-text-muted)" }}>الفوترة</dt><dd style={{ margin: 0, fontWeight: 700 }}>{review.billingCycle}</dd>
               <dt style={{ color: "var(--ds-text-muted)" }}>التجديد</dt><dd style={{ margin: 0, fontWeight: 700 }}>{review.renewal || "بعد 3 أيام افتراضيًا"}</dd>
+              <dt style={{ color: "var(--ds-text-muted)" }}>التصنيف</dt><dd style={{ margin: 0, fontWeight: 700 }}>{clientGroupLabel(review.group || undefined)}</dd>
             </dl>
             {error ? <p className="ds-field-error" role="alert"><Icon name="alert" size={14} />{error}</p> : null}
           </div>
@@ -592,6 +625,13 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
             <label className="ds-field">اسم الشركة / العميل<input data-autofocus className="ds-input" required placeholder="مثال: متجر الرياض" value={draft.company} onChange={(event) => setField("company", event.target.value)} /></label>
             <label className="ds-field">اسم صاحب الحساب<input className="ds-input" required value={draft.owner} onChange={(event) => setField("owner", event.target.value)} /></label>
             <label className="ds-field">البريد الإلكتروني لصاحب الحساب<input className="ds-input" type="email" dir="ltr" required placeholder="owner@example.com" value={draft.ownerEmail} onChange={(event) => setField("ownerEmail", event.target.value)} /></label>
+            <label className="ds-field">
+              التصنيف
+              <select className="ds-select" required value={draft.group} onChange={(event) => setField("group", event.target.value as ClientGroup | "")}>
+                <option value="" disabled>اختر التصنيف</option>
+                {CLIENT_GROUPS.map((value) => <option key={value} value={value}>{CLIENT_GROUP_LABELS[value]}</option>)}
+              </select>
+            </label>
             <label className="ds-field">
               الباقة
               <select className="ds-select" value={draft.plan} onChange={(event) => { setField("plan", event.target.value); setField("amount", String(plans.find((plan) => plan.name === event.target.value)?.monthlyPrice ?? 0)); }}>

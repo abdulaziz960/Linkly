@@ -40,6 +40,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "update-plan": "تعديل باقة",
   "edit-client-employee": "تعديل موظف لدى عميل",
   "invite-platform-admin": "دعوة عضو للفريق",
+  "set-client-group": "تغيير تصنيف عملاء",
   "hide-clients": "إخفاء عملاء من القوائم",
   "unhide-clients": "إظهار عملاء مخفيين",
   "revoke-platform-admin": "إزالة صلاحية عضو",

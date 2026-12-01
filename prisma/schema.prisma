@@ -1563,6 +1563,16 @@ model AdminHiddenClient {
   @@map("admin_hidden_clients")
 }
 
+// How the platform team classifies a client (see lib/admin-client-groups.ts).
+model AdminClientGroup {
+  tenantId    String @id @map("tenant_id")
+  clientGroup String @map("client_group")
+  updatedAt   String @map("updated_at")
+  updatedBy   String @default("") @map("updated_by")
+
+  @@map("admin_client_groups")
+}
+
 model EmailUsageDay {
   day  String @id
   sent Int    @default(0)

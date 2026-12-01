@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { requirePlatformAdmin } from "../../../../lib/admin-auth";
 import { createTenantWithSubscription, getSubscriptions } from "../../../../lib/subscriptions";
 import { recordAdminAction } from "../../../../lib/admin-audit";
+import { setClientGroup } from "../../../../lib/admin-client-groups";
+import { isClientGroup } from "../../../../lib/client-groups";
 import { jsonError, jsonOk } from "../../_utils/json";
 import { isTrustedOrigin } from "../../../../lib/origin-guard";
 import { isValidRenewalAt } from "../../../../lib/subscription-access";
@@ -30,6 +32,7 @@ export async function POST(request: NextRequest) {
     renewal?: string;
     amount?: number;
     billingCycle?: string;
+    group?: unknown;
   };
 
   const company = body.company?.trim();
@@ -60,6 +63,10 @@ export async function POST(request: NextRequest) {
       adminName: admin.name
     });
 
+    if (subscription && isClientGroup(body.group)) {
+      // The account already exists at this point: a failure here must not report the creation itself as failed.
+      await setClientGroup([subscription.tenantId], body.group, admin.name).catch((error) => console.error("Could not classify the new client", error));
+    }
     await recordAdminAction(admin, "create-client", { type: "tenant", id: subscription?.tenantId || "" }, JSON.stringify({ company, plan, status, amount }));
     return jsonOk({ subscription, inviteDelivery });
   } catch (error) {

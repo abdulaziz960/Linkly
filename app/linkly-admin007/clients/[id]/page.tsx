@@ -22,6 +22,8 @@ import { formatRenewalDate } from "../clients-data";
 import { LOG_TONE, PAYMENT_TONE, billingSummary, newestFirst } from "./profile-data";
 import { guardPage } from "../../guard";
 import CompanyNameEditor from "./CompanyNameEditor";
+import ClientGroupSelect from "../ClientGroupSelect";
+import { getClientGroups } from "../../../../lib/admin-client-groups";
 import ClientTaxProfileEditor from "./ClientTaxProfileEditor";
 import ClientNextPlanEditor from "./ClientNextPlanEditor";
 import { annualInvoice } from "../clients-data";
@@ -175,6 +177,7 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
           <p>{client.ownerName} · <bdi dir="ltr">{client.ownerEmail}</bdi></p>
         </div>
         <div className="ds-section-actions">
+          <ClientGroupSelect tenantId={client.tenantId} group={(await getClientGroups())[client.tenantId] ?? ""} label="تصنيف العميل" prefix="التصنيف: " />
           <CompanyNameEditor tenantId={client.tenantId} companyName={client.companyName} />
           {onTrial ? (storeManagedTrial ? <Badge tone="neutral">التجربة تُدار من منصة المتجر</Badge> : <ClientTrialExtension tenantId={client.tenantId} />)
             : <ClientSubscriptionEditor tenantId={client.tenantId} plan={client.plan} currentCycle={client.billingCycle} renewalAt={client.renewalAt} amount={client.amount} planMonthlyPrice={planRow?.monthlyPrice ?? 0} agreed={agreedPriceOf(client)} />}
