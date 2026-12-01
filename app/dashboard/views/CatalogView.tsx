@@ -1,5 +1,8 @@
 "use client";
 
+import { usePlanAccess } from "../plan-access-context";
+import { SMALL_ORG_PLAN } from "../../../lib/plan-access";
+import { planDisplayName } from "../../../lib/plan-features";
 import { confirmDialog } from "../../../lib/ui-dialogs";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -120,8 +123,21 @@ async function resizeToJpeg(file: File, maxSide = 1024, maxChars = 1.2 * 1024 * 
   return dataUrl;
 }
 
+/** A catalog part the current package does not include. */
+function LockedExtra({ title }: { title: string }) {
+  const { t, language } = useLanguage();
+  return (
+    <div className="panel" role="status" style={{ padding: 20, display: "grid", gap: 12, justifyItems: "start" }}>
+      <h2 style={{ margin: 0 }}>{title}</h2>
+      <p style={{ margin: 0 }}>{t("هذه الميزة متاحة بدءًا من", "This feature is available from the")} <b>{planDisplayName(SMALL_ORG_PLAN, language)}</b>.</p>
+      <a className="btn primary" href="/billing" style={{ textDecoration: "none" }}>{t("ترقية الباقة", "Upgrade")}</a>
+    </div>
+  );
+}
+
 export default function CatalogView() {
   const { t, language } = useLanguage();
+  const { blockedExtras } = usePlanAccess().access;
   const [optionsFor, setOptionsFor] = useState<{ id: string; name: string } | null>(null);
   const [tab, setTab] = useState<"products" | "categories" | "orders" | "daily" | "shipping" | "discounts" | "loyalty" | "settings">("products");
   const [products, setProducts] = useState<Product[]>([]);
@@ -654,13 +670,13 @@ export default function CatalogView() {
         </div>
       ) : null}
 
-      {tab === "daily" ? <DailyReportPanel /> : null}
+      {tab === "daily" ? (blockedExtras.includes("dailyClosing") ? <LockedExtra title={t("إقفال اليوم وورديات الكاشير", "Daily closing and cashier shifts")} /> : <DailyReportPanel />) : null}
 
       {tab === "shipping" ? <><PickupSettingsCard /><ShippingPanel /></> : null}
 
       {tab === "discounts" ? <DiscountCodesPanel zidConnected={Boolean(settings?.zidConnected)} /> : null}
 
-      {tab === "loyalty" ? <LoyaltyPanel /> : null}
+      {tab === "loyalty" ? (blockedExtras.includes("loyalty") ? <LockedExtra title={t("برنامج الولاء", "Loyalty program")} /> : <LoyaltyPanel />) : null}
 
       {optionsFor ? <ProductOptionsEditor productId={optionsFor.id} productName={optionsFor.name} onClose={() => setOptionsFor(null)} /> : null}
 

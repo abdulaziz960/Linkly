@@ -6,6 +6,8 @@ import { SELLABLE_BILLING_CYCLES, agreedPrice, agreedPriceOf, isSamePlanRenewalT
 import { cycleSavings, cycleSavingsLabel, formatPrice, perMonthPrice, cycleBilledNote, cyclePriceSuffix, cycleSaveBadge, cycleTabLabel } from "../../lib/billing-cycle-copy";
 import { planFeatures, getPlanDisplayItems } from "../../lib/plan-features";
 import { useBillingCycle } from "../useBillingCycle";
+import { activityPlanItems } from "../../lib/activity-pricing";
+import type { BusinessActivity } from "../../lib/business-activity";
 import { formatUsd, shopifyPriceForCycle } from "../../lib/shopify-pricing";
 import { CYCLE_MONTHS } from "../../lib/billing-pricing";
 
@@ -66,7 +68,7 @@ const copy = {
   }
 } as const;
 
-export default function BillingClient({ plans, currentPlan, currentSubscription = null, lang = "ar", isTestMode, shopifyPrices = null }: { plans: Plan[]; currentPlan: string; currentSubscription?: { plan?: string; status?: string; renewalAt?: string; billingCycle?: string; customPrice?: number; customPriceCycle?: string; customPricePlan?: string } | null; lang?: "ar" | "en"; isTestMode: boolean; shopifyPrices?: Record<string, number> | null }) {
+export default function BillingClient({ plans, currentPlan, currentSubscription = null, lang = "ar", isTestMode, shopifyPrices = null, activity = null }: { plans: Plan[]; currentPlan: string; currentSubscription?: { plan?: string; status?: string; renewalAt?: string; billingCycle?: string; customPrice?: number; customPriceCycle?: string; customPricePlan?: string } | null; lang?: "ar" | "en"; isTestMode: boolean; shopifyPrices?: Record<string, number> | null; activity?: BusinessActivity | null }) {
   const text = copy[lang];
   // A trial has nothing to upgrade or renew: every plan is a first subscription.
   const onTrial = currentSubscription?.status === "تجربة";
@@ -98,7 +100,8 @@ export default function BillingClient({ plans, currentPlan, currentSubscription 
       const agreedNow = currentPlan === plan.name && !shopifyPrices ? agreedPrice(agreedPriceOf(currentSubscription), plan.name, billingCycle) : null;
       const cycleTotal = agreedNow ?? priceForCycle(plan.monthlyPrice, billingCycle);
       const displayedPrice = perMonthPrice(cycleTotal, billingCycle);
-      const items = getPlanDisplayItems(plan, lang);
+      // A business sees its packages described for it, exactly as the pricing page described them.
+      const items = activity ? activityPlanItems(activity, plan, lang) : getPlanDisplayItems(plan, lang);
       const featured = Boolean(planFeatures[plan.name]?.featured);
       const isCurrent = currentPlan === plan.name;
       const renewalTooEarly = isCurrent && isSamePlanRenewalTooEarly(currentSubscription, plan.name, billingCycle);

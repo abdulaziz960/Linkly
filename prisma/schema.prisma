@@ -1573,6 +1573,16 @@ model AdminClientGroup {
   @@map("admin_client_groups")
 }
 
+// The kind of business a workspace is, which shapes its packages (see lib/business-activity.ts).
+model TenantActivity {
+  tenantId  String @id @map("tenant_id")
+  activity  String
+  updatedAt String @map("updated_at")
+  updatedBy String @default("") @map("updated_by")
+
+  @@map("tenant_activity")
+}
+
 model EmailUsageDay {
   day  String @id
   sent Int    @default(0)

@@ -2,6 +2,7 @@
 // day by Cloud Scheduler, late evening Saudi time). A day with no sales sends nothing; each day is sent once per workspace.
 // (A WhatsApp message to the owner would need a Meta-approved template, so it is not used.)
 
+import { catalogExtraBlockedMessage } from "./plan-access-server";
 import { prisma } from "./prisma";
 import { ensureCatalogSchema } from "./catalog-schema";
 import { dailyReport, dayRange, todayInRiyadh, type DailyReport } from "./catalog-daily-report";
@@ -9,6 +10,8 @@ import { logAdminAction } from "./subscriptions";
 
 export async function getSummaryEnabled(tenantId: string): Promise<boolean> {
   await ensureCatalogSchema();
+  // The daily summary is part of daily closing.
+  if (await catalogExtraBlockedMessage(tenantId, "dailyClosing")) return false;
   const rows = await prisma.$queryRaw<Array<{ enabled: number | bigint }>>`SELECT enabled FROM catalog_daily_summary_settings WHERE tenant_id = ${tenantId} LIMIT 1`;
   return rows[0] ? Number(rows[0].enabled) === 1 : true;
 }

@@ -40,6 +40,7 @@ export async function installFromShopify(shop: string, code: string, origin: str
     companyName: info.name,
     ownerName: info.owner,
     ownerEmail: info.email,
+    businessType: "ecommerce",
     plan: LARGE_ORG_PLAN,
     status: "تجربة",
     amount: 0,

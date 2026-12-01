@@ -102,6 +102,7 @@ const TEMPLATES: Record<string, Template> = {
   "update-discount-code": { title: (a) => `عدّل ${a} كود خصم`, tone: "info" },
   "delete-discount-code": { title: (a) => `حذف ${a} كود خصم`, tone: "danger" },
   "invite-platform-admin": { title: (a) => `دعا ${a} عضوًا جديدًا إلى فريق المنصة`, tone: "info" },
+  "set-client-activity": { title: (a) => `غيّر ${a} نشاط أحد العملاء`, tone: "warning" },
   "set-client-group": { title: (a) => `غيّر ${a} تصنيف عملاء`, tone: "info" },
   "hide-clients": { title: (a) => `أخفى ${a} عملاء من قوائم لوحة الإدارة`, tone: "neutral" },
   "unhide-clients": { title: (a) => `أعاد ${a} إظهار عملاء في قوائم لوحة الإدارة`, tone: "neutral" },

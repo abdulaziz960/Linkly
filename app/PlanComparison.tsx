@@ -1,10 +1,12 @@
 import VatNote from "./VatNote";
-import { CHANNEL_CAPABILITY, COMPARISON_ROWS, channelCell, liveCell, orderComparisonPlans, type ComparisonCell, type ComparisonPlan } from "../lib/plan-comparison";
+import { CHANNEL_CAPABILITY, COMPARISON_ROWS, channelCell, liveCell, orderComparisonPlans, type ComparisonCell, type ComparisonPlan, type ComparisonRow } from "../lib/plan-comparison";
+import { PLAN_ORDER } from "../lib/plan-access";
 import { planFeatures } from "../lib/plan-features";
 import ComparisonPrice from "./ComparisonPrice";
 import s from "./PlanComparison.module.css";
 
-type Props = { plans: Array<ComparisonPlan & { id: string }>; lang: "ar" | "en" };
+/** `rows` replaces the general table (a business activity's own table, lib/activity-pricing.ts). */
+type Props = { plans: Array<ComparisonPlan & { id: string }>; lang: "ar" | "en"; rows?: ComparisonRow[] };
 
 const copy = {
   ar: { title: "قارن بين الباقات والمزايا", sub: "كل ما تتضمنه كل باقة، في مكان واحد.", open: "عرض المقارنة الكاملة بين الباقات", close: "إخفاء المقارنة", swipe: "اسحب الجدول جانبيًا لرؤية كل الباقات", feature: "الميزة", included: "مشمول", notIncluded: "غير مشمول", onRequest: "حسب الطلب" },
@@ -19,7 +21,7 @@ function Cell({ cell, lang }: { cell: ComparisonCell; lang: "ar" | "en" }) {
 }
 
 /** Feature-by-plan comparison table for the landing page (rows come from lib/plan-comparison.ts; numbers from the live plans). Collapsed by default so the plan cards stay the summary. */
-export default function PlanComparison({ plans, lang }: Props) {
+export default function PlanComparison({ plans, lang, rows = COMPARISON_ROWS }: Props) {
   const text = copy[lang];
   const ordered = orderComparisonPlans(plans);
   if (ordered.length < 2) return null;
@@ -48,7 +50,7 @@ export default function PlanComparison({ plans, lang }: Props) {
             </tr>
           </thead>
           <tbody>
-            {COMPARISON_ROWS.map((row) => row.heading ? (
+            {rows.map((row) => row.heading ? (
               <tr key={row.en} className={s.group}><th colSpan={ordered.length + 1} scope="colgroup">{row[lang]}</th></tr>
             ) : (
               <tr key={row.en}>
@@ -56,9 +58,9 @@ export default function PlanComparison({ plans, lang }: Props) {
                   {row[lang]}
                   {row.channel && CHANNEL_CAPABILITY[row.channel] ? <small className={s.capability}>{CHANNEL_CAPABILITY[row.channel]![lang]}</small> : null}
                 </th>
-                {ordered.map((plan, index) => (
+                {ordered.map((plan) => (
                   <td key={plan.id} className={planFeatures[plan.name]?.featured ? s.featured : undefined}>
-                    <Cell cell={row.channel ? channelCell(row.channel, plan) : row.live ? liveCell(row.live, plan) : row.cells?.[index] ?? false} lang={lang} />
+                    <Cell cell={row.channel ? channelCell(row.channel, plan) : row.live ? liveCell(row.live, plan) : row.cells?.[PLAN_ORDER.indexOf(plan.name)] ?? false} lang={lang} />
                   </td>
                 ))}
               </tr>

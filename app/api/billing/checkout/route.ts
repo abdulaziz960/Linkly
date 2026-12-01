@@ -15,6 +15,8 @@ import { reservePromoCodeUsage, releasePromoCodeUsage, promoCodeErrorMessage, ty
 import { isSallaBilled } from "../../../../lib/salla-billing";
 import { isShopifyBilled, startShopifyCheckout } from "../../../../lib/shopify-billing";
 import { getAppOrigin } from "../../../../lib/app-url";
+import { activityStartMessage, isPlanOpenForActivity } from "../../../../lib/business-activity";
+import { getTenantActivity } from "../../../../lib/tenant-activity";
 
 export const runtime = "nodejs";
 
@@ -35,6 +37,9 @@ export async function POST(request: NextRequest) {
   if (!plan) return NextResponse.json({ error: "الباقة غير موجودة" }, { status: 404 });
   // Quote-based plan ("صمم باقتك"): only its existing subscribers can renew it here.
   if (planFeatures[plan.name]?.custom && subscription?.plan !== plan.name) return NextResponse.json({ error: "هذه الباقة بعرض سعر خاص، تواصل معنا لتصميم باقتك" }, { status: 400 });
+  // A package below where this kind of business starts is not sold to it (the one already subscribed to stays renewable).
+  const activity = await getTenantActivity(user.tenantId);
+  if (activity && subscription?.plan !== plan.name && !isPlanOpenForActivity(plan.name, activity)) return NextResponse.json({ error: activityStartMessage(activity) }, { status: 400 });
   if (plan.monthlyPrice < 1) return NextResponse.json({ error: "سعر الباقة غير صالح" }, { status: 400 });
   // Same plan, same cycle, still paid up for more than the renewal window:
   // a second payment would only stack on the first. Renewal opens shortly

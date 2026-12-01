@@ -82,7 +82,7 @@ function AnimatedPrice({ value }: { value: number }) {
   );
 }
 
-export default function PricingPlanGrid({ plans, lang = "ar" }: { plans: readonly Plan[]; lang?: "ar" | "en" }) {
+export default function PricingPlanGrid({ plans, lang = "ar", activity }: { plans: readonly Plan[]; lang?: "ar" | "en"; activity?: string }) {
   const { billingCycle, chooseBillingCycle } = useBillingCycle();
   const text = copy[lang];
   const cycleIndex = SELLABLE_BILLING_CYCLES.indexOf(billingCycle);
@@ -142,7 +142,7 @@ export default function PricingPlanGrid({ plans, lang = "ar" }: { plans: readonl
           <summary><span className={c.pgMoreOpen}>{text.more(p.items.length - VISIBLE_ITEMS)}</span><span className={c.pgMoreClose}>{text.less}</span></summary>
           <ul>{p.items.slice(VISIBLE_ITEMS).map((item) => <li key={item}><span className={c.pgCheck} aria-hidden="true">✓</span>{item}</li>)}</ul>
         </details> : null}
-        <Link className={`${featured ? s.primaryLarge : s.planButton} ${c.pgCta}`} href={p.custom ? (lang === "en" ? "/en/contact" : "/contact") : `/signup?plan=${encodeURIComponent(p.id)}${multiMonth ? `&billing=${CYCLE_SLUGS[billingCycle]}` : ""}`}>{p.cta}</Link>
+        <Link className={`${featured ? s.primaryLarge : s.planButton} ${c.pgCta}`} href={p.custom ? (lang === "en" ? "/en/contact" : "/contact") : `/signup?plan=${encodeURIComponent(p.id)}${multiMonth ? `&billing=${CYCLE_SLUGS[billingCycle]}` : ""}${activity ? `&activity=${activity}` : ""}`}>{p.cta}</Link>
       </article>;
     })}</div>
     <VatNote lang={lang} />

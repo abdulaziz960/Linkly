@@ -8,8 +8,7 @@ import LandingNav from "../LandingNav";
 import MobileCtaVisibility from "../MobileCtaVisibility";
 import HtmlLangSync from "../HtmlLangSync";
 import WhatsAppCta from "../WhatsAppCta";
-import PricingPlanGrid from "../PricingPlanGrid";
-import PlanComparison from "../PlanComparison";
+import PricingByActivity from "../PricingByActivity";
 import PricingNotes from "../PricingNotes";
 import s from "../page.module.css";
 import c from "../landing/landing.module.css";
@@ -18,7 +17,7 @@ import HeroScene from "../landing/HeroScene";
 import ProductStory from "../landing/ProductStory";
 import ChannelHub from "../landing/ChannelHub";
 import HowJourney from "../landing/HowJourney";
-import { planFeatures, getPlanDisplayItems } from "../../lib/plan-features";
+import { planFeatures } from "../../lib/plan-features";
 import { getActivePlansForLanding } from "../../lib/plans";
 import { getFaqs } from "../../lib/faq-store";
 import JsonLd from "../JsonLd";
@@ -63,32 +62,9 @@ const channelDescriptions = {
   email: "Connect Gmail to send and receive.",
   tiktok: "Coming soon: TikTok messaging is waiting for TikTok's approval of its messaging API. Conversion events for TikTok ads are available on the Large Enterprises plan."
 };
-// CTA text stays page-local; name/audience/items/featured come from
-// lib/plan-features.ts, the same source app/billing/BillingClient.tsx reads.
-const planCta: Record<string, string> = {
-  "باقة الأفراد": "Start the trial",
-  "الباقة العادية": "Try the Regular plan",
-  "باقة المؤسسات الصغيرة": "Try the Small Enterprises plan",
-  "باقة المؤسسات الكبيرة": "Try the Large Enterprises plan",
-  "باقة الشركات": "Contact us"
-};
-
 function Check() { return <span className={s.check} aria-hidden="true">✓</span>; }
 export default async function EnglishHomePage() {
   const [faqs, dbPlans] = await Promise.all([getFaqs("en"), getActivePlansForLanding()]);
-  const plans = dbPlans.map((plan) => {
-    const features = planFeatures[plan.name];
-    return {
-      id: plan.id,
-      name: features?.shortName.en ?? plan.name,
-      price: String(plan.monthlyPrice),
-      audience: features?.audience.en ?? "A flexible plan that fits your team's needs.",
-      cta: planCta[plan.name] ?? "Start the trial",
-      featured: features?.featured,
-      custom: features?.custom,
-      items: getPlanDisplayItems(plan, "en")
-    };
-  });
   const prices = dbPlans.filter((plan) => !planFeatures[plan.name]?.custom).map((plan) => plan.monthlyPrice).filter((price) => price > 0);
   const lowPrice = prices.length ? String(Math.min(...prices)) : "199";
   const highPrice = prices.length ? String(Math.max(...prices)) : "1599";
@@ -112,8 +88,7 @@ export default async function EnglishHomePage() {
     <section className={`${s.section} ${c.howSection}`} id="how"><Intro title="Get started in four steps" copy="A clear path from creating your account to your team's first managed conversation."/><HowJourney lang="en" steps={howSteps} /></section>
     <section className={`${s.section} ${s.useCases}`}><Intro title="From the first inquiry to a served customer" /><div>{[["↗", "Sales", "A customer comes in from WhatsApp or Instagram, gets assigned to a sales rep, and their next step is saved.", "Lead → Assign → Follow up"], ["◎", "Customer service", "An inquiry or complaint lands in the inbox and moves to the right team with full context.", "Message → Team → Resolve"], ["⌁", "Operations & follow-up", "Rules, quick replies and business hours cut delays and keep the experience consistent.", "Rule → Action → Measure"]].map((x) => <article key={x[1]}><h3>{x[1]}</h3><p>{x[2]}</p><small dir="ltr">{x[3]}</small></article>)}</div></section>
     <section className={`${s.section} ${s.security}`}><Intro title="Your customers' data deserves business-grade protection" copy="Protection is a core part of the product, from signing in to connecting your channels."/><div>{[["01", "Encrypted connection secrets", "Channel and integration tokens and keys are stored encrypted and never shown in full in the interface."], ["02", "Role-based permissions", "Decide what each employee can see and do based on their role in the team."], ["03", "Message source verification", "We check the signature of incoming requests from connected platforms before accepting them."], ["04", "Secure passwords and sessions", "Passwords are stored as a one-way hash (scrypt), never as text; sessions are time-limited, with optional two-step verification."]].map((x) => <article key={x[0]}><div><h3>{x[1]}</h3><p>{x[2]}</p></div></article>)}</div></section>
-    <section className={`${s.section} ${s.pricing}`} id="pricing"><Intro title="A clear plan for every stage of your team's growth" copy="Start with the free trial first, then choose the capacity and tools that fit how you work."/><PricingPlanGrid plans={plans} lang="en"/>
-      <PlanComparison plans={dbPlans} lang="en"/>
+    <section className={`${s.section} ${s.pricing}`} id="pricing"><Intro title="A clear plan for every stage of your team's growth" copy="Start with the free trial first, then choose the capacity and tools that fit how you work."/><PricingByActivity plans={dbPlans} lang="en"/>
       <PricingNotes lang="en"/>
       <div className={`${s.metaSetup}`}><span className={s.metaSetupGlow} aria-hidden="true"/><div className={s.metaSetupBadge}><b>500</b><span>SAR<br/>one time</span></div><div className={s.metaSetupBody}><h2>Don't have a Facebook account or Meta Business Manager?</h2><p>We set up the account and connect WhatsApp Business for you, end to end — an optional add-on. <Link className={s.metaSetupLink} href="/en/contact">See details</Link></p><p className={s.metaSetupNote}>The service fee is paid once and doesn't include Meta fees or any third-party provider fees, if any.</p></div></div>
     </section>

@@ -11,8 +11,14 @@
 import { allViewKeys } from "./permissions";
 import { CHANNEL_CATALOG, channelLabel, isValidChannelKey, parseAllowedChannels, type AllowedChannels, type ChannelKey } from "./channel-catalog";
 import type { ViewKey } from "../app/dashboard/types";
+import type { BusinessActivity } from "./business-activity";
 
-export type PlanLimitKind = "teams" | "products" | "branches" | "kbEntries";
+/** The last three are only ever capped by a business activity (lib/business-activity.ts); no plan caps them itself. */
+export type PlanLimitKind = "teams" | "products" | "branches" | "kbEntries" | "doctors" | "clinicBranches" | "projects";
+
+/** Parts of the catalog a package can include or not, apart from the catalog itself. */
+export type CatalogExtra = "loyalty" | "dailyClosing";
+const ANY_SIZE = { doctors: null, clinicBranches: null, projects: null } as const;
 
 /** Ad platforms Linkly can send conversion events to. */
 export type AdEventPlatform = "meta" | "snapchat" | "tiktok";
@@ -80,7 +86,7 @@ export const RESTRICTED_PLANS: Record<string, PlanRestriction> = {
     basicReports: true,
     // A single-user plan has nobody to escalate to.
     escalation: false,
-    limits: { teams: 0, products: 0, branches: 0, kbEntries: 0 },
+    limits: { teams: 0, products: 0, branches: 0, kbEntries: 0, ...ANY_SIZE },
     recurringCampaigns: false,
     advancedSegments: false,
     reportsExcel: false,
@@ -95,7 +101,7 @@ export const RESTRICTED_PLANS: Record<string, PlanRestriction> = {
     basicReports: true,
     // Fixed 30-minute escalation: the settings live in Automations, which this plan doesn't have.
     escalation: true,
-    limits: { teams: 2, products: 0, branches: 30, kbEntries: 0 },
+    limits: { teams: 2, products: 0, branches: 30, kbEntries: 0, ...ANY_SIZE },
     recurringCampaigns: false,
     advancedSegments: false,
     reportsExcel: false,
@@ -109,7 +115,7 @@ export const RESTRICTED_PLANS: Record<string, PlanRestriction> = {
     botMaxSteps: null,
     basicReports: false,
     escalation: true,
-    limits: { teams: null, products: 0, branches: 65, kbEntries: 50 },
+    limits: { teams: null, products: 0, branches: 65, kbEntries: 50, ...ANY_SIZE },
     recurringCampaigns: true,
     advancedSegments: true,
     reportsExcel: false,
@@ -123,7 +129,7 @@ export const RESTRICTED_PLANS: Record<string, PlanRestriction> = {
     botMaxSteps: null,
     basicReports: false,
     escalation: true,
-    limits: { teams: null, products: 300, branches: 100, kbEntries: 200 },
+    limits: { teams: null, products: 300, branches: 100, kbEntries: 200, ...ANY_SIZE },
     recurringCampaigns: true,
     advancedSegments: true,
     reportsExcel: true,
@@ -220,7 +226,7 @@ export const GRANT_FEATURE_LABELS: Record<GrantFeature, { ar: string; en: string
   storeIntegrations: { ar: "ربط المتاجر (سلة وزد وشوبيفاي)", en: "Store integrations (Salla and Zid, plus Shopify)" }
 };
 
-export const LIMIT_KIND_LABELS: Record<PlanLimitKind, string> = { teams: "عدد الفرق", products: "عدد المنتجات", branches: "عدد الفروع", kbEntries: "مدخلات قاعدة المعرفة" };
+export const LIMIT_KIND_LABELS: Record<PlanLimitKind, string> = { teams: "عدد الفرق", products: "عدد المنتجات", branches: "عدد الفروع", kbEntries: "مدخلات قاعدة المعرفة", doctors: "عدد الأطباء", clinicBranches: "عدد فروع العيادة", projects: "عدد المشاريع العقارية" };
 
 export const GRANT_NUMBERS = ["botMaxSteps", "aiDaily", "aiMonthly", "escalationMinutes"] as const;
 export type GrantNumber = typeof GRANT_NUMBERS[number];
@@ -243,6 +249,14 @@ export type Grants = {
   limits: LimitGrants;
   /** Custom numbers that replace the plan's (bot steps, AI limits, escalation minutes). */
   numbers: Partial<Record<GrantNumber, number>>;
+  // The rest comes from the workspace's business activity (lib/business-activity.ts) and is never stored.
+  activity?: BusinessActivity;
+  /** Sections this kind of business does not see. */
+  hidden?: ViewKey[];
+  /** Stores it may link whatever its plan says. */
+  stores?: StoreName[];
+  /** Catalog parts its package does not include. */
+  blocked?: CatalogExtra[];
 };
 export const NO_GRANTS: Grants = { views: [], features: [], channels: [], limits: {}, numbers: {} };
 
@@ -322,7 +336,7 @@ export function planLimit(planName: string | null | undefined, kind: PlanLimitKi
   return getPlanRestriction(planName)?.limits[kind] ?? null;
 }
 
-const LIMIT_LABELS: Record<PlanLimitKind, string> = { teams: "الفرق", products: "المنتجات", branches: "الفروع", kbEntries: "مدخلات قاعدة المعرفة" };
+const LIMIT_LABELS: Record<PlanLimitKind, string> = { teams: "الفرق", products: "المنتجات", branches: "الفروع", kbEntries: "مدخلات قاعدة المعرفة", doctors: "الأطباء", clinicBranches: "فروع العيادة", projects: "المشاريع" };
 
 /** The cheapest plan that allows more than `limit` of this thing. */
 export function upgradeTargetForLimit(kind: PlanLimitKind, current: number): string {
@@ -335,9 +349,9 @@ export function upgradeTargetForLimit(kind: PlanLimitKind, current: number): str
   return plan ?? ENTERPRISE_PLAN;
 }
 
-export function limitReachedMessage(kind: PlanLimitKind, limit: number): string {
+export function limitReachedMessage(kind: PlanLimitKind, limit: number, target?: string): string {
   if (limit === 0) return `${LIMIT_LABELS[kind]} غير متاحة في باقتك الحالية. رقِّ باقتك للاستمتاع بالمزايا.`;
-  return `وصلت للحد الأقصى من ${LIMIT_LABELS[kind]} في باقتك الحالية (${limit}). رقِّ باقتك (من ${upgradeTargetForLimit(kind, limit)}) لإضافة المزيد.`;
+  return `وصلت للحد الأقصى من ${LIMIT_LABELS[kind]} في باقتك الحالية (${limit}). رقِّ باقتك (من ${target ?? upgradeTargetForLimit(kind, limit)}) لإضافة المزيد.`;
 }
 
 export function isRecurringCampaignAllowed(planName: string | null | undefined, grants: Grants = NO_GRANTS): boolean {
@@ -360,7 +374,7 @@ export type StoreName = "salla" | "zid" | "shopify";
 export function isStoreIntegrationAllowed(planName: string | null | undefined, grants: Grants = NO_GRANTS, store: StoreName = "zid"): boolean {
   if (store === "salla") return true;
   const restriction = getPlanRestriction(planName);
-  return !restriction || grants.features.includes("storeIntegrations") || restriction.storeIntegrations;
+  return !restriction || grants.features.includes("storeIntegrations") || restriction.storeIntegrations || Boolean(grants.stores?.includes(store));
 }
 
 /** The ad-platform part of the integrations page (Lead Gen receiving, conversion events). */
@@ -405,8 +419,14 @@ export type PlanAccessData = {
   reportsExcel: boolean;
   /** Still on the free trial - the upgrade popup then offers to try the plan instead of paying. */
   isTrial: boolean;
-  /** The integrations page shows the ad platforms too (otherwise only the Salla store card). */
+  /** The integrations page shows the ad platforms too. */
   adIntegrations: boolean;
+  /** Which of them it shows. */
+  adPlatforms: AdEventPlatform[];
+  /** The store cards of the integrations page (none for a business that has no online store). */
+  stores: StoreName[];
+  /** Catalog parts this package does not include. */
+  blockedExtras: CatalogExtra[];
 };
 
 export function buildPlanAccess(planName: string | null | undefined, allowedChannelsRaw: string | null | undefined, isTrial = false, grants: Grants = NO_GRANTS): PlanAccessData {
@@ -415,10 +435,31 @@ export function buildPlanAccess(planName: string | null | undefined, allowedChan
   const baseChannels = allowedChannelsRaw ? parseAllowedChannels(allowedChannelsRaw) : "*";
   const allowedChannels = baseChannels === "*" ? "*" : Array.from(new Set([...baseChannels, ...grants.channels]));
   const unlimitedBot = grants.features.includes("unlimitedBot");
-  const hiddenViews = grants.views.includes(REAL_ESTATE_PROJECTS_VIEW) ? [] : [REAL_ESTATE_PROJECTS_VIEW];
+  // The integrations page shows each ad platform the package includes (Meta from the small-enterprises package, all of
+  // them above it). A food or online seller has no use for them, unless the platform team opened them for it.
+  const noAds = (grants.activity === "food" || grants.activity === "online") && !grants.features.includes("adEvents");
+  const allPlatforms: AdEventPlatform[] = ["meta", "snapchat", "tiktok"];
+  const adPlatforms: AdEventPlatform[] = noAds ? []
+    : isAdIntegrationsAllowed(planName, grants) ? allPlatforms
+      : allPlatforms.filter((platform) => isAdEventsAllowed(planName, platform, grants));
+  const adIntegrations = adPlatforms.length > 0;
+  const stores: StoreName[] = !grants.activity
+    ? (isAdIntegrationsAllowed(planName, grants) ? ["salla", "zid", "shopify"] : ["salla"])
+    : grants.activity === "store" || grants.features.includes("storeIntegrations")
+      ? (["salla", "zid", "shopify"] as StoreName[]).filter((store) => isStoreIntegrationAllowed(planName, grants, store))
+      : [];
+  const hidden = new Set<ViewKey>(grants.hidden ?? []);
+  // The integrations page goes when it would have nothing to show, and stays when the platform team opened something on it.
+  if (grants.activity) {
+    if (!stores.length && !adIntegrations) hidden.add("integrations");
+    else hidden.delete("integrations");
+  }
+  if (!grants.views.includes(REAL_ESTATE_PROJECTS_VIEW)) hidden.add(REAL_ESTATE_PROJECTS_VIEW);
+  const hiddenViews = Array.from(hidden);
   return {
     planName: planName ?? "",
-    lockedViews: lockedViewsForPlan(planName).filter((view) => !grants.views.includes(view)),
+    // A hidden section is not shown as locked either: it does not exist for this workspace.
+    lockedViews: lockedViewsForPlan(planName).filter((view) => !grants.views.includes(view) && !hiddenViews.includes(view)),
     hiddenViews,
     allowedChannels,
     botNodeTypes: restriction && !unlimitedBot ? (restriction.botNodeTypes === "*" ? "*" : [...restriction.botNodeTypes, ...extraSteps]) : "*",
@@ -426,7 +467,10 @@ export function buildPlanAccess(planName: string | null | undefined, allowedChan
     basicReports: (restriction?.basicReports ?? false) && !grants.features.includes("fullReports"),
     reportsExcel: (restriction?.reportsExcel ?? true) || grants.features.includes("reportsExcel"),
     isTrial,
-    adIntegrations: isAdIntegrationsAllowed(planName, grants)
+    adIntegrations,
+    adPlatforms,
+    stores,
+    blockedExtras: grants.blocked ?? []
   };
 }
 

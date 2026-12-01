@@ -2,8 +2,11 @@ import { notFound } from "next/navigation";
 import { getRecentAdminLogs } from "../../../../lib/database";
 import { prisma } from "../../../../lib/prisma";
 import { getSubscriptions, getSubscriptionPayments } from "../../../../lib/subscriptions";
-import { getTenantGrants } from "../../../../lib/plan-grants";
-import { encodeGrantKeys, grantableForPlan, getPlanRestriction, planLimit } from "../../../../lib/plan-access";
+import { getStoredTenantGrants } from "../../../../lib/plan-grants";
+import { encodeGrantKeys, grantableForPlan, getPlanRestriction, planLimit, NO_GRANTS } from "../../../../lib/plan-access";
+import { applyActivity } from "../../../../lib/business-activity";
+import { getTenantActivity } from "../../../../lib/tenant-activity";
+import ClientActivitySelect from "./ClientActivitySelect";
 import AdminPageHeader from "../../AdminPageHeader";
 import ClientEmployeesPanel from "./ClientEmployeesPanel";
 import ClientAccessPanel from "./ClientAccessPanel";
@@ -63,14 +66,20 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
   const disabledAccounts = employees.length ? await prisma.userAccount.findMany({ where: { email: { in: employees.map((employee) => employee.email) }, disabled: 1 }, select: { email: true } }) : [];
   const disabledEmails = disabledAccounts.map((account) => account.email);
 
-  const granted = encodeGrantKeys(await getTenantGrants(tenantId));
+  const granted = encodeGrantKeys(await getStoredTenantGrants(tenantId));
+  const activity = await getTenantActivity(tenantId);
+  // What the client gets without anything opened by hand: the plan, adjusted for its kind of business.
+  const planBase = applyActivity(NO_GRANTS, activity, client.plan);
   const planRow = await prisma.plan.findUnique({ where: { name: client.plan }, select: { allowedChannels: true, aiDailyLimit: true, aiMonthlyLimit: true, monthlyPrice: true } });
   const fmt = (value: number | null) => (value === null ? "غير محدود" : String(value));
   const planDefaults: Record<string, string> = {
-    "limit:teams": fmt(planLimit(client.plan, "teams")),
-    "limit:products": fmt(planLimit(client.plan, "products")),
-    "limit:branches": fmt(planLimit(client.plan, "branches")),
-    "limit:kbEntries": fmt(planLimit(client.plan, "kbEntries")),
+    "limit:teams": fmt(planLimit(client.plan, "teams", planBase)),
+    "limit:products": fmt(planLimit(client.plan, "products", planBase)),
+    "limit:branches": fmt(planLimit(client.plan, "branches", planBase)),
+    "limit:kbEntries": fmt(planLimit(client.plan, "kbEntries", planBase)),
+    "limit:doctors": fmt(planLimit(client.plan, "doctors", planBase)),
+    "limit:clinicBranches": fmt(planLimit(client.plan, "clinicBranches", planBase)),
+    "limit:projects": fmt(planLimit(client.plan, "projects", planBase)),
     "num:botMaxSteps": fmt(getPlanRestriction(client.plan)?.botMaxSteps ?? null),
     "num:aiDaily": String(planRow?.aiDailyLimit ?? 0),
     "num:aiMonthly": String(planRow?.aiMonthlyLimit ?? 0),
@@ -177,6 +186,7 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
           <p>{client.ownerName} · <bdi dir="ltr">{client.ownerEmail}</bdi></p>
         </div>
         <div className="ds-section-actions">
+          <ClientActivitySelect tenantId={client.tenantId} activity={activity ?? ""} />
           <ClientGroupSelect tenantId={client.tenantId} group={(await getClientGroups())[client.tenantId] ?? ""} label="تصنيف العميل" prefix="التصنيف: " />
           <CompanyNameEditor tenantId={client.tenantId} companyName={client.companyName} />
           {onTrial ? (storeManagedTrial ? <Badge tone="neutral">التجربة تُدار من منصة المتجر</Badge> : <ClientTrialExtension tenantId={client.tenantId} />)

@@ -3,6 +3,8 @@ import { requireOwner } from "../../../../lib/permissions-server";
 import { prisma } from "../../../../lib/prisma";
 import { ensureSchema } from "../../../../lib/database";
 import { isTrialEligiblePlan } from "../../../../lib/trial-plan";
+import { activityStartMessage, isPlanOpenForActivity } from "../../../../lib/business-activity";
+import { getTenantActivity } from "../../../../lib/tenant-activity";
 import { consumeRateLimit, requestIdentifier } from "../../../../lib/rate-limit";
 import { logAdminAction, getTenantCompanyName } from "../../../../lib/subscriptions";
 import { jsonError, jsonOk } from "../../_utils/json";
@@ -36,6 +38,8 @@ export async function POST(request: NextRequest) {
   const plan = await prisma.plan.findFirst({ where: { name: planName, active: 1 } });
   if (!plan || !isTrialEligiblePlan(plan.name)) return jsonError("هذه الباقة غير متاحة للتجربة، تواصل معنا لتفعيلها.", 400);
   if (plan.name === subscription.plan) return jsonOk({ plan: plan.name, changed: false });
+  const activity = await getTenantActivity(user.tenantId);
+  if (activity && !isPlanOpenForActivity(plan.name, activity)) return jsonError(activityStartMessage(activity), 400);
 
   await prisma.subscription.update({
     where: { tenantId: user.tenantId },

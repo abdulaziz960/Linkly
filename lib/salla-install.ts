@@ -57,6 +57,7 @@ export async function installFromSalla(merchantId: string, auth: SallaAuthorizat
     companyName: info.merchantName || info.name || `متجر سلة ${merchantId}`,
     ownerName: info.name || info.merchantName || "مالك المتجر",
     ownerEmail: info.email,
+    businessType: "ecommerce",
     plan: INDIVIDUALS_PLAN,
     status: "تجربة",
     amount: 0,

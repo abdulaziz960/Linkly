@@ -8,6 +8,7 @@ import InboxBackLink from "../dashboard/components/InboxBackLink";
 import Image from "next/image";
 import { useState } from "react";
 import BillingClient from "./BillingClient";
+import type { BusinessActivity } from "../../lib/business-activity";
 import { useStoredLanguage } from "../useStoredLanguage";
 
 type Plan = { id: string; name: string; monthlyPrice: number; employeeLimit: number; allowedChannels: string; messageQuota: number };
@@ -100,6 +101,7 @@ export default function BillingPageClient({
   shopifyPrices = null,
   shopifyResult = "",
   scheduledPlan = null,
+  activity = null,
   extraProjects = null
 }: {
   plans: Plan[];
@@ -112,6 +114,7 @@ export default function BillingPageClient({
   shopifyPrices?: Record<string, number> | null;
   shopifyResult?: string;
   scheduledPlan?: { planName: string; billingCycle: string } | null;
+  activity?: BusinessActivity | null;
   /** Multi-project accounts: projects bought beyond the plan and what they add to every payment (riyals per month, before tax). */
   extraProjects?: { count: number; unitPrice: number; monthly: number } | null;
 }) {
@@ -233,7 +236,7 @@ export default function BillingPageClient({
             : `Extra projects on your account: ${extraProjects.count} × ${extraProjects.unitPrice} = ${extraProjects.monthly} SAR per month (before tax), added to the plan price on every payment and renewal, with the same cycle discount.`}
         </p>
       ) : null}
-      <BillingClient plans={plans} currentPlan={subscription?.plan || ""} currentSubscription={subscription} lang={lang} isTestMode={isTestMode} shopifyPrices={shopifyPrices} />
+      <BillingClient plans={plans} currentPlan={subscription?.plan || ""} currentSubscription={subscription} lang={lang} isTestMode={isTestMode} shopifyPrices={shopifyPrices} activity={activity} />
     </main>
   );
 }
