@@ -127,7 +127,7 @@ export default function DashboardViewRouter({
         initialKey={view}
         ariaLabel={t("التقارير والعمليات", "Reports and operations")}
         tabs={[
-          { viewKey: "operations", label: t("الآن (مركز العمليات)", "Now (Operations Center)"), lockLabel: t("مركز العمليات", "Operations Center"), available: view === "operations" || canViewOperations, content: <OperationsView conversations={reportConversations ?? conversations} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> },
+          { viewKey: "operations", label: t("الآن (مركز العمليات)", "Now (Operations Center)"), available: view === "operations" || canViewOperations, content: <OperationsView conversations={reportConversations ?? conversations} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> },
           { viewKey: "reports", label: t("التقارير", "Reports"), available: view === "reports" || canViewReports, content: <ReportsView conversations={reportConversations ?? conversations} employees={employees} teams={teams} workSchedules={workSchedules} onOpenConversation={onOpenConversation} /> }
         ]}
       />

@@ -51,6 +51,16 @@ await prisma.platformAdminPermission.create({ data: { userId: "browser-writer", 
 // A connected Google account for the meetings page (e2e/meetings.spec.ts); the same table lib/meeting-tables.ts creates.
 await prisma.$executeRawUnsafe("CREATE TABLE IF NOT EXISTS meeting_settings (id TEXT PRIMARY KEY, settings TEXT NOT NULL, updated_at TEXT NOT NULL)");
 await prisma.$executeRawUnsafe(`INSERT INTO meeting_settings (id, settings, updated_at) VALUES ('google', '{"email":"meetings@browser.test","refreshToken":"browser-test"}', '${new Date().toISOString()}')`);
+// An owner on the cheapest package, for e2e/plan-hidden.spec.ts: nothing outside it shows. The plan row is inactive, so
+// the pricing pages do not list it.
+{
+  const now = new Date().toISOString();
+  await prisma.plan.create({ data: { id: "browser-solo-plan", name: "باقة الأفراد", monthlyPrice: 199, employeeLimit: 1, sortOrder: 90, active: 0, allowedChannels: "whatsapp", messageQuota: 0, createdAt: now, updatedAt: now } });
+  await prisma.userAccount.create({ data: { id: "browser-solo", name: "Browser Solo", email: "solo@browser.test", passwordHash, role: "مالك الحساب", tenantId: "browser-solo-tenant", createdAt: now } });
+  await prisma.employee.create({ data: { id: "browser-solo-emp", name: "Browser Solo", email: "solo@browser.test", role: "مالك الحساب", status: "متصل", permissions: "الكل", initial: "S", tenantId: "browser-solo-tenant", userId: "browser-solo" } });
+  await prisma.subscription.create({ data: { id: "sub-browser-solo", tenantId: "browser-solo-tenant", companyName: "متجر الفرد", ownerName: "Browser Solo", ownerEmail: "solo@browser.test", plan: "باقة الأفراد", status: "نشط", employeeLimit: 1, amount: 199, billingCycle: "شهري", renewalAt: new Date(Date.now() + 25 * 86400000).toISOString(), createdAt: now, updatedAt: now } });
+  await prisma.integrationSetting.create({ data: { id: "browser-solo-wa", tenantId: "browser-solo-tenant", provider: "whatsapp_cloud", status: "connected", businessName: "Solo", wabaName: "Solo", phoneNumber: "966555000222", phoneNumberId: "solo-number", wabaId: "solo-waba", appId: "", verifyToken: "", accessToken: "", webhookUrl: "", updatedAt: now } });
+}
 // Opt-in (E2E_WORKSPACES=1): an account that is switched on for projects, for e2e/workspaces.spec.ts. Everything else runs with the feature off.
 if (process.env.E2E_WORKSPACES === "1") {
   process.env.WORKSPACES_FEATURE = "1";

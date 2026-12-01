@@ -71,7 +71,7 @@ test("units of a project: stock is set in the project, and a sale takes a unit a
 
   // The customer's timeline says what happened.
   await page.goto("/dashboard?view=pipeline");
-  await page.getByRole("tab", { name: "داخل المنصة" }).click();
+  await page.getByRole("tab", { name: "CRM", exact: true }).click();
   await page.locator(".pipeline-card", { hasText: `عميل المخزون ${unique}` }).locator(".pipeline-card-top").click();
   const detail = page.getByRole("dialog", { name: "تفاصيل العميل" });
   await expect(detail.getByText("الوحدة المهتم بها").first()).toBeVisible();

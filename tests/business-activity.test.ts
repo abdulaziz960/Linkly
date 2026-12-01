@@ -65,12 +65,12 @@ describe("where each business's packages start", () => {
 describe("what a package includes for a business", () => {
   it("sells the catalog to restaurants from 349, without loyalty and daily closing until 599", () => {
     expect(access(P349, "food").lockedViews).not.toContain("catalog");
-    expect(access(P349, "food").blockedExtras).toEqual(["loyalty", "dailyClosing"]);
+    expect(access(P349, "food").blockedExtras).toEqual(["loyalty", "dailyClosing", "adLinks", "leadStats"]);
     expect(access(P599, "food").blockedExtras).toEqual([]);
     expect([P349, P599, P899].map((plan) => limit(plan, "food", "products"))).toEqual([100, 200, 300]);
     expect([P349, P599, P899].map((plan) => limit(plan, "food", "branches"))).toEqual([30, 65, 100]);
     expect(access(P199, "food").lockedViews).toContain("catalog");
-    expect(access(P349, "food").hiddenViews).toEqual(expect.arrayContaining(["integrations", "developers", "pipeline"]));
+    expect(access(P349, "food").hiddenViews).toEqual(expect.arrayContaining(["integrations", "pipeline"]));
     expect(access(P899, "food").adPlatforms).toEqual([]);
     expect(access(P349, "online").hiddenViews).toContain("branches");
   });
@@ -101,14 +101,20 @@ describe("what a package includes for a business", () => {
     expect(access(P599, "clinic").hiddenViews).not.toContain("integrations");
     expect(access(P899, "clinic").adPlatforms).toEqual(["meta", "snapchat", "tiktok"]);
     expect(access(P899, "clinic").hiddenViews).not.toContain("developers");
-    expect(access(P899, "realestate").hiddenViews).toContain("developers");
+    expect(access(P899, "clinic").hiddenViews).toContain("branches");
+    // Every business connects outside platforms and systems from the highest package only.
+    for (const activity of BUSINESS_ACTIVITIES) {
+      expect(access(P899, activity).hiddenViews).not.toContain("developers");
+      expect(access(P899, activity).lockedViews).not.toContain("developers");
+      for (const plan of [P349, P599]) expect(access(plan, activity).lockedViews, `${activity} ${plan}`).toContain("developers");
+    }
   });
 
   it("lets what the platform team grants by hand win", () => {
     const manual = parseGrantKeys(["catalog", "limit:doctors=20"]);
     expect(planLimit(P349, "doctors", applyActivity(manual, "clinic", P349))).toBe(20);
     expect(access(P349, "clinic", manual).hiddenViews).not.toContain("catalog");
-    expect(access(P349, "food", manual).blockedExtras).toEqual([]);
+    expect(access(P349, "food", manual).blockedExtras).toEqual(["adLinks", "leadStats"]);
   });
 });
 
@@ -131,7 +137,11 @@ describe("the pricing texts match what is enforced", () => {
     expect(row("food", "Salla integration: orders, abandoned carts and WhatsApp updates")).toBeUndefined();
     expect(row("store", "Salla integration: orders, abandoned carts and WhatsApp updates")).toBeDefined();
     expect(row("clinic", "Product catalog and buying on WhatsApp")).toBeUndefined();
-    expect(row("realestate", "API and webhooks")).toBeUndefined();
+    expect(row("realestate", "API and webhooks")!.cells).toEqual([false, false, false, true, true]);
+    for (const activity of BUSINESS_ACTIVITIES) {
+      expect(row(activity, "API and webhooks")!.cells).toEqual([false, false, false, true, true]);
+      expect(activityPlanItems(activity, { name: P899, employeeLimit: 8, allowedChannels: "whatsapp", messageQuota: 1200 }, "ar").some((item) => item.includes("API"))).toBe(true);
+    }
     expect(row("clinic", "API and webhooks")).toBeDefined();
   });
 
@@ -202,5 +212,114 @@ describe("the limits are enforced on the server", () => {
     const { isPlanOpenForActivity: open } = await import("../lib/business-activity");
     const { getTenantActivity } = await import("../lib/tenant-activity");
     expect(open(P199, await getTenantActivity("t-trial"))).toBe(false);
+  });
+});
+
+describe("what the dashboard offers", () => {
+  it("offers only auto-reply steps the package and the business have", async () => {
+    const { isBotStepOffered } = await import("../lib/plan-access");
+    const individuals = buildPlanAccess(P199, "*");
+    expect(isBotStepOffered(individuals, "إرسال رسالة")).toBe(true);
+    expect(isBotStepOffered(individuals, "تحويل لفريق")).toBe(false);
+    expect(isBotStepOffered(individuals, "عرض الكتالوج")).toBe(false);
+    // 599 has every step type, but not the catalog section, so its steps are not offered either.
+    expect(isBotStepOffered(buildPlanAccess(P599, "*"), "عرض الكتالوج")).toBe(false);
+    expect(isBotStepOffered(access(P349, "food"), "عرض الكتالوج")).toBe(true);
+    expect(isBotStepOffered(access(P899, "store"), "تتبع الطلب")).toBe(false);
+    expect(isBotStepOffered(access(P899, "online"), "أقرب فرع")).toBe(false);
+  });
+
+  it("offers only employee permissions that open something", async () => {
+    const { isPermissionOffered } = await import("../lib/permissions");
+    const unavailable = (data: ReturnType<typeof access>) => [...data.lockedViews, ...data.hiddenViews];
+    const restaurant = unavailable(access(P349, "food"));
+    expect(isPermissionOffered(restaurant, "المنتجات")).toBe(true);
+    expect(isPermissionOffered(restaurant, "المواعيد")).toBe(false);
+    const clinic = unavailable(access(P349, "clinic"));
+    expect(isPermissionOffered(clinic, "المواعيد")).toBe(true);
+    expect(isPermissionOffered(clinic, "المنتجات")).toBe(false);
+    const solo = unavailable(access(P199, "store"));
+    expect(isPermissionOffered(solo, "الحملات")).toBe(false);
+    expect(isPermissionOffered(solo, "الفرق")).toBe(false);
+    expect(isPermissionOffered(solo, "المحادثات")).toBe(true);
+    expect(isPermissionOffered(solo, "قنوات التواصل")).toBe(true);
+  });
+
+  it("does not list lead forms for a business that has nowhere to connect them", () => {
+    for (const activity of ["food", "online"] as const) expect(activityComparisonRows(activity).some((item) => item.channel === "meta_leads" || item.channel === "snapchat")).toBe(false);
+    expect(activityComparisonRows("clinic").some((item) => item.channel === "meta_leads")).toBe(true);
+    const items = (activity: "food" | "clinic") => activityPlanItems(activity, { name: P599, employeeLimit: 6, allowedChannels: "whatsapp,instagram,telegram,email,facebook,google_maps,meta_leads", messageQuota: 700 }, "ar").join(" ");
+    expect(items("food")).toContain("3 قنوات أخرى");
+    expect(items("clinic")).toContain("4 قنوات أخرى");
+  });
+
+  it("switches the appointments on when the team makes a client a clinic", async () => {
+    const { ensureSchema } = await import("../lib/database");
+    const { prisma } = await import("../lib/prisma");
+    await ensureSchema();
+    const now = new Date(Date.now() + 86_400_000).toISOString();
+    await prisma.subscription.create({ data: { id: "sub-t-turn", tenantId: "t-turn", companyName: "t-turn", ownerName: "O", ownerEmail: "turn@x.sa", plan: P349, status: "نشط", renewalAt: now, createdAt: now, updatedAt: now } });
+    vi.doMock("../lib/admin-auth", () => ({ requirePlatformAdmin: async () => ({ id: "a", name: "Admin" }) }));
+    vi.doMock("../lib/admin-audit", () => ({ recordAdminAction: async () => undefined }));
+    const { POST } = await import("../app/api/admin/clients/activity/route");
+    const { NextRequest } = await import("next/server");
+    const set = (activity: string | null) => POST(new NextRequest("http://localhost/api/admin/clients/activity", { method: "POST", body: JSON.stringify({ tenantId: "t-turn", activity }) }));
+    const { getClinicSettings } = await import("../lib/clinic");
+    expect((await set("clinic")).status).toBe(200);
+    expect((await getClinicSettings("t-turn")).enabled).toBe(true);
+    expect((await set("food")).status).toBe(200);
+    expect((await getClinicSettings("t-turn")).enabled).toBe(false);
+  });
+});
+
+describe("a client the platform team adds", () => {
+  it("gets the chosen activity, with its dashboard and limits", async () => {
+    vi.doMock("../lib/admin-auth", () => ({ requirePlatformAdmin: async () => ({ id: "a", name: "Admin" }) }));
+    vi.doMock("../lib/admin-audit", () => ({ recordAdminAction: async () => undefined }));
+    const { POST } = await import("../app/api/admin/clients/route");
+    const { NextRequest } = await import("next/server");
+    const response = await POST(new NextRequest("http://localhost/api/admin/clients", { method: "POST", body: JSON.stringify({ company: "عيادة", owner: "مالك", ownerEmail: "added-clinic@x.sa", plan: P349, status: "نشط", amount: 349, billingCycle: "شهري", renewal: "2027-12-01", activity: "clinic" }) }));
+    expect(response.status).toBe(200);
+    const tenantId = ((await response.json()) as { data: { subscription: { tenantId: string } } }).data.subscription.tenantId;
+    const { getTenantActivity } = await import("../lib/tenant-activity");
+    const { getClinicSettings } = await import("../lib/clinic");
+    const { getPlanAccessForTenant } = await import("../lib/plan-access-server");
+    expect(await getTenantActivity(tenantId)).toBe("clinic");
+    expect((await getClinicSettings(tenantId)).enabled).toBe(true);
+    const data = await getPlanAccessForTenant(tenantId);
+    expect(data.hiddenViews).toContain("catalog");
+    expect(data.hiddenViews).not.toContain("pipeline");
+  });
+});
+
+describe("ad links", () => {
+  it("come from the small-enterprises package for a new business, and nothing changes for a subscriber from before", () => {
+    for (const activity of ["clinic", "realestate"] as const) {
+      expect(access(P349, activity).blockedExtras).toContain("adLinks");
+      expect(access(P599, activity).blockedExtras).not.toContain("adLinks");
+      expect(access(P899, activity).blockedExtras).not.toContain("adLinks");
+      const row = activityComparisonRows(activity).find((item) => item.en.startsWith("WhatsApp ad links"))!;
+      expect(row.cells).toEqual([false, false, true, true, true]);
+      // The statistics of the same page start with them.
+      expect(access(P349, activity).blockedExtras).toContain("leadStats");
+      expect(access(P599, activity).blockedExtras).not.toContain("leadStats");
+      expect(activityComparisonRows(activity).find((item) => item.en.endsWith("statistics"))!.cells).toEqual([false, false, true, true, true]);
+    }
+    expect(buildPlanAccess(P349, "*").blockedExtras).toEqual([]);
+    expect(activityComparisonRows("food").some((item) => item.en.startsWith("WhatsApp ad links"))).toBe(false);
+  });
+
+  it("cannot be created below it", async () => {
+    const { ensureSchema } = await import("../lib/database");
+    const { prisma } = await import("../lib/prisma");
+    await ensureSchema();
+    const now = new Date(Date.now() + 86_400_000).toISOString();
+    await prisma.subscription.create({ data: { id: "sub-t-links", tenantId: "t-links", companyName: "t-links", ownerName: "O", ownerEmail: "links@x.sa", plan: P349, status: "نشط", renewalAt: now, createdAt: now, updatedAt: now } });
+    const { setTenantActivity } = await import("../lib/tenant-activity");
+    const { catalogExtraBlockedMessage } = await import("../lib/plan-access-server");
+    await setTenantActivity("t-links", "realestate", "test");
+    expect(await catalogExtraBlockedMessage("t-links", "adLinks")).toContain(P599);
+    await setTenantActivity("t-links", null, "test");
+    expect(await catalogExtraBlockedMessage("t-links", "adLinks")).toBeNull();
   });
 });

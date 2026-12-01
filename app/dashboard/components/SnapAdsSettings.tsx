@@ -154,7 +154,7 @@ export default function SnapAdsSettings() {
       <section style={box}>
         <div>
           <h4 style={sectionTitle}>{t("الحدث المرسل لكل مرحلة", "Event sent for each stage")}</h4>
-          <span style={hint}>{t("اختر لكل مرحلة الحدث الذي يناسبها، أو «لا ترسل شيئًا». إن كان عندك حدث مخصص في Snapchat (مثل CUSTOM_EVENT_1) اختر «حدث مخصص» واكتب اسمه كما هو في Events Manager. تحتاج مرحلة خاصة بعملك؟ أضفها من العملاء المحتملون ← داخل المنصة ← إدارة المراحل.", "Pick the event that fits each stage, or “Send nothing”. If you have a custom event in Snapchat (e.g. CUSTOM_EVENT_1), choose “Custom event” and type its name exactly as in Events Manager. Need a stage of your own? Add it under Leads → Inside platform → Manage stages.")}</span>
+          <span style={hint}>{t("اختر لكل مرحلة الحدث الذي يناسبها، أو «لا ترسل شيئًا». إن كان عندك حدث مخصص في Snapchat (مثل CUSTOM_EVENT_1) اختر «حدث مخصص» واكتب اسمه كما هو في Events Manager. تحتاج مرحلة خاصة بعملك؟ أضفها من العملاء المحتملون ← CRM ← إدارة المراحل.", "Pick the event that fits each stage, or “Send nothing”. If you have a custom event in Snapchat (e.g. CUSTOM_EVENT_1), choose “Custom event” and type its name exactly as in Events Manager. Need a stage of your own? Add it under Leads → CRM → Manage stages.")}</span>
         </div>
         <AdEventMappingTable
           statuses={statuses}

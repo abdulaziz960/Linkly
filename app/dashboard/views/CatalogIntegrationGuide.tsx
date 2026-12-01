@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { usePlanAccess } from "../plan-access-context";
 import { useLanguage } from "../i18n";
 
 const API = "https://linklysa.io/api/v1/products";
@@ -226,6 +227,9 @@ const FIELDS: Array<[string, string, string]> = [
 export default function CatalogIntegrationGuide({ onClose }: { onClose: () => void }) {
   const { t } = useLanguage();
   const [method, setMethod] = useState<"feed" | "api">("feed");
+  // The instant method needs an API key from the Developers page: without that page only the product feed is offered.
+  const { access } = usePlanAccess();
+  const apiOffered = !access.lockedViews.includes("developers") && !access.hiddenViews.includes("developers");
   const [lang, setLang] = useState<LangKey>("php");
   const [copied, setCopied] = useState("");
 
@@ -254,7 +258,7 @@ export default function CatalogIntegrationGuide({ onClose }: { onClose: () => vo
 
           <div className="catalog-guide-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={method === "feed"} className={method === "feed" ? "active" : ""} onClick={() => setMethod("feed")}>{t("أ) ملف منتجات (موصى به)", "A) Product feed (recommended)")}</button>
-            <button type="button" role="tab" aria-selected={method === "api"} className={method === "api" ? "active" : ""} onClick={() => setMethod("api")}>{t("ب) API (فوري)", "B) API (instant)")}</button>
+            {apiOffered ? <button type="button" role="tab" aria-selected={method === "api"} className={method === "api" ? "active" : ""} onClick={() => setMethod("api")}>{t("ب) API (فوري)", "B) API (instant)")}</button> : null}
           </div>
 
           {method === "feed" ? (

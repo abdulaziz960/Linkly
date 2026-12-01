@@ -46,7 +46,7 @@ test("dashboard fits mobile viewports and its drawer remains usable", async ({ p
       await expect(page.locator(".dashboard-shell")).not.toHaveClass(/menu-open/);
       if (key === "pipeline") {
         await page.getByRole("tab", { name: "العملاء المحتملون", exact: true }).click();
-        await page.getByRole("tab", { name: "داخل المنصة" }).click();
+        await page.getByRole("tab", { name: "CRM", exact: true }).click();
       }
       if (key === "automations") await page.getByRole("tab", { name: "الأتمتة", exact: true }).click();
       if (key === "bot") await page.getByRole("tab", { name: "الرد الآلي", exact: true }).click();

@@ -9,6 +9,8 @@ import { useLanguage } from "../i18n";
 import CustomSelect from "../../components/CustomSelect";
 import { sanitizeCsvCell } from "../../../lib/csv-export";
 import RemoveEmployeeDialog from "../components/RemoveEmployeeDialog";
+import { usePlanAccess } from "../plan-access-context";
+import { isPermissionOffered } from "../../../lib/permissions";
 
 type EmployeeFormState = {
   id?: string;
@@ -114,6 +116,9 @@ export default function EmployeesView({
   onRefreshData: () => Promise<void>;
 }) {
   const { t, language } = useLanguage();
+  const { access } = usePlanAccess();
+  // Only permissions for sections this workspace has.
+  const offeredPermissions = permissionOptions.filter((permission) => isPermissionOffered([...access.lockedViews, ...access.hiddenViews], permission));
   const [search, setSearch] = useState("");
   const [expandedId, setExpandedId] = useState("");
   const [removing, setRemoving] = useState<Employee | null>(null);
@@ -186,7 +191,7 @@ export default function EmployeesView({
   function toggleAllPermissions() {
     setForm((current) => ({
       ...current,
-      permissions: current.permissions.length === permissionOptions.length ? ["المحادثات"] : permissionOptions
+      permissions: offeredPermissions.every((permission) => current.permissions.includes(permission)) ? ["المحادثات"] : offeredPermissions
     }));
   }
 
@@ -203,7 +208,7 @@ export default function EmployeesView({
         email: form.email,
         role: form.role,
         status: form.status,
-        permissions: formatPermissions(form.permissions)
+        permissions: formatPermissions(offeredPermissions.every((permission) => form.permissions.includes(permission)) ? permissionOptions : form.permissions)
       })
     });
     const payload = (await response.json()) as {
@@ -487,18 +492,18 @@ export default function EmployeesView({
                 <div className="permissions-head">
                   <b>{t("الصلاحيات الإضافية", "Additional Permissions")}</b>
                   <button className="btn soft" type="button" onClick={toggleAllPermissions}>
-                    {form.permissions.length === permissionOptions.length ? t("إلغاء تحديد الكل", "Deselect All") : t("تحديد الكل", "Select All")}
+                    {offeredPermissions.every((permission) => form.permissions.includes(permission)) ? t("إلغاء تحديد الكل", "Deselect All") : t("تحديد الكل", "Select All")}
                   </button>
                 </div>
                 <div className="checkbox-grid">
-                  {permissionOptions.map((permission) => (
+                  {offeredPermissions.map((permission) => (
                     <label key={permission} className="check-row">
                       <input
                         type="checkbox"
                         checked={form.permissions.includes(permission)}
                         onChange={() => togglePermission(permission)}
                       />
-                      <span>{permissionLabel(permission, t)}</span>
+                      <span>{permission === "المواعيد" && access.activity === "clinic" ? t("المواعيد", "Appointments") : permission === "المواعيد" && access.activity === "realestate" ? t("العملاء المحتملون والزيارات", "Leads and visits") : permissionLabel(permission, t)}</span>
                     </label>
                   ))}
                 </div>

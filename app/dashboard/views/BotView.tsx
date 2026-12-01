@@ -9,6 +9,7 @@ import { useLanguage } from "../i18n";
 import { usePlanAccess } from "../plan-access-context";
 import { useClinic } from "../hooks/use-clinic";
 import { BOT_STEP_BLURBS } from "../../../lib/feature-blurbs";
+import { isBotStepOffered } from "../../../lib/plan-access";
 import { upgradeTargetForBotStep, REGULAR_PLAN } from "../../../lib/plan-access";
 import CustomSelect from "../../components/CustomSelect";
 import type { Employee, Team } from "../types";
@@ -284,8 +285,9 @@ export default function BotView({ teams, employees }: { teams: Team[]; employees
   const surfaceRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ id: string; pointerId: number; startClientX: number; startClientY: number; origX: number; origY: number; moved: boolean } | null>(null);
   const visibleReadySteps = useMemo(
-    () => readySteps.filter((item) => libraryFilter === "all" || (item.kind || "step") === libraryFilter),
-    [libraryFilter]
+    // A ready step (or flow) that uses something outside the package is not offered.
+    () => readySteps.filter((item) => (libraryFilter === "all" || (item.kind || "step") === libraryFilter) && item.nodes.every((node) => isBotStepOffered(access, node.type))),
+    [libraryFilter, access]
   );
 
   useEffect(() => {
@@ -887,7 +889,7 @@ export default function BotView({ teams, employees }: { teams: Team[]; employees
                     <CustomSelect
                       value={nodeType}
                       onChange={changeNodeType}
-                      options={nodeTypes.filter((type) => type !== "حجز موعد" || clinic.enabled || nodeType === type).map((type) => ({ value: type, label: `${isStepTypeLocked(type) ? "🔒 " : ""}${nodeTypeLabel(type, t)}` }))}
+                      options={nodeTypes.filter((type) => nodeType === type || ((type !== "حجز موعد" || clinic.enabled) && isBotStepOffered(access, type))).map((type) => ({ value: type, label: nodeTypeLabel(type, t) }))}
                     />
                   </label>
                   <label>

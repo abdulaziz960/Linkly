@@ -164,7 +164,7 @@ export default function TikTokAdsSettings() {
       <section style={box}>
         <div>
           <h4 style={sectionTitle}>{t("الحدث المرسل لكل حالة", "Event sent for each status")}</h4>
-          <span style={hint}>{t("اترك الحقل فارغًا إذا لا تريد إرسال شيء لتلك الحالة. تحتاج مرحلة خاصة بعملك؟ أضفها من العملاء المحتملون ← داخل المنصة ← إدارة المراحل.", "Leave a field blank to send nothing for that status. Need a stage of your own? Add it under Leads → Inside platform → Manage stages.")}</span>
+          <span style={hint}>{t("اترك الحقل فارغًا إذا لا تريد إرسال شيء لتلك الحالة. تحتاج مرحلة خاصة بعملك؟ أضفها من العملاء المحتملون ← CRM ← إدارة المراحل.", "Leave a field blank to send nothing for that status. Need a stage of your own? Add it under Leads → CRM → Manage stages.")}</span>
         </div>
         <AdEventMappingTable
           statuses={statuses}

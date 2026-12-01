@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { requirePlatformAdmin } from "../../../../../lib/admin-auth";
-import { setTenantActivity } from "../../../../../lib/tenant-activity";
+import { getTenantActivity, setTenantActivity } from "../../../../../lib/tenant-activity";
+import { saveClinicSettings } from "../../../../../lib/clinic";
 import { ACTIVITY_LABELS, isBusinessActivity } from "../../../../../lib/business-activity";
 import { getSubscriptionForTenant, logAdminAction } from "../../../../../lib/subscriptions";
 import { recordAdminAction } from "../../../../../lib/admin-audit";
@@ -24,7 +25,10 @@ export async function POST(request: NextRequest) {
   const subscription = await getSubscriptionForTenant(tenantId);
   if (!subscription) return jsonError("العميل غير موجود", 404);
 
+  const previous = await getTenantActivity(tenantId);
   await setTenantActivity(tenantId, activity, admin.name);
+  // The client cannot switch the appointments on itself, so becoming a clinic does it (and leaving undoes it; nothing is deleted).
+  if (activity === "clinic" || previous === "clinic") await saveClinicSettings(tenantId, { enabled: activity === "clinic" });
   const label = activity ? ACTIVITY_LABELS[activity].ar : "بدون نشاط";
   await logAdminAction(tenantId, subscription.companyName, `تغيير نشاط العميل إلى «${label}» بواسطة ${admin.name}`);
   await recordAdminAction(admin, "set-client-activity", { type: "tenant", id: tenantId }, JSON.stringify({ subject: subscription.companyName, activity: label }));

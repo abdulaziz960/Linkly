@@ -4,6 +4,7 @@ import { createTenantWithSubscription, getSubscriptions } from "../../../../lib/
 import { recordAdminAction } from "../../../../lib/admin-audit";
 import { setClientGroup } from "../../../../lib/admin-client-groups";
 import { isClientGroup } from "../../../../lib/client-groups";
+import { businessTypeForActivity, isBusinessActivity } from "../../../../lib/business-activity";
 import { jsonError, jsonOk } from "../../_utils/json";
 import { isTrustedOrigin } from "../../../../lib/origin-guard";
 import { isValidRenewalAt } from "../../../../lib/subscription-access";
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
     amount?: number;
     billingCycle?: string;
     group?: unknown;
+    activity?: unknown;
   };
 
   const company = body.company?.trim();
@@ -50,9 +52,13 @@ export async function POST(request: NextRequest) {
   if (!isValidRenewalAt(renewalAt)) return jsonError("تاريخ التجديد غير صالح. أدخل تاريخاً صحيحاً.", 400);
   const billingCycle = body.billingCycle || (status === "تجربة" ? "تجربة 3 أيام" : "شهري");
 
+  // The kind of business shapes the client's dashboard and limits, exactly as when a visitor signs up.
+  const activity = isBusinessActivity(body.activity) ? body.activity : null;
+
   try {
     const { subscription, inviteDelivery } = await createTenantWithSubscription({
       companyName: company,
+      businessType: activity ? businessTypeForActivity(activity) : undefined,
       ownerName: owner,
       ownerEmail,
       plan,

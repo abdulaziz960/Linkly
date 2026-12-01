@@ -23,7 +23,7 @@ type PlanAccessContextValue = {
   promptForChannel: (channel: ChannelKey, label: string) => void;
 };
 
-const OPEN_ACCESS: PlanAccessData = { planName: "", lockedViews: [], hiddenViews: [], allowedChannels: "*", botNodeTypes: "*", botMaxSteps: null, basicReports: false, reportsExcel: true, isTrial: false, adIntegrations: true, adPlatforms: ["meta", "snapchat", "tiktok"], stores: ["salla", "zid", "shopify"], blockedExtras: [] };
+const OPEN_ACCESS: PlanAccessData = { planName: "", lockedViews: [], hiddenViews: [], allowedChannels: "*", botNodeTypes: "*", botMaxSteps: null, basicReports: false, reportsExcel: true, isTrial: false, adIntegrations: true, adPlatforms: ["meta", "snapchat", "tiktok"], stores: ["salla", "zid", "shopify"], blockedExtras: [], recurringCampaigns: true, advancedSegments: true };
 
 const PlanAccessContext = createContext<PlanAccessContextValue>({
   access: OPEN_ACCESS,

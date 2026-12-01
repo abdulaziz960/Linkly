@@ -13,6 +13,7 @@ import EmailSegmentsTab from "../components/EmailSegmentsTab";
 import UnsubscribedList from "../components/UnsubscribedList";
 import { BarList, DonutChart } from "../components/MiniCharts";
 import type { EngagementBucket } from "../../../lib/campaign-engagement";
+import { usePlanAccess } from "../plan-access-context";
 
 export type SegTab = "report" | "audience" | "segments" | "unsubscribed";
 
@@ -63,6 +64,7 @@ function downloadBlob(content: BlobPart, type: string, name: string) {
 
 export default function SegmentsView({ tags, channel = "whatsapp", section = "report" }: { tags: Tag[]; channel?: "whatsapp" | "email"; section?: SegTab }) {
   const { t, language } = useLanguage();
+  const advancedAllowed = usePlanAccess().access.advancedSegments;
   const [segments, setSegments] = useState<Segment[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
@@ -541,7 +543,7 @@ export default function SegmentsView({ tags, channel = "whatsapp", section = "re
                 />
                 <small className="field-hint">{t("مثال: 30 يعني عملاء لم يتفاعلوا خلال آخر 30 يوم.", "Example: 30 means customers who haven't interacted in the last 30 days.")}</small>
               </label>
-              <label>
+              {advancedAllowed || form.engagementBucket ? <label>
                 <span>{t("استهداف حسب تفاعل الحملات (اختياري)", "Target by campaign engagement (optional)")}</span>
                 <CustomSelect
                   value={form.engagementBucket}
@@ -561,7 +563,7 @@ export default function SegmentsView({ tags, channel = "whatsapp", section = "re
                     { value: "unsubscribed", label: t("ألغى الاشتراك", "Unsubscribed") }
                   ]}
                 />
-              </label>
+              </label> : null}
               {form.engagementBucket ? (
                 <>
                   <label>

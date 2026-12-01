@@ -43,6 +43,12 @@ export function signupTypeForActivity(activity: string | null | undefined): stri
   return isBusinessActivity(activity) ? only[activity] ?? "" : "";
 }
 
+/** The business type recorded for an account the platform team creates for a business of this activity. */
+export function businessTypeForActivity(activity: BusinessActivity): string {
+  const types: Record<BusinessActivity, string> = { food: "restaurant", store: "ecommerce", clinic: "healthcare", realestate: "real_estate", online: "online_seller", other: "other" };
+  return types[activity];
+}
+
 /** The cheapest package a new subscriber of this activity may take. */
 export const ACTIVITY_START_PLAN: Record<BusinessActivity, string> = {
   store: INDIVIDUALS_PLAN, other: INDIVIDUALS_PLAN, food: REGULAR_PLAN, online: REGULAR_PLAN, clinic: REGULAR_PLAN, realestate: REGULAR_PLAN
@@ -59,14 +65,15 @@ export function activityStartMessage(activity: BusinessActivity): string {
   return `باقات ${ACTIVITY_LABELS[activity].ar} تبدأ من «${ACTIVITY_START_PLAN[activity]}». اختر هذه الباقة أو أعلى منها.`;
 }
 
-/** Sections a business of this kind has no use for. The platform team can still unlock any of them for one client. */
+/** Sections a business of this kind has no use for (the Developers page is not one: every business may connect a system). The platform team can still unlock any of them for one client. */
 const HIDDEN_VIEWS: Record<BusinessActivity, ViewKey[]> = {
-  food: ["integrations", "developers"],
-  online: ["integrations", "developers", "branches"],
+  food: ["integrations"],
+  online: ["integrations", "branches"],
   store: ["catalog", "branches"],
-  clinic: ["catalog"],
-  realestate: ["catalog", "developers"],
-  other: ["catalog", "developers"]
+  // A clinic keeps its branches with its doctors, apart from the catalog's branches.
+  clinic: ["catalog", "branches"],
+  realestate: ["catalog"],
+  other: ["catalog"]
 };
 
 type SizeCaps = Partial<Record<PlanLimitKind, number | null>>;
@@ -90,6 +97,8 @@ export function applyActivity(manual: Grants, activity: BusinessActivity | null 
   if (sellsFromCatalog) views.add("catalog");
   if (activity === "clinic" || activity === "realestate") views.add(REAL_ESTATE_PROJECTS_VIEW);
   const blocked: CatalogExtra[] = sellsFromCatalog && planName === REGULAR_PLAN && !manual.views.includes("catalog") ? ["loyalty", "dailyClosing"] : [];
+  // The leads page's tracked ad links (with Meta ads) and its statistics come from the small-enterprises package.
+  if (planName === INDIVIDUALS_PLAN || planName === REGULAR_PLAN) blocked.push("adLinks", "leadStats");
   const stores: StoreName[] = activity === "store" ? ["zid"] : [];
   return {
     ...manual,

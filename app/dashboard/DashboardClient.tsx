@@ -529,10 +529,8 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
     () => roleViews.filter((view) => !planAccess.hiddenViews.includes(view)),
     [roleViews, planAccess.hiddenViews]
   );
-  // The plan caps every role: sections it doesn't include stay visible in the
-  // sidebar (locked, opening an upgrade prompt) but can never be the active view.
+  // The plan caps every role: a section it does not include is not shown at all (no locked entries).
   const allowedViews = useMemo(() => visibleRoleViews.filter((view) => !planAccess.lockedViews.includes(view)), [visibleRoleViews, planAccess.lockedViews]);
-  const lockedViewsForUser = useMemo(() => visibleRoleViews.filter((view) => planAccess.lockedViews.includes(view)), [visibleRoleViews, planAccess.lockedViews]);
   const canReopenConversations = canViewAllConversations || currentEmployee.role === "مشرف";
   const canDeleteConversations = initialUser.role === "مالك الحساب" || initialUser.role === "مشرف";
 
@@ -1663,7 +1661,7 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
   }
 
   // The current view's name: the mobile top bar shows it, and it is the page's H1 for views without their own.
-  const currentViewTitle = (activeView === "reports" || activeView === "operations") && allowedViews.includes("operations") && allowedViews.includes("reports") ? (language === "en" ? "Reports & operations" : "التقارير والعمليات") : (activeView === "ai" || activeView === "knowledgeBase") && allowedViews.includes("ai") && allowedViews.includes("knowledgeBase") ? (language === "en" ? "AI assistant & knowledge base" : "مساعد AI وقاعدة المعرفة") : (activeView === "contacts" || activeView === "tags" || activeView === "pipeline") && allowedViews.includes("contacts") && (allowedViews.includes("pipeline") || lockedViewsForUser.includes("pipeline")) ? (language === "en" ? "Customers, leads & tags" : "العملاء والعملاء المحتملون والوسوم") : (activeView === "contacts" || activeView === "tags") && allowedViews.includes("contacts") && allowedViews.includes("tags") ? (language === "en" ? "Customers & tags" : "العملاء والوسوم") : (activeView === "teams" || activeView === "employees" || activeView === "workHours") && allowedViews.includes("employees") && (allowedViews.includes("teams") || allowedViews.includes("workHours")) ? (language === "en" ? "Team, permissions & hours" : "الموظفون والفرق وساعات العمل") : (activeView === "catalog" || activeView === "branches") && (allowedViews.includes("catalog") || allowedViews.includes("branches")) ? (language === "en" ? "Catalog & branches" : "الكتالوج والفروع") : (activeView === "integrations" || activeView === "developers" || activeView === "branding") && allowedViews.includes("settings") ? (language === "en" ? navItemLabelsEn.settings : viewTitles.settings) : language === "en" ? navItemLabelsEn[activeView] : viewTitles[activeView];
+  const currentViewTitle = (activeView === "reports" || activeView === "operations") && allowedViews.includes("operations") && allowedViews.includes("reports") ? (language === "en" ? "Reports & operations" : "التقارير والعمليات") : (activeView === "ai" || activeView === "knowledgeBase") && allowedViews.includes("ai") && allowedViews.includes("knowledgeBase") ? (language === "en" ? "AI assistant & knowledge base" : "مساعد AI وقاعدة المعرفة") : (activeView === "contacts" || activeView === "tags" || activeView === "pipeline") && allowedViews.includes("contacts") && (allowedViews.includes("pipeline")) ? (language === "en" ? "Customers, leads & tags" : "العملاء والعملاء المحتملون والوسوم") : (activeView === "contacts" || activeView === "tags") && allowedViews.includes("contacts") && allowedViews.includes("tags") ? (language === "en" ? "Customers & tags" : "العملاء والوسوم") : (activeView === "teams" || activeView === "employees" || activeView === "workHours") && allowedViews.includes("employees") && (allowedViews.includes("teams") || allowedViews.includes("workHours")) ? (language === "en" ? "Team, permissions & hours" : "الموظفون والفرق وساعات العمل") : (activeView === "catalog" || activeView === "branches") && (allowedViews.includes("catalog") || allowedViews.includes("branches")) ? (language === "en" ? "Catalog & branches" : "الكتالوج والفروع") : (activeView === "integrations" || activeView === "developers" || activeView === "branding") && allowedViews.includes("settings") ? (language === "en" ? navItemLabelsEn.settings : viewTitles.settings) : language === "en" ? navItemLabelsEn[activeView] : viewTitles[activeView];
 
   // After entering another project from the combined inbox the page reloads: open the conversation that was clicked.
   useEffect(() => {
@@ -1747,7 +1745,6 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
       <DashboardSidebar
         activeView={activeView}
         allowedViews={allowedViews}
-        lockedViews={lockedViewsForUser}
         integrationStatus={integrationStatus}
         instagramStatus={instagramStatus}
         facebookStatus={facebookStatus}

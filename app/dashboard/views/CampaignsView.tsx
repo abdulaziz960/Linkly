@@ -20,6 +20,7 @@ import { useUnsavedChanges } from "../use-unsaved-changes";
 import CampaignEngagementReport from "../components/CampaignEngagementReport";
 import { firstChar } from "../../../lib/first-char";
 import { campaignOutcomePresentation, computeCampaignStats, formatRate, sumCampaignStats, type CampaignStats, type FailureReasonKey } from "../../../lib/campaign-metrics";
+import { usePlanAccess } from "../plan-access-context";
 
 type KpiFilter = "all" | "sent" | "pending" | "completed" | "active";
 
@@ -267,6 +268,7 @@ export default function CampaignsView({
   onRefreshData: () => Promise<void>;
 }) {
   const { t, language } = useLanguage();
+  const recurringAllowed = usePlanAccess().access.recurringCampaigns;
   const approvedTemplates = useMemo(
     () => !whatsappConnected ? [] : templates.filter((template) => (
       template.status === "معتمد" &&
@@ -1298,7 +1300,7 @@ export default function CampaignsView({
                   {form.scheduled ? (
                     <label><span>{form.recurring ? t("أول إرسال", "First send") : t("تاريخ ووقت الإرسال", "Send date and time")}</span><input type="datetime-local" value={form.scheduledAt} onChange={(event) => setForm((current) => ({ ...current, scheduledAt: event.target.value }))} /></label>
                   ) : null}
-                  <label className="schedule-toggle">
+                  {recurringAllowed ? <label className="schedule-toggle">
                     <span>🔁 {t("اجعلها متكررة", "Make it recurring")}</span>
                     <button
                       className={form.recurring ? "toggle on" : "toggle"}
@@ -1306,7 +1308,7 @@ export default function CampaignsView({
                       aria-pressed={form.recurring}
                       onClick={() => setForm((current) => ({ ...current, recurring: !current.recurring }))}
                     />
-                  </label>
+                  </label> : null}
                   {form.recurring ? (
                     <>
                       <label>

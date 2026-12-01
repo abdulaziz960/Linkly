@@ -17,20 +17,13 @@ async function signIn(page: Page) {
 
 // The default e2e deployment has projects switched off for every account (this check does not apply when E2E_WORKSPACES=1).
 test.skip(process.env.E2E_WORKSPACES === "1", "projects are on for the test account in this run");
-test("an account without projects sees the plain account card and a locked 'add a project' entry that only explains", async ({ page }) => {
+test("an account without projects sees only the plain account card", async ({ page }) => {
   await signIn(page);
   const sidebar = page.locator(".dashboard-sidebar");
   await expect(sidebar.getByText("حساب العميل", { exact: true })).toBeVisible();
-  // No switcher (the locked entry below is named "add a new workspace", which is not the switcher).
+  // Nothing about projects at all: no switcher and no locked entry.
   await expect(sidebar.locator(".ws-switcher-btn")).toHaveCount(0);
-  await expect(sidebar.getByRole("button", { name: /كل مساحات العمل/ })).toHaveCount(0);
-
-  await sidebar.getByRole("button", { name: /إضافة مساحة عمل جديدة/ }).click();
-  const dialog = page.getByRole("dialog", { name: "إضافة مساحة عمل جديدة" });
-  await expect(dialog).toContainText("باقتك لا تدعم إضافة مساحة عمل أخرى");
-  await expect(dialog.getByRole("link", { name: "تواصل معنا" })).toHaveAttribute("href", "/contact");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await expect(sidebar.getByRole("button", { name: /مساحة عمل|مساحات العمل/ })).toHaveCount(0);
 
   // The server answers as if the feature did not exist, whatever the page shows.
   for (const [method, path] of [["get", "/api/workspaces"], ["get", "/api/workspaces/inbox?mode=all"], ["get", "/api/workspaces/assignees"]] as const) {

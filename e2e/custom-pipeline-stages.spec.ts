@@ -15,7 +15,7 @@ test("the owner adds a custom stage that shows on the board and in the ad-event 
   await expect(page).toHaveURL(/dashboard/);
 
   await page.goto("/dashboard?view=pipeline");
-  await page.getByRole("tab", { name: "داخل المنصة" }).click();
+  await page.getByRole("tab", { name: "CRM", exact: true }).click();
   await page.getByRole("button", { name: "إدارة المراحل" }).click();
   const dialog = page.getByRole("dialog", { name: "إدارة المراحل" });
   await dialog.getByLabel("اسم المرحلة الجديدة").fill("حضر الاجتماع");
@@ -59,7 +59,7 @@ test("the owner adds a custom stage that shows on the board and in the ad-event 
 
   // Clean up so other specs see the default pipeline.
   await page.goto("/dashboard?view=pipeline");
-  await page.getByRole("tab", { name: "داخل المنصة" }).click();
+  await page.getByRole("tab", { name: "CRM", exact: true }).click();
   await page.getByRole("button", { name: "إدارة المراحل" }).click();
   await page.getByRole("dialog", { name: "إدارة المراحل" }).getByRole("button", { name: "حذف حضر الاجتماع" }).click();
   await expect(page.getByRole("dialog", { name: "إدارة المراحل" }).locator("li", { hasText: "حضر الاجتماع" })).toHaveCount(0);

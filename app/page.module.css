@@ -190,7 +190,8 @@
    solid-filled button - the WhatsApp green stays on the icon only, so
    it reads as "also available here" rather than competing for the
    same amount of attention as the primary CTA. */
-.whatsappCta {
+.whatsappCta,
+.meetingCta {
   min-height: 52px;
   padding: 0 22px;
   border-radius: var(--rs);
@@ -222,6 +223,16 @@
 .whatsappCta[aria-busy="true"] {
   opacity: 0.7;
   pointer-events: none;
+}
+.meetingCta:hover {
+  background: #f2fbf9;
+  border-color: var(--brand, #0f766e);
+}
+.meetingCta svg {
+  width: 20px;
+  height: 20px;
+  color: var(--brand, #0f766e);
+  flex-shrink: 0;
 }
 .whatsappCta svg {
   width: 20px;
@@ -726,7 +737,8 @@
     justify-content: stretch;
   }
   .primaryLarge,
-  .whatsappCta {
+  .whatsappCta,
+  .meetingCta {
     width: 100%;
     justify-content: center;
   }

@@ -29,7 +29,7 @@ test("pressing a lead opens its details and a timeline of everything that happen
   expect(booked.ok(), await booked.text()).toBe(true);
 
   await page.goto("/dashboard?view=pipeline");
-  await page.getByRole("tab", { name: "داخل المنصة" }).click();
+  await page.getByRole("tab", { name: "CRM", exact: true }).click();
   const card = page.locator(".pipeline-card", { hasText: "فهد التسلسل" });
   await expect(card).toBeVisible();
   await card.locator(".pipeline-card-top").click();

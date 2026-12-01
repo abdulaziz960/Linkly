@@ -364,8 +364,8 @@ export default function IntegrationsView() {
       {stores.length ? (
       <div className="channels-overview-head" style={{ marginTop: adIntegrations ? 8 : 0 }}>
         <div>
-          <h2>{stores.includes("shopify") ? t("المتاجر الإلكترونية: سلة وزد وشوبيفاي", "E-commerce stores: Salla and Zid, plus Shopify") : t("تكامل سلة وزد", "Salla and Zid integrations")}</h2>
-          <p>{stores.includes("zid") ? t("اربط متجرك لتتابع طلبات العملاء وسلاتهم المتروكة وترسل إشعارات واتساب.", "Connect your store to follow orders and abandoned carts and send WhatsApp notifications.") : t("اربط متجرك في سلة لمتابعة الطلبات والسلات المتروكة. ربط زد يبدأ من باقة المؤسسات الكبيرة.", "Connect your Salla store to follow orders and abandoned carts. Zid requires Large Enterprises or above.")}</p>
+          <h2>{stores.includes("shopify") ? t("المتاجر الإلكترونية: سلة وزد وشوبيفاي", "E-commerce stores: Salla and Zid, plus Shopify") : stores.includes("zid") ? t("تكامل سلة وزد", "Salla and Zid integrations") : t("تكامل سلة", "Salla integration")}</h2>
+          <p>{stores.includes("zid") ? t("اربط متجرك لتتابع طلبات العملاء وسلاتهم المتروكة وترسل إشعارات واتساب.", "Connect your store to follow orders and abandoned carts and send WhatsApp notifications.") : t("اربط متجرك في سلة لمتابعة الطلبات والسلات المتروكة.", "Connect your Salla store to follow orders and abandoned carts.")}</p>
         </div>
       </div>
       ) : null}

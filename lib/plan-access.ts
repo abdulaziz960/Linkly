@@ -16,8 +16,8 @@ import type { BusinessActivity } from "./business-activity";
 /** The last three are only ever capped by a business activity (lib/business-activity.ts); no plan caps them itself. */
 export type PlanLimitKind = "teams" | "products" | "branches" | "kbEntries" | "doctors" | "clinicBranches" | "projects";
 
-/** Parts of the catalog a package can include or not, apart from the catalog itself. */
-export type CatalogExtra = "loyalty" | "dailyClosing";
+/** Parts of a section a package can include or not, apart from the section itself (the catalog's extras, the leads page's ad links and statistics). */
+export type CatalogExtra = "loyalty" | "dailyClosing" | "adLinks" | "leadStats";
 const ANY_SIZE = { doctors: null, clinicBranches: null, projects: null } as const;
 
 /** Ad platforms Linkly can send conversion events to. */
@@ -427,6 +427,9 @@ export type PlanAccessData = {
   stores: StoreName[];
   /** Catalog parts this package does not include. */
   blockedExtras: CatalogExtra[];
+  recurringCampaigns: boolean;
+  advancedSegments: boolean;
+  activity?: BusinessActivity;
 };
 
 export function buildPlanAccess(planName: string | null | undefined, allowedChannelsRaw: string | null | undefined, isTrial = false, grants: Grants = NO_GRANTS): PlanAccessData {
@@ -470,8 +473,23 @@ export function buildPlanAccess(planName: string | null | undefined, allowedChan
     adIntegrations,
     adPlatforms,
     stores,
-    blockedExtras: grants.blocked ?? []
+    blockedExtras: grants.blocked ?? [],
+    activity: grants.activity,
+    recurringCampaigns: isRecurringCampaignAllowed(planName, grants),
+    advancedSegments: isAdvancedSegmentAllowed(planName, grants)
   };
+}
+
+/** The dashboard section each of these auto-reply steps belongs to: without the section the step means nothing. */
+const BOT_STEP_SECTION: Partial<Record<string, ViewKey>> = {
+  "عرض الكتالوج": "catalog", "تتبع الطلب": "catalog", "أقرب فرع": "branches", "رد من قاعدة المعرفة": "knowledgeBase", "رد AI تلقائي": "ai", "تحويل لفريق": "teams"
+};
+
+/** Whether an auto-reply step is offered to this workspace: in its package, and its section is one it has. */
+export function isBotStepOffered(access: Pick<PlanAccessData, "botNodeTypes" | "lockedViews" | "hiddenViews">, type: string): boolean {
+  const section = BOT_STEP_SECTION[type];
+  if (section && (access.lockedViews.includes(section) || access.hiddenViews.includes(section))) return false;
+  return access.botNodeTypes === "*" || access.botNodeTypes.includes(type);
 }
 
 /**

@@ -1,8 +1,6 @@
 "use client";
 
 import { usePlanAccess } from "../plan-access-context";
-import { SMALL_ORG_PLAN } from "../../../lib/plan-access";
-import { planDisplayName } from "../../../lib/plan-features";
 import { confirmDialog } from "../../../lib/ui-dialogs";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -121,18 +119,6 @@ async function resizeToJpeg(file: File, maxSide = 1024, maxChars = 1.2 * 1024 * 
     dataUrl = canvas.toDataURL("image/jpeg", quality);
   }
   return dataUrl;
-}
-
-/** A catalog part the current package does not include. */
-function LockedExtra({ title }: { title: string }) {
-  const { t, language } = useLanguage();
-  return (
-    <div className="panel" role="status" style={{ padding: 20, display: "grid", gap: 12, justifyItems: "start" }}>
-      <h2 style={{ margin: 0 }}>{title}</h2>
-      <p style={{ margin: 0 }}>{t("هذه الميزة متاحة بدءًا من", "This feature is available from the")} <b>{planDisplayName(SMALL_ORG_PLAN, language)}</b>.</p>
-      <a className="btn primary" href="/billing" style={{ textDecoration: "none" }}>{t("ترقية الباقة", "Upgrade")}</a>
-    </div>
-  );
 }
 
 export default function CatalogView() {
@@ -493,10 +479,10 @@ export default function CatalogView() {
         <button type="button" role="tab" aria-selected={tab === "products"} className={tab === "products" ? "section-tab active" : "section-tab"} onClick={() => setTab("products")}>{t("المنتجات", "Products")} <span>{products.length}</span></button>
         <button type="button" role="tab" aria-selected={tab === "categories"} className={tab === "categories" ? "section-tab active" : "section-tab"} onClick={() => setTab("categories")}>{t("التصنيفات", "Categories")} <span>{categories.length}</span></button>
         <button type="button" role="tab" aria-selected={tab === "orders"} className={tab === "orders" ? "section-tab active" : "section-tab"} onClick={() => setTab("orders")}>{t("الطلبات", "Orders")} <span>{orders.length}</span></button>
-        <button type="button" role="tab" aria-selected={tab === "daily"} className={tab === "daily" ? "section-tab active" : "section-tab"} onClick={() => setTab("daily")}>{t("إقفال اليوم", "Daily closing")}</button>
+        {blockedExtras.includes("dailyClosing") ? null : <button type="button" role="tab" aria-selected={tab === "daily"} className={tab === "daily" ? "section-tab active" : "section-tab"} onClick={() => setTab("daily")}>{t("إقفال اليوم", "Daily closing")}</button>}
         <button type="button" role="tab" aria-selected={tab === "shipping"} className={tab === "shipping" ? "section-tab active" : "section-tab"} onClick={() => setTab("shipping")}>{t("الشحن", "Shipping")}</button>
         <button type="button" role="tab" aria-selected={tab === "discounts"} className={tab === "discounts" ? "section-tab active" : "section-tab"} onClick={() => setTab("discounts")}>{t("أكواد الخصم", "Discount codes")}</button>
-        <button type="button" role="tab" aria-selected={tab === "loyalty"} className={tab === "loyalty" ? "section-tab active" : "section-tab"} onClick={() => setTab("loyalty")}>{t("الولاء", "Loyalty")}</button>
+        {blockedExtras.includes("loyalty") ? null : <button type="button" role="tab" aria-selected={tab === "loyalty"} className={tab === "loyalty" ? "section-tab active" : "section-tab"} onClick={() => setTab("loyalty")}>{t("الولاء", "Loyalty")}</button>}
         <button type="button" role="tab" aria-selected={tab === "settings"} className={tab === "settings" ? "section-tab active" : "section-tab"} onClick={() => setTab("settings")}>{t("الدفع والمزامنة", "Payment & sync")}</button>
       </div>
 
@@ -670,13 +656,13 @@ export default function CatalogView() {
         </div>
       ) : null}
 
-      {tab === "daily" ? (blockedExtras.includes("dailyClosing") ? <LockedExtra title={t("إقفال اليوم وورديات الكاشير", "Daily closing and cashier shifts")} /> : <DailyReportPanel />) : null}
+      {tab === "daily" && !blockedExtras.includes("dailyClosing") ? <DailyReportPanel /> : null}
 
       {tab === "shipping" ? <><PickupSettingsCard /><ShippingPanel /></> : null}
 
       {tab === "discounts" ? <DiscountCodesPanel zidConnected={Boolean(settings?.zidConnected)} /> : null}
 
-      {tab === "loyalty" ? (blockedExtras.includes("loyalty") ? <LockedExtra title={t("برنامج الولاء", "Loyalty program")} /> : <LoyaltyPanel />) : null}
+      {tab === "loyalty" && !blockedExtras.includes("loyalty") ? <LoyaltyPanel /> : null}
 
       {optionsFor ? <ProductOptionsEditor productId={optionsFor.id} productName={optionsFor.name} onClose={() => setOptionsFor(null)} /> : null}
 

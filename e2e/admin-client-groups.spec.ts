@@ -19,6 +19,7 @@ test("an admin classifies a client as Audience or private and filters the list b
   await dialog.getByLabel("اسم صاحب الحساب").fill("صاحب التصنيف");
   await dialog.getByLabel("البريد الإلكتروني لصاحب الحساب").fill("group-owner@browser.test");
   await dialog.getByLabel("التصنيف").selectOption({ label: "أودينس" });
+  await dialog.getByLabel("النشاط").selectOption({ label: "العيادات" });
   await dialog.getByRole("button", { name: "مراجعة البيانات" }).click();
   await dialog.getByRole("button", { name: "تأكيد وإنشاء الحساب" }).click();
   await expect(dialog.getByRole("button", { name: "تم", exact: true })).toBeVisible();
@@ -41,6 +42,8 @@ test("an admin classifies a client as Audience or private and filters the list b
   await row.getByRole("link", { name: "فتح الملف" }).click();
   const select = page.getByLabel("تصنيف العميل");
   await expect(select).toHaveValue("private");
+  // The activity chosen when adding the client is the one its dashboard follows.
+  await expect(page.getByLabel("نشاط العميل")).toHaveValue("clinic");
   await select.selectOption("audience");
   await expect(page.getByText("التصنيف: أودينس").last()).toBeVisible();
   await page.reload();

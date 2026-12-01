@@ -51,7 +51,7 @@ test("a leads file is imported into Customers and the pipeline without opening c
   expect(body).toContain("عميل مستورد أول");
   expect(body).toMatch(/عميل مستورد أول[^]*?"pipelineStage":"خسر"|"pipelineStage":"خسر"[^]*?عميل مستورد أول/);
   await page.goto("/dashboard?view=pipeline");
-  await page.getByRole("tab", { name: "داخل المنصة" }).click();
+  await page.getByRole("tab", { name: "CRM", exact: true }).click();
   await expect(page.locator(".pipeline-view")).toContainText("عميل مستورد ثاني");
   await expect(page.locator(".pipeline-view")).toContainText("عميل مستورد أول");
   if (shots) await page.screenshot({ path: `${shots}/4-pipeline.png` });

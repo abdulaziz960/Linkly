@@ -50,6 +50,17 @@ export const permissionViewMap: Array<{ keyword: string; views: ViewKey[] }> = [
   { keyword: "ربط", views: ["settings", "integrations", "developers", "branding"] }
 ];
 
+/**
+ * Whether a permission can mean anything to this workspace: it opens at least one section its package and business
+ * include. One that opens no section of its own (none is mapped) is always offered.
+ */
+export function isPermissionOffered(unavailable: readonly ViewKey[], permission: string): boolean {
+  const views = permissionViewMap.filter((entry) => permission.includes(entry.keyword)).flatMap((entry) => entry.views);
+  // The leads section is listed under campaigns too, but on its own it does not make the campaigns permission useful.
+  const own = permission.includes("حملات") ? views.filter((view) => view !== "pipeline") : views;
+  return !own.length || own.some((view) => !unavailable.includes(view));
+}
+
 export function computeAllowedViews(role: string, permissions: string): ViewKey[] {
   if (role === "مالك الحساب") return allViewKeys;
   if (permissions === "الكل") return employeeViewKeys;

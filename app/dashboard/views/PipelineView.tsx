@@ -24,6 +24,7 @@ import { useLanguage } from "../i18n";
 import QuickWelcomeTemplate from "../components/QuickWelcomeTemplate";
 import CustomSelect from "../../components/CustomSelect";
 import { confirmDialog } from "../../../lib/ui-dialogs";
+import { usePlanAccess } from "../plan-access-context";
 
 type PipelineViewProps = {
   conversations: Conversation[];
@@ -518,7 +519,7 @@ function ExternalLeadsTab({ t, onShowInternal, onRefresh }: { t: (ar: string, en
       const result = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
       if (response.ok && result?.ok) {
         await onRefresh().catch(() => undefined);
-        setTestResult({ ok: true, text: t("وصل الليد التجريبي ✓ يظهر الآن في «داخل المنصة» بمرحلة «استفسار جديد».", "The test lead arrived ✓ It now shows under “Inside platform” at “New inquiry”.") });
+        setTestResult({ ok: true, text: t("وصل الليد التجريبي ✓ يظهر الآن في «CRM» بمرحلة «استفسار جديد».", "The test lead arrived ✓ It now shows under “CRM” at “New inquiry”.") });
       } else {
         setTestResult({ ok: false, text: result?.error || t("تعذر إنشاء الليد التجريبي", "Could not create the test lead") });
       }
@@ -619,11 +620,11 @@ function ExternalLeadsTab({ t, onShowInternal, onRefresh }: { t: (ar: string, en
       </StepCard>
 
       <StepCard number={4} title={t("جرّب وتحقّق", "Test it")}>
-        <p style={muted}>{t("شغّل الاختبار في Zapier أو Make بنموذج تجريبي، ثم افتح تبويب «داخل المنصة»: يظهر العميل بمرحلة «استفسار جديد» وتجد محادثته في صندوق الوارد.", "Run the test in Zapier or Make with a sample entry, then open the “Inside platform” tab: the lead appears at “New inquiry” and its conversation is in the inbox.")}</p>
+        <p style={muted}>{t("شغّل الاختبار في Zapier أو Make بنموذج تجريبي، ثم افتح تبويب «CRM»: يظهر العميل بمرحلة «استفسار جديد» وتجد محادثته في صندوق الوارد.", "Run the test in Zapier or Make with a sample entry, then open the “CRM” tab: the lead appears at “New inquiry” and its conversation is in the inbox.")}</p>
         <p style={muted}>{t("أو تأكد من أن صفحة الليدات تستقبل بضغطة واحدة: يُنشأ عميل باسم «ليد تجريبي» (نفس العميل في كل مرة).", "Or check that the leads page receives leads in one click: a customer named “Test lead” is created (the same one each time).")}</p>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <button className="btn primary" type="button" disabled={testing} onClick={() => void sendTestLead()}>{testing ? t("جارٍ الإرسال…", "Sending…") : t("إرسال ليد تجريبي", "Send a test lead")}</button>
-          {testResult?.ok ? <button className="soft-action" type="button" onClick={onShowInternal}>{t("عرضه في داخل المنصة", "Show it inside the platform")}</button> : null}
+          {testResult?.ok ? <button className="soft-action" type="button" onClick={onShowInternal}>{t("عرضه في CRM", "Show it in the CRM")}</button> : null}
         </div>
         {testResult ? <p className={`meta-test-feedback ${testResult.ok ? "success" : "error"}`} style={{ margin: 0 }}>{testResult.text}</p> : null}
       </StepCard>
@@ -737,9 +738,14 @@ export default function PipelineView({ conversations, automationRules, templates
   const [manageOpen, setManageOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const clinic = useClinic();
+  // Connecting an outside platform needs an API key, so its tab shows only with the Developers page in the package.
+  const { access } = usePlanAccess();
+  const canConnectExternal = !access.lockedViews.includes("developers") && !access.hiddenViews.includes("developers");
+  const hasAdLinks = !access.blockedExtras.includes("adLinks");
+  const hasStats = !access.blockedExtras.includes("leadStats");
   // Until someone picks a tab, a clinic opens on its appointments and everyone else on the platform links.
   const [pickedTab, setActiveTab] = useState<PipelineTab | null>(null);
-  const activeTab: PipelineTab = pickedTab ?? (clinic.enabled ? "visits" : "external");
+  const activeTab: PipelineTab = pickedTab ?? (clinic.enabled ? "visits" : canConnectExternal ? "external" : "internal");
   const [layout, setLayout] = useState<"board" | "table">("board");
   const [localStages, setLocalStages] = useState<Record<string, PipelineStage>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -855,16 +861,16 @@ export default function PipelineView({ conversations, automationRules, templates
               {clinic.medical ? <button type="button" role="tab" aria-selected={activeTab === "patients"} onClick={() => setActiveTab("patients")}>{t("ملفات المراجعين", "Patient files")}</button> : null}
             </>
           ) : null}
-          <button type="button" role="tab" aria-selected={activeTab === "external"} onClick={() => setActiveTab("external")}>{t("ربط منصة خارجية", "External platform")}</button>
-          <button type="button" role="tab" aria-selected={activeTab === "links"} onClick={() => setActiveTab("links")}>{t("روابط الإعلانات", "Ad links")}</button>
-          <button type="button" role="tab" aria-selected={activeTab === "internal"} onClick={() => setActiveTab("internal")}>{t("داخل المنصة", "Inside platform")}</button>
+          {canConnectExternal ? <button type="button" role="tab" aria-selected={activeTab === "external"} onClick={() => setActiveTab("external")}>{t("ربط منصة خارجية", "External platform")}</button> : null}
+          {hasAdLinks ? <button type="button" role="tab" aria-selected={activeTab === "links"} onClick={() => setActiveTab("links")}>{t("روابط الإعلانات", "Ad links")}</button> : null}
+          <button type="button" role="tab" aria-selected={activeTab === "internal"} onClick={() => setActiveTab("internal")}>{t("CRM", "CRM")}</button>
           {clinic.enabled ? null : (
             <>
               <button type="button" role="tab" aria-selected={activeTab === "projects"} onClick={() => setActiveTab("projects")}>{t("المشاريع", "Projects")}</button>
               <button type="button" role="tab" aria-selected={activeTab === "visits"} onClick={() => setActiveTab("visits")}>{t("المواعيد", "Visits")}</button>
             </>
           )}
-          <button type="button" role="tab" aria-selected={activeTab === "stats"} onClick={() => setActiveTab("stats")}>{t("الإحصائيات", "Stats")}</button>
+          {hasStats ? <button type="button" role="tab" aria-selected={activeTab === "stats"} onClick={() => setActiveTab("stats")}>{t("الإحصائيات", "Stats")}</button> : null}
         </div>
       </div>
       {clinic.enabled && activeTab === "visits" ? <ClinicSchedule onManageDoctors={() => setActiveTab("doctors")} />

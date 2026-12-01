@@ -11,6 +11,7 @@ import { useToast } from "../ds/Toast";
 import ActionMenu from "../ds/ActionMenu";
 import ChargeDialog from "./ChargeDialog";
 import ClientGroupSelect from "./ClientGroupSelect";
+import { ACTIVITY_LABELS, ACTIVITY_START_PLAN, BUSINESS_ACTIVITIES, type BusinessActivity } from "../../../lib/business-activity";
 import Icon from "../ds/Icon";
 import { useQueryFlag } from "../ds/useQueryFlag";
 import { useAdminPermissions } from "../ds/permissions-context";
@@ -23,8 +24,8 @@ import { SORT_OPTIONS, STATUS_FILTERS, clientCounts, filterClients, formatRenewa
 
 type Props = { subscriptions: SubscriptionRow[]; plans: PlanRow[]; generatedAt: number; hiddenCount: number; showingHidden: boolean; logoTenantIds: string[]; groups: ClientGroupMap };
 
-type ClientDraft = { company: string; owner: string; ownerEmail: string; plan: string; status: string; renewal: string; amount: string; billingCycle: string; group: ClientGroup | "" };
-type CreatePayload = { company: string; owner: string; ownerEmail: string; plan: string; status: string; renewal: string; amount: number; billingCycle: string; group: ClientGroup | "" };
+type ClientDraft = { company: string; owner: string; ownerEmail: string; plan: string; status: string; renewal: string; amount: string; billingCycle: string; group: ClientGroup | ""; activity: BusinessActivity | "" };
+type CreatePayload = { company: string; owner: string; ownerEmail: string; plan: string; status: string; renewal: string; amount: number; billingCycle: string; group: ClientGroup | ""; activity: BusinessActivity | "" };
 type Modal =
   | { kind: "add" }
   | { kind: "limit" | "plan" | "balance" | "charge"; client: SubscriptionRow }
@@ -51,7 +52,7 @@ async function call<T = unknown>(url: string, method: "POST" | "PATCH", body: un
 
 function emptyDraft(plans: PlanRow[]): ClientDraft {
   const first = plans.find((plan) => plan.active === 1);
-  return { company: "", owner: "", ownerEmail: "", plan: first?.name || "", status: "تجربة", renewal: "", amount: String(first?.monthlyPrice ?? 0), billingCycle: "تجربة 3 أيام", group: "" };
+  return { company: "", owner: "", ownerEmail: "", plan: first?.name || "", status: "تجربة", renewal: "", amount: String(first?.monthlyPrice ?? 0), billingCycle: "تجربة 3 أيام", group: "", activity: "" };
 }
 
 export default function ClientsView({ subscriptions, plans, generatedAt, hiddenCount, showingHidden, logoTenantIds, groups }: Props) {
@@ -302,7 +303,8 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
       renewal: draft.renewal,
       amount: Number(draft.amount || 0),
       billingCycle: draft.billingCycle,
-      group: draft.group
+      group: draft.group,
+      activity: draft.activity
     };
     if (subscriptions.some((client) => client.ownerEmail.toLowerCase() === payload.ownerEmail)) {
       return setError("هذا البريد مرتبط بعميل موجود. افتح حسابه بدلًا من إنشاء حساب مكرر.");
@@ -616,6 +618,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
               <dt style={{ color: "var(--ds-text-muted)" }}>السعر</dt><dd style={{ margin: 0, fontWeight: 700 }}>{formatNumber(review.amount)} ر.س</dd>
               <dt style={{ color: "var(--ds-text-muted)" }}>الفوترة</dt><dd style={{ margin: 0, fontWeight: 700 }}>{review.billingCycle}</dd>
               <dt style={{ color: "var(--ds-text-muted)" }}>التجديد</dt><dd style={{ margin: 0, fontWeight: 700 }}>{review.renewal || "بعد 3 أيام افتراضيًا"}</dd>
+              <dt style={{ color: "var(--ds-text-muted)" }}>النشاط</dt><dd style={{ margin: 0, fontWeight: 700 }}>{review.activity ? ACTIVITY_LABELS[review.activity].ar : "—"}</dd>
               <dt style={{ color: "var(--ds-text-muted)" }}>التصنيف</dt><dd style={{ margin: 0, fontWeight: 700 }}>{clientGroupLabel(review.group || undefined)}</dd>
             </dl>
             {error ? <p className="ds-field-error" role="alert"><Icon name="alert" size={14} />{error}</p> : null}
@@ -625,6 +628,14 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
             <label className="ds-field">اسم الشركة / العميل<input data-autofocus className="ds-input" required placeholder="مثال: متجر الرياض" value={draft.company} onChange={(event) => setField("company", event.target.value)} /></label>
             <label className="ds-field">اسم صاحب الحساب<input className="ds-input" required value={draft.owner} onChange={(event) => setField("owner", event.target.value)} /></label>
             <label className="ds-field">البريد الإلكتروني لصاحب الحساب<input className="ds-input" type="email" dir="ltr" required placeholder="owner@example.com" value={draft.ownerEmail} onChange={(event) => setField("ownerEmail", event.target.value)} /></label>
+            <label className="ds-field">
+              النشاط
+              <select className="ds-select" required value={draft.activity} onChange={(event) => setField("activity", event.target.value as BusinessActivity | "")}>
+                <option value="" disabled>اختر نشاط العميل</option>
+                {BUSINESS_ACTIVITIES.map((value) => <option key={value} value={value}>{ACTIVITY_LABELS[value].ar}</option>)}
+              </select>
+              <small>{draft.activity ? `لوحة العميل وحدوده تتبع هذا النشاط. باقاته تبدأ من «${ACTIVITY_START_PLAN[draft.activity]}».` : "تتبعه لوحة العميل وحدود باقته."}</small>
+            </label>
             <label className="ds-field">
               التصنيف
               <select className="ds-select" required value={draft.group} onChange={(event) => setField("group", event.target.value as ClientGroup | "")}>

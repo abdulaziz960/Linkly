@@ -67,7 +67,7 @@ test("WhatsApp CTA → signed inbound webhook → Inbox → AI draft → Pipelin
   await page.unroute("**/api/ai/settings");
   await page.getByRole("navigation").getByRole("button", { name: "العملاء والعملاء المحتملون والوسوم", exact: true }).click();
   await page.getByRole("tab", { name: "العملاء المحتملون", exact: true }).click();
-  await page.getByRole("tab", { name: "داخل المنصة" }).click();
+  await page.getByRole("tab", { name: "CRM", exact: true }).click();
   const card = page.locator('.pipeline-card').filter({ hasText: "عميل اختبار الرحلة" });
   await expect(card).toBeVisible();
   // The board is wide and the card sits at its edge: bring it to the top-centre first, so the stage list opens fully inside
@@ -85,7 +85,7 @@ test("WhatsApp CTA → signed inbound webhook → Inbox → AI draft → Pipelin
   await page.getByRole("option", { name: "تم البيع", exact: true }).click();
   await expect(card.getByRole("status")).toContainText("تم حفظ المرحلة");
   await page.reload();
-  await page.getByRole("tab", { name: "داخل المنصة" }).click();
+  await page.getByRole("tab", { name: "CRM", exact: true }).click();
   await expect(card.getByRole("button", { name: "مرحلة الليد" })).toContainText("تم البيع");
   await expect(card.getByRole("spinbutton", { name: "قيمة الوحدة" })).toHaveValue("7200");
 

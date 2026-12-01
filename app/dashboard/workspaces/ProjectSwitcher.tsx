@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useWorkspaces } from "./WorkspacesContext";
@@ -18,13 +17,13 @@ function Mark({ color, label, size = 34 }: { color: string; label: string; size?
 
 /**
  * Takes the place of the "account" card in the sidebar. With the feature on it lists the account's projects ("all projects" or one);
- * for an account without it, it keeps the plain card and adds a locked "add a project" entry that only explains and links to contact.
+ * for an account without it, it keeps the plain card and nothing else. At the plan's limit no "new workspace" entry shows.
  */
-export default function ProjectSwitcher({ planLabel, isEnglish, collapsed }: { planLabel: string; isEnglish: boolean; collapsed?: boolean }) {
-  const { state, locked, selectScope, createProject } = useWorkspaces();
+export default function ProjectSwitcher({ planLabel, isEnglish }: { planLabel: string; isEnglish: boolean }) {
+  const { state, selectScope, createProject } = useWorkspaces();
   const t = (ar: string, en: string) => (isEnglish ? en : ar);
   const [open, setOpen] = useState(false);
-  const [dialog, setDialog] = useState<"" | "create" | "locked">("");
+  const [dialog, setDialog] = useState<"" | "create">("");
   const [name, setName] = useState("");
   const [color, setColor] = useState(COLORS[1]);
   const [message, setMessage] = useState("");
@@ -54,42 +53,7 @@ export default function ProjectSwitcher({ planLabel, isEnglish, collapsed }: { p
     </div>
   );
 
-  if (!state) {
-    if (!locked || collapsed) return plainCard;
-    return (
-      <>
-        {plainCard}
-        <button className="ws-locked-add" type="button" onClick={() => setDialog("locked")}>
-          <span aria-hidden="true">＋</span> {t("إضافة مساحة عمل جديدة", "Add a new workspace")} <span aria-hidden="true" className="ws-lock">🔒</span>
-        </button>
-        {dialog === "locked" ? onPage(
-          <div className="ws-modal" role="dialog" aria-modal="true" aria-label={t("إضافة مساحة عمل جديدة", "Add a new workspace")} onClick={(event) => { if (event.target === event.currentTarget) setDialog(""); }}>
-            <div className="ws-modal-card">
-              <h2>{t("إضافة مساحة عمل جديدة", "Add a new workspace")}</h2>
-              <p>{t("باقتك لا تدعم إضافة مساحة عمل أخرى. تواصل معنا لنفعّلها لحسابك.", "Your plan does not support adding another workspace. Contact us and we will enable it for your account.")}</p>
-              <div className="ws-modal-actions">
-                <Link className="btn primary" href="/contact">{t("تواصل معنا", "Contact us")}</Link>
-                <button className="btn secondary" type="button" onClick={() => setDialog("")}>{t("إغلاق", "Close")}</button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-      </>
-    );
-  }
-
-  const lockedDialog = dialog === "locked" ? onPage(
-    <div className="ws-modal" role="dialog" aria-modal="true" aria-label={t("إضافة مساحة عمل جديدة", "Add a new workspace")} onClick={(event) => { if (event.target === event.currentTarget) setDialog(""); }}>
-      <div className="ws-modal-card">
-        <h2>{t("إضافة مساحة عمل جديدة", "Add a new workspace")}</h2>
-        <p>{t("باقتك لا تدعم إضافة مساحة عمل أخرى. تواصل معنا لإضافة مساحات عمل لحسابك.", "Your plan does not support adding another workspace. Contact us to add workspaces to your account.")}</p>
-        <div className="ws-modal-actions">
-          <Link className="btn primary" href="/contact">{t("تواصل معنا", "Contact us")}</Link>
-          <button className="btn secondary" type="button" onClick={() => setDialog("")}>{t("إغلاق", "Close")}</button>
-        </div>
-      </div>
-    </div>
-  ) : null;
+  if (!state) return plainCard;
 
   const current = state.scope === "all" ? null : state.projects.find((project) => project.id === state.scope) ?? null;
   const title = current ? current.name : t("كل مساحات العمل", "All workspaces");
@@ -133,19 +97,17 @@ export default function ProjectSwitcher({ planLabel, isEnglish, collapsed }: { p
               <Mark color={project.color} label={project.name.slice(0, 1)} size={26} /><span>{project.name}</span>{project.unread ? <em>{project.unread}</em> : null}
             </button>
           ))}
-          {state.ownsAccount ? (
+          {state.ownsAccount && state.quota.used < state.quota.max ? (
             <>
               <hr />
-              {/* At the plan's limit the entry is locked: it explains and links to contact instead of opening the form. */}
-              <button type="button" onClick={() => { setOpen(false); setDialog(state.quota.used >= state.quota.max ? "locked" : "create"); setMessage(""); }}>
+              <button type="button" onClick={() => { setOpen(false); setDialog("create"); setMessage(""); }}>
                 <span className="ws-plus" aria-hidden="true">＋</span><span>{t("مساحة عمل جديدة", "New workspace")}</span>
-                {state.quota.used >= state.quota.max ? <span className="ws-lock" aria-hidden="true">🔒</span> : <em>{state.quota.used}/{state.quota.max}</em>}
+                <em>{state.quota.used}/{state.quota.max}</em>
               </button>
             </>
           ) : null}
         </div>
       ) : null}
-      {lockedDialog}
       {dialog === "create" ? onPage(
         <div className="ws-modal" role="dialog" aria-modal="true" aria-label={t("مساحة عمل جديدة", "New workspace")} onClick={(event) => { if (event.target === event.currentTarget) setDialog(""); }}>
           <form className="ws-modal-card" onSubmit={submit}>

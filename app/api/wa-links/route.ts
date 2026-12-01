@@ -5,6 +5,7 @@ import { createWaLink, listWaLinks, normalizeWaLinkInput, workspaceWhatsappDigit
 import { getAppOrigin } from "../../../lib/app-url";
 import { jsonError, jsonOk } from "../_utils/json";
 import { isTrustedOrigin } from "../../../lib/origin-guard";
+import { catalogExtraBlockedMessage } from "../../../lib/plan-access-server";
 
 export const runtime = "nodejs";
 
@@ -21,6 +22,8 @@ export async function POST(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return jsonError("يلزم تسجيل الدخول", 401);
   if (!(await userHasViewPermission(user, "pipeline"))) return jsonError("لا تملك صلاحية الوصول", 403);
+  const locked = await catalogExtraBlockedMessage(user.tenantId, "adLinks");
+  if (locked) return jsonError(locked, 403);
   const parsed = normalizeWaLinkInput(((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>);
   if (!parsed.ok) return jsonError(parsed.error, 400);
   return jsonOk({ link: await createWaLink(user.tenantId, parsed.data) });

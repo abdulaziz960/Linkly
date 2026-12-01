@@ -256,7 +256,7 @@ export default function MetaAdsSettings() {
       <section style={box}>
         <div>
           <h4 style={sectionTitle}>{t("الحدث المرسل لكل مرحلة", "Event sent for each stage")}</h4>
-          <span style={hint}>{t("اترك الحقل فارغًا إذا لا تريد إرسال شيء لتلك المرحلة. تُستخدم الأسماء نفسها لعملاء النقر إلى واتساب ولعملاء نماذج Lead Ads (بحدث CRM مرتبط بمعرّف الليد). تحتاج مرحلة خاصة بعملك؟ أضفها من العملاء المحتملون ← داخل المنصة ← إدارة المراحل.", "Leave a field blank to send nothing for that stage. The same names are used for click-to-WhatsApp customers and for Lead Ads form customers (as a CRM event tied to the lead id). Need a stage of your own? Add it under Leads → Inside platform → Manage stages.")}</span>
+          <span style={hint}>{t("اترك الحقل فارغًا إذا لا تريد إرسال شيء لتلك المرحلة. تُستخدم الأسماء نفسها لعملاء النقر إلى واتساب ولعملاء نماذج Lead Ads (بحدث CRM مرتبط بمعرّف الليد). تحتاج مرحلة خاصة بعملك؟ أضفها من العملاء المحتملون ← CRM ← إدارة المراحل.", "Leave a field blank to send nothing for that stage. The same names are used for click-to-WhatsApp customers and for Lead Ads form customers (as a CRM event tied to the lead id). Need a stage of your own? Add it under Leads → CRM → Manage stages.")}</span>
         </div>
         <AdEventMappingTable
           statuses={statuses}

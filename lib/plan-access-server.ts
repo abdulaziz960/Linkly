@@ -83,9 +83,9 @@ export async function planLimitBlockedMessage(tenantId: string, kind: PlanLimitK
   }
 }
 
-const EXTRA_LABELS: Record<CatalogExtra, string> = { loyalty: "برنامج الولاء", dailyClosing: "إقفال اليوم وورديات الكاشير" };
+const EXTRA_LABELS: Record<CatalogExtra, string> = { loyalty: "برنامج الولاء", dailyClosing: "إقفال اليوم وورديات الكاشير", adLinks: "روابط الإعلانات", leadStats: "إحصائيات العملاء المحتملين والمواعيد" };
 
-/** An upgrade message when the package does not include this part of the catalog, else null. */
+/** An upgrade message when the package does not include this part of a section, else null. */
 export async function catalogExtraBlockedMessage(tenantId: string, extra: CatalogExtra): Promise<string | null> {
   const grants = await getTenantGrants(tenantId);
   return grants.blocked?.includes(extra) ? `${EXTRA_LABELS[extra]} متاح بدءًا من ${SMALL_ORG_PLAN}. رقِّ باقتك للاستمتاع بالمزايا.` : null;

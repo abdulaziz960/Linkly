@@ -11,14 +11,12 @@ import { getChannelName } from "../../channel-names";
 import type { ConversationChannel, ConversationChannelFilter, ViewKey } from "../types";
 import { navItems, navItemLabelsEn } from "../data/navigation";
 import { ChannelIcon } from "../views/SettingsView";
-import { usePlanAccess } from "../plan-access-context";
 import { useClinic } from "../hooks/use-clinic";
 
 type DashboardSidebarProps = {
   activeView: ViewKey;
   allowedViews: ViewKey[];
   /** Sections the user's role allows but the plan doesn't - shown locked. */
-  lockedViews?: ViewKey[];
   integrationStatus: "connected" | "not_connected" | "pending";
   instagramStatus: "connected" | "not_connected" | "pending";
   facebookStatus: "connected" | "not_connected" | "pending";
@@ -83,7 +81,6 @@ function DashboardNavIcon({ view }: { view: ViewKey }) {
 export default function DashboardSidebar({
   activeView,
   allowedViews,
-  lockedViews = [],
   integrationStatus,
   instagramStatus,
   facebookStatus,
@@ -104,7 +101,6 @@ export default function DashboardSidebar({
   expanded = true,
   onToggleExpanded
 }: DashboardSidebarProps) {
-  const { promptForView } = usePlanAccess();
   const clinic = useClinic(allowedViews.includes("pipeline"));
   const [navigationSearchOpen, setNavigationSearchOpen] = useState(false);
   const [navigationSearch, setNavigationSearch] = useState("");
@@ -204,13 +200,13 @@ export default function DashboardSidebar({
   const mergedAi = allowedViews.includes("ai") && allowedViews.includes("knowledgeBase");
   const mergedContacts = allowedViews.includes("contacts") && allowedViews.includes("tags");
   // Leads (the sales kanban) are a tab of the customers page for anyone who has both.
-  const leadsInContacts = allowedViews.includes("contacts") && (allowedViews.includes("pipeline") || lockedViews.includes("pipeline"));
+  const leadsInContacts = allowedViews.includes("contacts") && allowedViews.includes("pipeline");
   // Employees, teams and the teams' work hours are one page; the entry shows when any of the extra parts exists.
   const mergedTeam = allowedViews.includes("employees") && (allowedViews.includes("teams") || allowedViews.includes("workHours"));
   const labelFor = (item: { key: ViewKey; label: string }) =>
     item.key === "reports" && mergedOperations ? (isEnglish ? "Reports & operations" : "التقارير والعمليات")
       : item.key === "ai" && mergedAi ? (isEnglish ? "AI assistant & knowledge base" : "مساعد AI وقاعدة المعرفة")
-      : item.key === "catalog" && catalogPair ? (isEnglish ? "Catalog & branches" : "الكتالوج والفروع")
+      : item.key === "catalog" && catalogPair ? (allowedViews.includes("catalog") && allowedViews.includes("branches") ? (isEnglish ? "Catalog & branches" : "الكتالوج والفروع") : allowedViews.includes("catalog") ? (isEnglish ? "Catalog" : "الكتالوج") : (isEnglish ? "Branches" : "الفروع"))
       : item.key === "contacts" && clinic.enabled && leadsInContacts ? (isEnglish ? "Customers, appointments & tags" : "العملاء والمواعيد والوسوم")
       : item.key === "contacts" && leadsInContacts ? (isEnglish ? "Customers, leads & tags" : "العملاء والعملاء المحتملون والوسوم")
       : item.key === "contacts" && mergedContacts ? (isEnglish ? "Customers & tags" : "العملاء والوسوم")
@@ -218,9 +214,8 @@ export default function DashboardSidebar({
       : item.key === "bot" && partOf("automations", "bot") ? (isEnglish ? "Auto reply & automations" : "الرد الآلي والأتمتة")
       : item.key === "employees" && mergedTeam ? (isEnglish ? "Team, permissions & hours" : "الموظفون والفرق وساعات العمل")
       : isEnglish ? navItemLabelsEn[item.key] : item.label;
-  // A part that is merged into a page is not a sidebar entry of its own, allowed or plan-locked: when it is locked
-  // the page shows it as a locked tab that opens the same upgrade message.
-  const partOf = (part: ViewKey, anchor: ViewKey) => allowedViews.includes(anchor) && (allowedViews.includes(part) || lockedViews.includes(part));
+  // A part that is merged into a page is not a sidebar entry of its own.
+  const partOf = (part: ViewKey, anchor: ViewKey) => allowedViews.includes(anchor) && allowedViews.includes(part);
   const mergedPart = (key: ViewKey) =>
     (key === "operations" && partOf("operations", "reports")) ||
     (key === "knowledgeBase" && partOf("knowledgeBase", "ai")) ||
@@ -233,14 +228,13 @@ export default function DashboardSidebar({
     (key === "branding" && partOf("branding", "settings")) ||
     (key === "emailPromotions" && partOf("emailPromotions", "campaigns")) ||
     (key === "automations" && partOf("automations", "bot"));
-  // Catalog and branches share one entry as soon as either is available (the other shows as a locked tab).
+  // Catalog and branches share one entry as soon as either is available.
   const catalogPair = allowedViews.includes("catalog") || allowedViews.includes("branches");
   const navTarget = (item: { key: ViewKey }): ViewKey => (item.key === "catalog" && catalogPair && !allowedViews.includes("catalog") ? "branches" : item.key);
-  const itemLocked = (item: { key: ViewKey }) => (item.key === "catalog" && catalogPair ? false : lockedViews.includes(item.key));
   const itemActive = (item: { key: ViewKey }) => activeView === item.key || (item.key === "catalog" && catalogPair && activeView === "branches");
   const visibleNavItems = navItems.filter(
     (item) =>
-      (allowedViews.includes(item.key) || lockedViews.includes(item.key) || (item.key === "catalog" && catalogPair)) &&
+      (allowedViews.includes(item.key) || (item.key === "catalog" && catalogPair)) &&
       !mergedPart(item.key) &&
       !(item.key === "branches" && catalogPair)
   );
@@ -274,7 +268,6 @@ export default function DashboardSidebar({
       </div>
       <ProjectSwitcher
         isEnglish={isEnglish}
-        collapsed={!expanded}
         planLabel={planName ? planDisplayName(planName, isEnglish ? "en" : "ar") : (isEnglish ? "No plan selected" : "لم يتم تحديد الباقة")}
       />
       <nav className="dashboard-nav">
@@ -299,7 +292,7 @@ export default function DashboardSidebar({
               <label><span>{isEnglish ? "Go to" : "انتقل إلى"}</span><input autoFocus value={navigationSearch} onChange={(event) => setNavigationSearch(event.target.value)} placeholder={isEnglish ? "Search sections..." : "ابحث عن قسم..."} /></label>
               <div>
                 {visibleNavItems.filter((item) => `${item.label} ${navItemLabelsEn[item.key]}`.toLowerCase().includes(navigationSearch.trim().toLowerCase())).map((item) => (
-                  <button key={item.key} type="button" onClick={() => { if (itemLocked(item)) { promptForView(item.key, labelFor(item)); } else { onChangeView(navTarget(item)); } setNavigationSearchOpen(false); setNavigationSearch(""); }}><DashboardNavIcon view={item.key} /><span>{labelFor(item)}</span></button>
+                  <button key={item.key} type="button" onClick={() => { onChangeView(navTarget(item)); setNavigationSearchOpen(false); setNavigationSearch(""); }}><DashboardNavIcon view={item.key} /><span>{labelFor(item)}</span></button>
                 ))}
                 {visibleLinkedChannels.filter((channel) => channel.label.toLowerCase().includes(navigationSearch.trim().toLowerCase())).map((channel) => (
                   <button key={channel.key} type="button" onClick={() => { onChangeChannel(channel.key); setNavigationSearchOpen(false); setNavigationSearch(""); }}><span className={`nav-channel-dot ${channel.key}`} aria-hidden="true"><ChannelIcon id={channel.key} /></span><span>{channel.label}</span></button>
@@ -320,11 +313,10 @@ export default function DashboardSidebar({
             {groupItems.map((item) => (
             <button
               key={item.key}
-              className={`${itemActive(item) && (item.key !== "inbox" || selectedChannel === "all") ? "active" : ""}${itemLocked(item) ? " plan-locked" : ""}`}
+              className={`${itemActive(item) && (item.key !== "inbox" || selectedChannel === "all") ? "active" : ""}`}
               type="button"
               onClick={() => {
                 hideSidebarTooltip();
-                if (itemLocked(item)) { promptForView(item.key, labelFor(item)); return; }
                 onChangeView(navTarget(item));
               }}
               onMouseEnter={(event) => showSidebarTooltip(event, labelFor(item))}
