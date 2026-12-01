@@ -64,6 +64,7 @@ const PATH_RULES: [string, AdminPermission | AdminPermission[]][] = [
   [`${BASE}/team`, "team"],
   [`${BASE}/admin-actions`, "team"],
   [`${BASE}/quotes`, "billing"],
+  [`${BASE}/meetings`, "clients"],
   // Linkly's own workspace (conversations, customers, settings): not for every team member.
   ["/dashboard", ["support", "team"]]
 ];

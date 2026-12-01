@@ -26,6 +26,7 @@ const pages: Array<{ ar: string; en: string; changeFrequency: MetadataRoute.Site
   { ar: "/faq", en: "/en/faq", changeFrequency: "monthly", priority: 0.6 },
   { ar: "/blog", en: "/en/blog", changeFrequency: "weekly", priority: 0.6 },
   { ar: "/contact", en: "/en/contact", changeFrequency: "yearly", priority: 0.4 },
+  { ar: "/meeting", en: "/en/meeting", changeFrequency: "monthly", priority: 0.4 },
   { ar: "/terms", en: "/en/terms", changeFrequency: "yearly", priority: 0.3 },
   { ar: "/privacy", en: "/en/privacy", changeFrequency: "yearly", priority: 0.3 },
   { ar: "/data-deletion", en: "/en/data-deletion", changeFrequency: "yearly", priority: 0.3 }

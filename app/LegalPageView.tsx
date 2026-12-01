@@ -67,6 +67,7 @@ export default async function LegalPageView({ slug, lang }: { slug: LegalSlug; l
             default: return <div className="legal-contact" key={index}>{block.paragraphs.map((paragraph, at) => <p key={at}>{withLinks(paragraph)}</p>)}</div>;
           }
         })}
+        {slug === "contact" ? <p><Link className="legal-meeting" href={en ? "/en/meeting" : "/meeting"}>{en ? "Book a meeting with our team" : "احجز موعد اجتماع مع فريقنا"}</Link></p> : null}
         <nav className="legal-links">
           {NAV[slug][lang].map((item) => item === "cookies"
             ? <CookieSettingsLink key="cookies" label={en ? "Cookie settings" : "إعدادات الكوكيز"} />
