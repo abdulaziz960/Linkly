@@ -57,7 +57,7 @@ test("an admin adds a solution page and it shows on the site, in the sitemap and
     await expect(page.locator("h1")).toHaveText("واتساب للصيدليات: طلبات الوصفات والتوصيل", { timeout: 2000 });
   }).toPass({ timeout: 60000, intervals: [3000] });
   await expect(page.locator("h2", { hasText: "استقبال الطلبات" })).toBeVisible();
-  await expect(page.locator("section a[href='/pricing']")).toHaveText("الأسعار");
+  await expect(page.locator("section p a[href='/pricing']")).toHaveText("الأسعار");
   await expect(page.locator("section h3", { hasText: "تفصيل صغير" })).toBeVisible();
   const figure = page.locator("section figure img");
   await expect(figure).toHaveAttribute("alt", "صيدلاني يراجع وصفة");
