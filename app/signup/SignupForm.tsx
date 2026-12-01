@@ -5,6 +5,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import CustomSelect from "../components/CustomSelect";
+import { ACTIVITY_LABELS, activityOfBusinessType, isPlanOpenForActivity } from "../../lib/business-activity";
 
 const businessTypes = {
   ar: [
@@ -12,6 +13,7 @@ const businessTypes = {
     { value: "real_estate", label: "عقار وتطوير عقاري" },
     { value: "retail", label: "متاجر وتجزئة" },
     { value: "ecommerce", label: "متجر إلكتروني" },
+    { value: "online_seller", label: "بيع أونلاين بدون متجر" },
     { value: "restaurant", label: "مطاعم ومقاهي" },
     { value: "healthcare", label: "عيادات وصحة" },
     { value: "beauty", label: "صالونات وتجميل" },
@@ -26,6 +28,7 @@ const businessTypes = {
     { value: "real_estate", label: "Real estate and property development" },
     { value: "retail", label: "Retail" },
     { value: "ecommerce", label: "E-commerce" },
+    { value: "online_seller", label: "Selling online without a store" },
     { value: "restaurant", label: "Restaurants and cafes" },
     { value: "healthcare", label: "Clinics and healthcare" },
     { value: "beauty", label: "Beauty and salons" },
@@ -98,10 +101,17 @@ const PHONE_PATTERN = /^(00966|\+966|966|0)?5\d{8}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 type FieldName = "companyName" | "businessType" | "ownerName" | "ownerEmail" | "phone" | "terms";
 
-export default function SignupForm({ lang = "ar", plans, defaultPlanId }: { lang?: "ar" | "en"; plans: { id: string; name: string }[]; defaultPlanId: string }) {
+export default function SignupForm({ lang = "ar", plans, defaultPlanId, defaultBusinessType = "" }: { lang?: "ar" | "en"; plans: { id: string; name: string }[]; defaultPlanId: string; defaultBusinessType?: string }) {
   const router = useRouter();
   const text = copy[lang];
   const businessTypeOptions = businessTypes[lang];
+  const [businessType, setBusinessType] = useState(defaultBusinessType);
+  const [planId, setPlanId] = useState(defaultPlanId);
+  // Each kind of business starts at its own package; a cheaper choice moves up to the first one open to it.
+  const activity = activityOfBusinessType(businessType);
+  const openPlans = plans.filter((plan) => isPlanOpenForActivity(plan.name, activity));
+  const offered = openPlans.length ? openPlans : plans;
+  const chosenPlanId = offered.some((plan) => plan.id === planId) ? planId : offered[0]?.id ?? "";
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -165,13 +175,15 @@ export default function SignupForm({ lang = "ar", plans, defaultPlanId }: { lang
 
   return <form className="journey-form" onSubmit={submit} noValidate>
     <label>{text.companyName}<input name="companyName" required maxLength={120} autoComplete="organization" placeholder={text.companyNamePlaceholder} aria-invalid={Boolean(errors.companyName)} aria-describedby={describe("companyName")} onBlur={(event) => validateOne("companyName", event.target.value)} />{fieldError("companyName")}</label>
-    <label>{text.businessType}<CustomSelect name="businessType" defaultValue="" options={businessTypeOptions} onChange={(value) => validateOne("businessType", value)} />{fieldError("businessType")}</label>
+    <label>{text.businessType}<CustomSelect name="businessType" value={businessType} options={businessTypeOptions} onChange={(value) => { setBusinessType(value); validateOne("businessType", value); }} />{fieldError("businessType")}</label>
     <label>{text.ownerName}<input name="ownerName" required maxLength={100} autoComplete="name" placeholder={text.ownerNamePlaceholder} aria-invalid={Boolean(errors.ownerName)} aria-describedby={describe("ownerName")} onBlur={(event) => validateOne("ownerName", event.target.value)} />{fieldError("ownerName")}</label>
     <label>{text.email}<input name="ownerEmail" type="email" required maxLength={254} autoComplete="email" placeholder="name@company.sa" aria-invalid={Boolean(errors.ownerEmail)} aria-describedby={describe("ownerEmail")} onBlur={(event) => validateOne("ownerEmail", event.target.value)} />{fieldError("ownerEmail")}</label>
     <label>{text.phone}<input name="phone" type="tel" required inputMode="tel" maxLength={30} autoComplete="tel" dir="ltr" placeholder={text.phonePlaceholder} aria-invalid={Boolean(errors.phone)} aria-describedby={describe("phone", "signup-phone-hint")} onBlur={(event) => validateOne("phone", event.target.value)} /><small className="field-hint" id="signup-phone-hint">{text.phoneHint}</small>{fieldError("phone")}</label>
     <label>{lang === "en" ? "VAT number (optional)" : "الرقم الضريبي للمنشأة (اختياري)"}<input name="vatNumber" dir="ltr" inputMode="numeric" maxLength={20} placeholder="3XXXXXXXXXXXXX3" /></label>
     <label className="signup-honeypot" aria-hidden="true">{text.website}<input name="website" tabIndex={-1} autoComplete="off" /></label>
-    {plans.length ? <label>{text.plan}<CustomSelect name="planId" defaultValue={defaultPlanId} options={plans.map((plan) => ({ value: plan.id, label: plan.name }))} /></label> : null}
+    {plans.length ? <label>{text.plan}<CustomSelect name="planId" value={chosenPlanId} onChange={setPlanId} options={offered.map((plan) => ({ value: plan.id, label: plan.name }))} />
+      {activity && offered.length < plans.length ? <small className="field-hint">{lang === "en" ? "These are the plans for your kind of business." : `هذه الباقات المتاحة لنشاط «${ACTIVITY_LABELS[activity].ar}».`}</small> : null}
+    </label> : null}
     <label className="signup-terms">
       <input type="checkbox" checked={termsAccepted} onChange={(event) => { setTermsAccepted(event.target.checked); setErrors((current) => ({ ...current, terms: event.target.checked ? "" : text.termsRequired })); }} aria-invalid={Boolean(errors.terms)} aria-describedby={describe("terms")} />
       <span>

@@ -303,8 +303,8 @@ export default function IntegrationsView() {
   // TikTok authorized but no ad account chosen yet: the dialog still shows Unlink and the picker.
   const showUnlink = open === "tiktok" ? Boolean(tiktokLeads?.authorized) : leadsConnected;
 
-  // Plans below the large one link Salla only: the ad platforms stay a large-plan feature.
-  const adIntegrations = usePlanAccess().access.adIntegrations;
+  // What the plan and the kind of business show here: the ad platforms, and which stores.
+  const { adIntegrations, adPlatforms, stores } = usePlanAccess().access;
 
   return (
     <section className="page-stack settings-page">
@@ -319,7 +319,7 @@ export default function IntegrationsView() {
       {notice ? <div className={`automation-feedback ${notice.type}`} role="status">{notice.message}</div> : null}
 
       <div className="channel-grid">
-        {platforms.map((platform) => {
+        {platforms.filter((platform) => adPlatforms.includes(platform.id)).map((platform) => {
           const settings = settingsByChannel[leadChannelOf[platform.id]];
           const receiving = settings?.status === "connected";
           return (
@@ -361,19 +361,21 @@ export default function IntegrationsView() {
         </div>
       ) : null}
 
+      {stores.length ? (
       <div className="channels-overview-head" style={{ marginTop: adIntegrations ? 8 : 0 }}>
         <div>
-          <h2>{adIntegrations ? t("المتاجر الإلكترونية: سلة وزد وشوبيفاي", "E-commerce stores: Salla and Zid, plus Shopify") : t("تكامل سلة وزد", "Salla and Zid integrations")}</h2>
-          <p>{adIntegrations ? t("اربط متجرك لتتابع طلبات العملاء وسلاتهم المتروكة وترسل إشعارات واتساب.", "Connect your store to follow orders and abandoned carts and send WhatsApp notifications.") : t("اربط متجرك في سلة لمتابعة الطلبات والسلات المتروكة. ربط زد يبدأ من باقة المؤسسات الكبيرة.", "Connect your Salla store to follow orders and abandoned carts. Zid requires Large Enterprises or above.")}</p>
+          <h2>{stores.includes("shopify") ? t("المتاجر الإلكترونية: سلة وزد وشوبيفاي", "E-commerce stores: Salla and Zid, plus Shopify") : t("تكامل سلة وزد", "Salla and Zid integrations")}</h2>
+          <p>{stores.includes("zid") ? t("اربط متجرك لتتابع طلبات العملاء وسلاتهم المتروكة وترسل إشعارات واتساب.", "Connect your store to follow orders and abandoned carts and send WhatsApp notifications.") : t("اربط متجرك في سلة لمتابعة الطلبات والسلات المتروكة. ربط زد يبدأ من باقة المؤسسات الكبيرة.", "Connect your Salla store to follow orders and abandoned carts. Zid requires Large Enterprises or above.")}</p>
         </div>
       </div>
+      ) : null}
 
       <div className="channel-grid">
         {[
           { id: "salla", logo: "/brands/salla.png", title: t("سلة", "Salla"), description: t("طلبات المتجر والعملاء والسلات المتروكة، وإشعارات الطلب على واتساب.", "Store orders, customers and abandoned carts, with order updates on WhatsApp.") },
           { id: "zid", logo: "/brands/zid.svg", title: t("زد", "Zid"), description: t("طلبات المتجر والعملاء والسلات المتروكة، وإشعارات الطلب على واتساب.", "Store orders, customers and abandoned carts, with order updates on WhatsApp.") },
           { id: "shopify", logo: "/brands/shopify.svg", title: t("شوبيفاي", "Shopify"), description: t("طلبات المتجر والعملاء والسلات المتروكة، وإشعارات الطلب على واتساب.", "Store orders, customers and abandoned carts, with order updates on WhatsApp.") }
-        ].filter((store) => adIntegrations || store.id === "salla").map((store) => (
+        ].filter((store) => (stores as string[]).includes(store.id)).map((store) => (
           <div key={store.id} className="meta-test-card">
             <div>
               <span className="channel-icon" aria-hidden="true" style={{ display: "grid", placeItems: "center", background: "var(--surface-soft, #f3f7f6)" }}>

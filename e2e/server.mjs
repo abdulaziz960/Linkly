@@ -15,6 +15,9 @@ process.env.META_APP_SECRET = "browser-test-meta-secret";
 process.env.ATTRIBUTION_TENANT_ID = "browser-workspace";
 process.env.NEXT_PUBLIC_SALES_WHATSAPP_NUMBER = "966555000000";
 process.env.GEMINI_API_KEY = "";
+// No real Google calls from the browser tests (meetings are booked without a Meet link there).
+process.env.GOOGLE_CLIENT_ID = "";
+process.env.GOOGLE_CLIENT_SECRET = "";
 process.env.DEMO_LOGIN_PASSWORD = "";
 process.env.E2E_SEED_ENABLED = "";
 process.env.SUPER_ADMIN_BOOTSTRAP_PASSWORD = "";
@@ -45,6 +48,9 @@ await prisma.userAccount.create({ data: {
   role: "مالك الحساب", tenantId: "tenant-demo", isPlatformAdmin: 1, createdAt: new Date().toISOString()
 } });
 await prisma.platformAdminPermission.create({ data: { userId: "browser-writer", permissions: "content", updatedAt: new Date().toISOString(), updatedBy: "browser-admin" } });
+// A connected Google account for the meetings page (e2e/meetings.spec.ts); the same table lib/meeting-tables.ts creates.
+await prisma.$executeRawUnsafe("CREATE TABLE IF NOT EXISTS meeting_settings (id TEXT PRIMARY KEY, settings TEXT NOT NULL, updated_at TEXT NOT NULL)");
+await prisma.$executeRawUnsafe(`INSERT INTO meeting_settings (id, settings, updated_at) VALUES ('google', '{"email":"meetings@browser.test","refreshToken":"browser-test"}', '${new Date().toISOString()}')`);
 // Opt-in (E2E_WORKSPACES=1): an account that is switched on for projects, for e2e/workspaces.spec.ts. Everything else runs with the feature off.
 if (process.env.E2E_WORKSPACES === "1") {
   process.env.WORKSPACES_FEATURE = "1";

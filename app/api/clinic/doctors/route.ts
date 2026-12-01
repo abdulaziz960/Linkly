@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { deleteDoctor, listClinicBranches, listDoctors, saveDoctor, setTimeOff, type DoctorInput } from "../../../../lib/clinic";
 import { jsonError, jsonOk } from "../../_utils/json";
 import { clinicUser, OWNER_ROLE } from "../_access";
+import { planLimitBlockedMessage } from "../../../../lib/plan-access-server";
 
 export const runtime = "nodejs";
 
@@ -23,6 +24,8 @@ export async function POST(request: NextRequest) {
   const auth = await manager(request);
   if (auth.error) return auth.error;
   const body = (await request.json().catch(() => null)) as DoctorInput | null;
+  const full = await planLimitBlockedMessage(auth.user!.tenantId, "doctors");
+  if (full) return jsonError(full, 403);
   const result = await saveDoctor(auth.user!.tenantId, body ?? {});
   if (!result.ok) return jsonError(result.error, 400);
   return jsonOk({ doctor: result.doctor });

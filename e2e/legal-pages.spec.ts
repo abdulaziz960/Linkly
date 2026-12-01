@@ -12,9 +12,12 @@ const PAGES = [
 
 async function pageText(page: Page) {
   const section = page.locator("section.legal-shell");
-  const all = await section.innerText();
-  const nav = await section.locator("nav.legal-links").innerText();
-  return all.replace(nav, "").replace(/\s+/g, " ").trim();
+  let all = await section.innerText();
+  // Not part of the page's text: the links under it, and the contact page's meeting booking button.
+  for (const part of [section.locator("nav.legal-links"), section.locator("a.legal-meeting")]) {
+    if (await part.count()) all = all.replace(await part.innerText(), "");
+  }
+  return all.replace(/\s+/g, " ").trim();
 }
 
 async function signInAsAdmin(page: Page) {
@@ -38,6 +41,9 @@ test("the legal pages read exactly as they did when they were written in code, a
     expect(squash(await pageText(page)), path).toBe(squash(fixture));
     // The links under the page, and the page's own structured data (page + breadcrumb).
     await expect(page.locator("nav.legal-links a").first()).toBeVisible();
+    // Only the contact page offers a meeting with the team.
+    await expect(page.locator("a.legal-meeting")).toHaveCount(slug === "contact" ? 1 : 0);
+    if (slug === "contact") await expect(page.locator("a.legal-meeting")).toHaveAttribute("href", lang === "en" ? "/en/meeting" : "/meeting");
     const graph = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent()) ?? "{}");
     expect(graph["@graph"].map((node: { "@type": string }) => node["@type"])).toEqual([slug === "contact" ? "ContactPage" : "WebPage", "BreadcrumbList"]);
   }

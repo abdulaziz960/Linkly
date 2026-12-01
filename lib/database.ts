@@ -10,6 +10,8 @@ import { ensureBranchesSchema } from "./branches-schema";
 import { ensureClientNotesSchema } from "./client-notes-schema";
 import { ensureAdminPermissionsSchema } from "./admin-permissions-schema";
 import { ensureAdminHiddenClientsSchema } from "./admin-hidden-clients-schema";
+import { ensureAdminClientGroupsSchema } from "./admin-client-groups-schema";
+import { ensureTenantActivitySchema } from "./tenant-activity-schema";
 import { ensureEmailUsageSchema } from "./email-usage-schema";
 import { ensureWebhookRetriesSchema } from "./webhook-retries-schema";
 import { ensureAdminLogsSchema } from "./admin-logs-schema";
@@ -2713,7 +2715,7 @@ WHERE c.sent > 0 AND NOT EXISTS (SELECT 1 FROM campaign_balance_entries e WHERE 
 
 export async function ensureSchema() {
   await ensureDiscountCodesSchema();
-  schemaPromise ??= runSchemaMigrations().then(ensureAiSchema).then(ensureCatalogSchema).then(ensureBranchesSchema).then(ensureClientNotesSchema).then(ensureAdminPermissionsSchema).then(ensureAdminHiddenClientsSchema).then(ensureEmailUsageSchema).then(ensureWebhookRetriesSchema).then(ensureAdminLogsSchema).then(ensureTenantIntegritySchema).then(ensurePlanPrices).then(ensureGrantsSchema).then(ensureFaqSchema).then(ensureBlogSchema).then(ensureSolutionSchema).then(ensureLegalSchema).then(ensureSeoSchema).catch((error) => {
+  schemaPromise ??= runSchemaMigrations().then(ensureAiSchema).then(ensureCatalogSchema).then(ensureBranchesSchema).then(ensureClientNotesSchema).then(ensureAdminPermissionsSchema).then(ensureAdminHiddenClientsSchema).then(ensureAdminClientGroupsSchema).then(ensureTenantActivitySchema).then(ensureEmailUsageSchema).then(ensureWebhookRetriesSchema).then(ensureAdminLogsSchema).then(ensureTenantIntegritySchema).then(ensurePlanPrices).then(ensureGrantsSchema).then(ensureFaqSchema).then(ensureBlogSchema).then(ensureSolutionSchema).then(ensureLegalSchema).then(ensureSeoSchema).catch((error) => {
     schemaPromise = null;
     throw error;
   });

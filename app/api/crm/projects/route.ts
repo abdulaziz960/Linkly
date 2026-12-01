@@ -4,6 +4,7 @@ import { userHasViewPermission } from "../../../../lib/permissions-server";
 import { createProject, deleteProject, listProjects, updateProject, type ProjectInput } from "../../../../lib/crm-projects";
 import { inventoryByProject } from "../../../../lib/crm-units";
 import { isTrustedOrigin } from "../../../../lib/origin-guard";
+import { planLimitBlockedMessage } from "../../../../lib/plan-access-server";
 import { jsonError, jsonOk } from "../../_utils/json";
 
 export const runtime = "nodejs";
@@ -29,6 +30,8 @@ export async function POST(request: NextRequest) {
   const auth = await ownerOnly(request);
   if (auth.error) return auth.error;
   const body = (await request.json().catch(() => null)) as ProjectInput | null;
+  const full = await planLimitBlockedMessage(auth.user!.tenantId, "projects");
+  if (full) return jsonError(full, 403);
   const result = await createProject(auth.user!.tenantId, body ?? {});
   if (!result.ok) return jsonError(result.error, result.code);
   return jsonOk({ project: result.project, projects: await listProjects(auth.user!.tenantId) });

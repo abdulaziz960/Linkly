@@ -1,0 +1,20 @@
+.picker { display: grid; justify-items: center; gap: 12px; margin-bottom: 22px; text-align: center; }
+.ask { margin: 0; font-weight: 700; }
+.types { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.type {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: #fff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 999px;
+  padding: 9px 18px;
+  cursor: pointer;
+}
+.type:hover { border-color: #0f766e; }
+.type[aria-pressed="true"] { background: #0f766e; border-color: #0f766e; color: #fff; }
+.type:focus-visible { outline: 3px solid #0f766e; outline-offset: 2px; }
+.title { margin: 4px 0 0; font-size: 1.15rem; font-weight: 800; }
+@media (max-width: 520px) {
+  .type { padding: 7px 13px; font-size: 0.9rem; }
+}

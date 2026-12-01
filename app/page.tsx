@@ -7,8 +7,7 @@ import logo from "../public/assets/linkly-logo.png";
 import LandingNav from "./LandingNav";
 import MobileCtaVisibility from "./MobileCtaVisibility";
 import WhatsAppCta from "./WhatsAppCta";
-import PricingPlanGrid from "./PricingPlanGrid";
-import PlanComparison from "./PlanComparison";
+import PricingByActivity from "./PricingByActivity";
 import PricingNotes from "./PricingNotes";
 import s from "./page.module.css";
 import c from "./landing/landing.module.css";
@@ -18,7 +17,7 @@ import HeroVideo from "./landing/HeroVideo";
 import ProductStory from "./landing/ProductStory";
 import ChannelHub from "./landing/ChannelHub";
 import HowJourney from "./landing/HowJourney";
-import { planFeatures, getPlanDisplayItems } from "../lib/plan-features";
+import { planFeatures } from "../lib/plan-features";
 import { getActivePlansForLanding } from "../lib/plans";
 import { getFaqs } from "../lib/faq-store";
 import JsonLd from "./JsonLd";
@@ -67,32 +66,9 @@ const channelDescriptions = {
   email: "اربط جيميل للإرسال والاستلام.",
   tiktok: "قريبًا: ربط رسائل تيك توك بانتظار اعتماد تيك توك لواجهة الرسائل. إرسال أحداث التحويل لإعلانات تيك توك متاح في باقة المؤسسات الكبيرة."
 };
-// CTA text stays page-local (marketing copy) - a plan name with no entry
-// here (a custom plan an admin created) falls back to a generic CTA.
-const planCta: Record<string, string> = {
-  "باقة الأفراد": "ابدأ التجربة",
-  "الباقة العادية": "جرّب الباقة العادية",
-  "باقة المؤسسات الصغيرة": "جرّب باقة المؤسسات الصغيرة",
-  "باقة المؤسسات الكبيرة": "جرّب باقة المؤسسات الكبيرة",
-  "باقة الشركات": "تواصل معنا"
-};
-
 function Check(){return <span className={s.check} aria-hidden="true">✓</span>}
 export default async function HomePage(){
   const [faqs, dbPlans] = await Promise.all([getFaqs("ar"), getActivePlansForLanding()]);
-  const plans = dbPlans.map((plan) => {
-    const features = planFeatures[plan.name];
-    return {
-      id: plan.id,
-      name: features?.shortName.ar ?? plan.name,
-      price: String(plan.monthlyPrice),
-      audience: features?.audience.ar ?? "باقة مرنة تناسب احتياج فريقك.",
-      cta: planCta[plan.name] ?? "ابدأ التجربة",
-      featured: features?.featured,
-      custom: features?.custom,
-      items: getPlanDisplayItems(plan, "ar")
-    };
-  });
   const prices = dbPlans.filter((plan) => !planFeatures[plan.name]?.custom).map((plan) => plan.monthlyPrice).filter((price) => price > 0);
   const lowPrice = prices.length ? String(Math.min(...prices)) : "199";
   const highPrice = prices.length ? String(Math.max(...prices)) : "1599";
@@ -116,15 +92,14 @@ export default async function HomePage(){
     <section className={`${s.section} ${c.howSection}`} id="how"><Intro title="ابدأ خلال أربع خطوات" copy="مسار واضح من إنشاء الحساب إلى أول محادثة يديرها فريقك."/><HowJourney lang="ar" steps={howSteps}/></section>
     <section className={`${s.section} ${s.useCases}`}><Intro title="من أول استفسار إلى عميل تمت خدمته"/><div>{[["↗","المبيعات","عميل يأتي من واتساب أو إنستقرام، يُسند لموظف مبيعات وتُحفظ خطوته التالية.","Lead ← تعيين ← متابعة"],["◎","خدمة العملاء","استفسار أو شكوى تدخل للصندوق وتنتقل للفريق الصحيح مع كامل السياق.","رسالة ← فريق ← حل"],["⌁","التشغيل والمتابعة","القواعد والردود السريعة وساعات العمل تقلل التأخير وتحافظ على تجربة ثابتة.","قاعدة ← إجراء ← قياس"]].map((x) =><article key={x[1]}><h3>{x[1]}</h3><p>{x[2]}</p><small dir="rtl">{x[3]}</small></article>)}</div></section>
     <section className={`${s.section} ${s.security}`}><Intro title="بيانات عملائك تستحق حماية على مستوى أعمالك" copy="الحماية جزء أساسي من المنتج، من تسجيل الدخول إلى ربط قنواتك."/><div>{[["01","تشفير بيانات الربط","رموز ومفاتيح ربط القنوات والتكاملات تُحفظ مشفّرة، ولا تظهر كاملة في الواجهة."],["02","صلاحيات حسب الدور","حدّد ما يراه كل موظف وما يستطيع فعله حسب دوره في الفريق."],["03","تحقق من مصدر الرسائل","نتحقق من توقيع الطلبات الواردة من المنصات المرتبطة قبل قبولها."],["04","كلمات مرور وجلسات آمنة","كلمات المرور تُخزَّن بتجزئة أحادية الاتجاه (scrypt) ولا تُحفظ كنص، والجلسات محددة المدة، مع تحقق بخطوتين اختياري."]].map((x) =><article key={x[0]}><div><h3>{x[1]}</h3><p>{x[2]}</p></div></article>)}</div></section>
-    <section className={`${s.section} ${s.pricing}`} id="pricing"><Intro title="باقة واضحة لكل مرحلة من نمو فريقك" copy="ابدأ بالتجربة أولًا، ثم اختر السعة والأدوات المناسبة لطريقة عملك."/><PricingPlanGrid plans={plans} lang="ar"/>
-      <PlanComparison plans={dbPlans} lang="ar"/>
+    <section className={`${s.section} ${s.pricing}`} id="pricing"><Intro title="باقة واضحة لكل مرحلة من نمو فريقك" copy="ابدأ بالتجربة أولًا، ثم اختر السعة والأدوات المناسبة لطريقة عملك."/><PricingByActivity plans={dbPlans} lang="ar"/>
       <PricingNotes lang="ar"/>
       <div className={`${s.metaSetup}`}><span className={s.metaSetupGlow} aria-hidden="true"/><div className={s.metaSetupBadge}><b>500</b><span>ريال<br/>مرة واحدة</span></div><div className={s.metaSetupBody}><h2>ما عندك حساب فيسبوك أو ميتا للأعمال؟</h2><p>نجهز لك الحساب وربط واتساب للأعمال بالكامل — إضافة اختيارية. <Link className={s.metaSetupLink} href="/contact">اعرف التفاصيل</Link></p><p className={s.metaSetupNote}>رسوم الخدمة تدفع مرة واحدة ولا تشمل رسوم ميتا أو أي رسوم طرف ثالث إن وجدت.</p></div></div>
     </section>
     <section className={`${s.section} ${s.faq}`} id="faq"><Intro title="إجابات واضحة قبل أن تبدأ"/><div>{faqs.map(([q,a],i)=><details key={q} open={i<2}><summary>{q}<span>+</span></summary><p>{a}</p></details>)}</div></section>
     <section className={`${s.finalCta}`}><div><h2><T l="ar">خل فريقك يركز على العميل، مو على التنقل بين التطبيقات.</T></h2><p><T l="ar">ابدأ تجربة Linkly مجانًا لمدة 3 أيام.</T></p></div><div><Link href="/signup" data-primary-cta="true"><T l="ar">ابدأ تجربتك مجانًا</T></Link><small><T l="ar">بدون بطاقة دفع</T></small></div></section>
   </main>
-  <footer className={s.footer}><div><section><Link className={s.brand} href="/"><Image src={logo} alt="" width={56} height={31}/><span>Linkly</span></Link><p>لنكلي منصة سعودية تجمع محادثات عملائك من واتساب وإنستغرام والبريد وتيليجرام وغيرها في صندوق وارد واحد، وتوزّعها على فريقك، وتصعّد المحادثات المتأخرة تلقائيًا، وترد عنك آليًا، وتدير حملاتك ومنتجاتك وفروعك وتقاريرك من مكان واحد.</p></section><nav><b>المنتج</b><a href="#features">المميزات</a><a href="#how">طريقة العمل</a><Link href="/pricing">الأسعار</Link><Link href="/faq">الأسئلة الشائعة</Link><Link href="/blog">المدونة</Link></nav><nav><b>الشركة</b><Link href="/privacy">الخصوصية</Link><Link href="/terms">شروط الاستخدام</Link><Link href="/data-deletion">حذف البيانات</Link><Link href="/contact">تواصل معنا</Link></nav></div><small>جميع الحقوق محفوظة لشركة الجمهور المخصص للدعاية والإعلان.　 Linkly © 2026</small></footer>
+  <footer className={s.footer}><div><section><Link className={s.brand} href="/"><Image src={logo} alt="" width={56} height={31}/><span>Linkly</span></Link><p>لنكلي منصة سعودية تجمع محادثات عملائك من واتساب وإنستغرام والبريد وتيليجرام وغيرها في صندوق وارد واحد، وتوزّعها على فريقك، وتصعّد المحادثات المتأخرة تلقائيًا، وترد عنك آليًا، وتدير حملاتك ومنتجاتك وفروعك وتقاريرك من مكان واحد.</p></section><nav><b>المنتج</b><a href="#features">المميزات</a><a href="#how">طريقة العمل</a><Link href="/pricing">الأسعار</Link><Link href="/faq">الأسئلة الشائعة</Link><Link href="/blog">المدونة</Link></nav><nav><b>الشركة</b><Link href="/privacy">الخصوصية</Link><Link href="/terms">شروط الاستخدام</Link><Link href="/data-deletion">حذف البيانات</Link><Link href="/contact">تواصل معنا</Link><Link href="/meeting">احجز موعد اجتماع</Link></nav></div><small>جميع الحقوق محفوظة لشركة الجمهور المخصص للدعاية والإعلان.　 Linkly © 2026</small></footer>
   <Link className={s.mobileCta} href="/signup">ابدأ تجربتك مجانًا</Link>
   </div>}
 

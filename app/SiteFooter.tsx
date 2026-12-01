@@ -7,13 +7,13 @@ const copy = {
   ar: {
     about: "لنكلي منصة سعودية تجمع محادثات عملائك من واتساب وإنستغرام والبريد وتيليجرام وغيرها في صندوق وارد واحد، وتوزّعها على فريقك، وتصعّد المحادثات المتأخرة تلقائيًا، وترد عنك آليًا، وتدير حملاتك ومنتجاتك وفروعك وتقاريرك من مكان واحد.",
     product: "المنتج", features: "المميزات", how: "طريقة العمل", solutions: "الحلول", pricing: "الأسعار", faq: "الأسئلة الشائعة", blog: "المدونة",
-    company: "الشركة", privacy: "الخصوصية", terms: "شروط الاستخدام", deletion: "حذف البيانات", contact: "تواصل معنا",
+    company: "الشركة", privacy: "الخصوصية", terms: "شروط الاستخدام", deletion: "حذف البيانات", contact: "تواصل معنا", meeting: "احجز موعد اجتماع",
     rights: "جميع الحقوق محفوظة لشركة الجمهور المخصص للدعاية والإعلان.　 Linkly © 2026"
   },
   en: {
     about: "Linkly is a Saudi platform that brings your customers' WhatsApp, Instagram, email, Telegram and other conversations into one inbox, routes them to your team, escalates late conversations automatically, replies for you, and manages your campaigns, products, branches and reports from one place.",
     product: "Product", features: "Features", how: "How it works", solutions: "Solutions", pricing: "Pricing", faq: "FAQ", blog: "Blog",
-    company: "Company", privacy: "Privacy", terms: "Terms of use", deletion: "Data deletion", contact: "Contact us",
+    company: "Company", privacy: "Privacy", terms: "Terms of use", deletion: "Data deletion", contact: "Contact us", meeting: "Book a meeting",
     rights: "All rights reserved to Al-Jomhor Al-Mokhassas for Advertising and Marketing.　 Linkly © 2026"
   }
 } as const;
@@ -45,6 +45,7 @@ export default function SiteFooter({ lang = "ar" }: { lang?: "ar" | "en" }) {
           <Link href={prefix("/terms")}>{text.terms}</Link>
           <Link href={prefix("/data-deletion")}>{text.deletion}</Link>
           <Link href={prefix("/contact")}>{text.contact}</Link>
+          <Link href={prefix("/meeting")}>{text.meeting}</Link>
         </nav>
       </div>
       <small>{text.rights}</small>

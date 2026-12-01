@@ -1,7 +1,9 @@
 import { prisma } from "./prisma";
 import {
   REAL_ESTATE_PROJECTS_VIEW,
+  SMALL_ORG_PLAN,
   buildPlanAccess,
+  type CatalogExtra,
   isAdEventsAllowed,
   isStoreIntegrationAllowed,
   type StoreName,
@@ -15,6 +17,7 @@ import {
   type PlanLimitKind
 } from "./plan-access";
 import { getTenantGrants } from "./plan-grants";
+import { activityUpgradeTarget } from "./business-activity";
 import { getTenantSubscriptionRow } from "./tenant-subscription-row";
 import type { ViewKey } from "../app/dashboard/types";
 
@@ -49,6 +52,9 @@ export async function getPlanAccessForTenant(tenantId: string): Promise<PlanAcce
 export class PlanLimitError extends Error {}
 
 async function countFor(tenantId: string, kind: PlanLimitKind): Promise<number> {
+  if (kind === "doctors") return (await (await import("./clinic")).listDoctors(tenantId)).length;
+  if (kind === "clinicBranches") return (await (await import("./clinic")).listClinicBranches(tenantId)).length;
+  if (kind === "projects") return (await (await import("./crm-projects")).listProjects(tenantId)).length;
   if (kind === "teams") return prisma.team.count({ where: { tenantId } });
   if (kind === "branches") return prisma.branch.count({ where: { tenantId } });
   if (kind === "products") return prisma.product.count({ where: { tenantId } });
@@ -57,9 +63,32 @@ async function countFor(tenantId: string, kind: PlanLimitKind): Promise<number> 
 
 /** Throws PlanLimitError (with a customer-facing message) when adding `adding` more would go past the plan's cap. */
 export async function assertWithinPlanLimit(tenantId: string, kind: PlanLimitKind, adding = 1): Promise<void> {
-  const limit = planLimit(await getTenantPlanName(tenantId), kind, await getTenantGrants(tenantId));
+  const grants = await getTenantGrants(tenantId);
+  const limit = planLimit(await getTenantPlanName(tenantId), kind, grants);
   if (limit === null) return;
-  if ((await countFor(tenantId, kind)) + adding > limit) throw new PlanLimitError(limitReachedMessage(kind, limit));
+  if ((await countFor(tenantId, kind)) + adding > limit) {
+    const target = grants.activity ? activityUpgradeTarget(grants.activity, kind, limit) ?? undefined : undefined;
+    throw new PlanLimitError(limitReachedMessage(kind, limit, target));
+  }
+}
+
+/** The limit message when the workspace may not add another of this thing, else null (for routes that answer with it). */
+export async function planLimitBlockedMessage(tenantId: string, kind: PlanLimitKind): Promise<string | null> {
+  try {
+    await assertWithinPlanLimit(tenantId, kind);
+    return null;
+  } catch (error) {
+    if (error instanceof PlanLimitError) return error.message;
+    throw error;
+  }
+}
+
+const EXTRA_LABELS: Record<CatalogExtra, string> = { loyalty: "برنامج الولاء", dailyClosing: "إقفال اليوم وورديات الكاشير" };
+
+/** An upgrade message when the package does not include this part of the catalog, else null. */
+export async function catalogExtraBlockedMessage(tenantId: string, extra: CatalogExtra): Promise<string | null> {
+  const grants = await getTenantGrants(tenantId);
+  return grants.blocked?.includes(extra) ? `${EXTRA_LABELS[extra]} متاح بدءًا من ${SMALL_ORG_PLAN}. رقِّ باقتك للاستمتاع بالمزايا.` : null;
 }
 
 /**

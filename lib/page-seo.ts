@@ -26,6 +26,8 @@ export const KNOWN_PAGES: Array<{ path: string; label: string }> = [
   { path: "/en/blog", label: "Blog index (English)" },
   { path: "/contact", label: "تواصل معنا (عربي)" },
   { path: "/en/contact", label: "Contact (English)" },
+  { path: "/meeting", label: "حجز موعد اجتماع (عربي)" },
+  { path: "/en/meeting", label: "Book a meeting (English)" },
   { path: "/terms", label: "الشروط (عربي)" },
   { path: "/en/terms", label: "Terms (English)" },
   { path: "/privacy", label: "الخصوصية (عربي)" },

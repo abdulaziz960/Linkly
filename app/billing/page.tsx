@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "../../lib/auth";
 import { planFeatures } from "../../lib/plan-features";
 import { getActivePlans, getPlanByName } from "../../lib/plans";
+import { isPlanOpenForActivity } from "../../lib/business-activity";
+import { getTenantActivity } from "../../lib/tenant-activity";
 import { getSubscriptionForTenant } from "../../lib/subscriptions";
 import { isMoyasarLiveMode } from "../../lib/moyasar";
 import { getTenantBranding } from "../../lib/tenant-branding";
@@ -35,7 +37,9 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     }
     redirect("/dashboard");
   }
-  const [plans, subscription, { expired, shopify: shopifyResult }, branding] = await Promise.all([getActivePlans(), getSubscriptionForTenant(user.tenantId), searchParams, getTenantBranding(user.tenantId)]);
+  const [allPlans, subscription, { expired, shopify: shopifyResult }, branding, activity] = await Promise.all([getActivePlans(), getSubscriptionForTenant(user.tenantId), searchParams, getTenantBranding(user.tenantId), getTenantActivity(user.tenantId)]);
+  // Only the packages open to this kind of business, and always the one it is on.
+  const plans = allPlans.filter((plan) => plan.name === subscription?.plan || isPlanOpenForActivity(plan.name, activity));
   // A workspace opened from Salla's app store is billed by Salla: nothing to buy here.
   if (await isSallaBilled(user.tenantId)) {
     return <SallaManagedNotice branding={branding} plan={subscription?.plan || ""} renewalAt={subscription?.renewalAt || ""} active={!user.subscriptionExpired} />;
@@ -60,5 +64,5 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   // Multi-project accounts: what the extra projects add to each payment (nothing for every other account).
   const extra = await getWorkspaceAddon(await billingTenantFor(user.tenantId));
   const extraProjects = extra.extraProjects > 0 ? { count: extra.extraProjects, unitPrice: EXTRA_PROJECT_PRICE_SAR, monthly: extraProjectsMonthlyCharge(extra.extraProjects) } : null;
-  return <BillingPageClient supportWhatsapp={(process.env.SUPPORT_WHATSAPP || "966505850118").replace(/\D/g, "")} extraProjects={extraProjects} plans={plans.filter((plan) => !planFeatures[plan.name]?.custom || plan.name === subscription?.plan)} subscription={subscription} expired={expired === "1"} isTestMode={!isMoyasarLiveMode()} branding={branding} shopifyPrices={shopifyPrices} shopifyResult={shopifyResult || ""} scheduledPlan={await getScheduledPlan(user.tenantId).catch(() => null)} />;
+  return <BillingPageClient supportWhatsapp={(process.env.SUPPORT_WHATSAPP || "966505850118").replace(/\D/g, "")} extraProjects={extraProjects} plans={plans.filter((plan) => !planFeatures[plan.name]?.custom || plan.name === subscription?.plan)} subscription={subscription} expired={expired === "1"} isTestMode={!isMoyasarLiveMode()} branding={branding} shopifyPrices={shopifyPrices} shopifyResult={shopifyResult || ""} scheduledPlan={await getScheduledPlan(user.tenantId).catch(() => null)} activity={activity} />;
 }

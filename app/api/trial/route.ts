@@ -4,6 +4,7 @@ import { sendTrialSignupNotification } from "../../../lib/email";
 import { createTenantWithSubscription } from "../../../lib/subscriptions";
 import { getActivePlans } from "../../../lib/plans";
 import { pickTrialPlan } from "../../../lib/trial-plan";
+import { activityOfBusinessType, isPlanOpenForActivity } from "../../../lib/business-activity";
 import { jsonError, jsonOk } from "../_utils/json";
 import { consumeRateLimit, requestIdentifier } from "../../../lib/rate-limit";
 import { isValidEmail, isValidSaudiPhone, isValidDisplayName } from "../../../lib/validation";
@@ -73,6 +74,7 @@ export async function POST(request: NextRequest) {
     automotive: "سيارات وخدماتها",
     travel: "سفر وسياحة",
     professional_services: "خدمات مهنية",
+    online_seller: "بيع أونلاين بدون متجر",
     other: "نشاط آخر"
   };
   if (!businessTypeLabels[businessType]) return jsonError("اختر نوع نشاط صحيح", 400);
@@ -82,7 +84,10 @@ export async function POST(request: NextRequest) {
 
   const plans = await getActivePlans();
   // The plan the visitor chose on the pricing page is the one they trial (enterprise excluded).
-  const starterPlan = pickTrialPlan(plans, typeof body?.planId === "string" ? body.planId : undefined);
+  // Each kind of business starts at its own package: a cheaper one asked for is raised to the first one open to it.
+  const activity = activityOfBusinessType(businessType);
+  const openPlans = plans.filter((plan) => isPlanOpenForActivity(plan.name, activity));
+  const starterPlan = pickTrialPlan(openPlans.length ? openPlans : plans, typeof body?.planId === "string" ? body.planId : undefined);
 
   const signupDetails = [
     phone ? `جوال: ${phone}` : null,

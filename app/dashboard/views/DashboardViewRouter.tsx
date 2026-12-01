@@ -137,7 +137,7 @@ export default function DashboardViewRouter({
     return (
       <ViewTabs
         initialKey={view}
-        ariaLabel={t("العملاء والعملاء المحتملون والوسوم", "Customers, leads and tags")}
+        ariaLabel={canViewPipeline || view === "pipeline" ? t("العملاء والعملاء المحتملون والوسوم", "Customers, leads and tags") : t("العملاء والوسوم", "Customers and tags")}
         tabs={[
           { viewKey: "contacts", label: t("العملاء", "Customers"), available: view === "contacts" || canViewContacts, content: <ContactsView customers={customers} tagList={tags} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> },
           { viewKey: "pipeline", label: clinic.enabled ? t("المراجعون والمواعيد", "Patients and appointments") : t("العملاء المحتملون", "Leads"), available: view === "pipeline" || canViewPipeline, content: <PipelineView conversations={conversations} automationRules={automationRules} templates={templates} onOpenConversation={onOpenConversation} onRefreshData={onRefreshData} /> },

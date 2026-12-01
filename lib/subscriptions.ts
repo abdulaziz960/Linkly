@@ -1,3 +1,4 @@
+import { activityOfBusinessType } from "./business-activity";
 import { chargeHalalas } from "./charge-amount";
 import { projectChildTenantIds } from "./workspaces/store";
 import { extraProjectsCharge } from "./workspaces/addons";
@@ -1254,6 +1255,10 @@ export async function createTenantWithSubscription(input: CreateTenantInput) {
         updatedAt: now
       }
     });
+
+    // A self-signup (or a store-app install) says what kind of business this is, which shapes its packages.
+    const activity = activityOfBusinessType(input.businessType);
+    if (activity) await tx.tenantActivity.create({ data: { tenantId, activity, updatedAt: new Date().toISOString(), updatedBy: "signup" } });
 
     // The leads section ("العملاء المحتملون") is only for real-estate and medical businesses; other types never see it.
     if (input.businessType === "real_estate" || input.businessType === "healthcare") {

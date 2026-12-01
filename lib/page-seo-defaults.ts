@@ -87,6 +87,18 @@ export const DEFAULT_PAGE_SEO: Record<string, PageSeoDefault> = {
     ogTitle: "Contact the Linkly team",
     ogDescription: "Our sales and support team is ready to help you set up your customer service channels."
   }),
+  "/meeting": page("/meeting", {
+    metaTitle: "احجز موعد اجتماع | Linkly",
+    metaDescription: "احجز موعد اجتماع مع فريق Linkly: اختر اليوم والوقت المناسب من التقويم، ويصلك رابط الاجتماع على بريدك، ونعرّفك على المنصة ونجيب على أسئلتك.",
+    ogTitle: "احجز موعد اجتماع مع فريق Linkly",
+    ogDescription: "اختر اليوم والوقت المناسب، ويصلك رابط الاجتماع على بريدك."
+  }),
+  "/en/meeting": page("/en/meeting", {
+    metaTitle: "Book a meeting | Linkly",
+    metaDescription: "Book a meeting with the Linkly team: pick a day and time from the calendar, get the meeting link by email, see the platform and ask your questions.",
+    ogTitle: "Book a meeting with the Linkly team",
+    ogDescription: "Pick a day and time that suit you and get the meeting link by email."
+  }),
   "/terms": page("/terms", {
     metaTitle: "شروط الاستخدام | Linkly",
     metaDescription: "شروط استخدام منصة Linkly لإدارة محادثات العملاء: الاستخدام المقبول، ربط القنوات، الحسابات والاشتراكات، والتعامل مع البيانات.",

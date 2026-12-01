@@ -1658,6 +1658,18 @@ a.ds-stat:hover {
   justify-content: flex-end;
   gap: 6px;
 }
+/* A table with many columns: tighter cells so it still fits beside the sidebar. */
+@media (min-width: 861px) {
+  .ds-table.ds-table-dense th,
+  .ds-table.ds-table-dense td { padding-inline: 7px; }
+  .ds-table-dense .ds-cell-main { min-width: 170px; }
+}
+.ds-table .ds-select.ds-select-cell {
+  width: auto;
+  min-height: 34px;
+  padding: 0 6px;
+  font-size: 13px;
+}
 .ds-table-foot {
   padding: 10px 14px;
   border-top: 1px solid var(--ds-border);

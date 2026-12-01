@@ -46,6 +46,7 @@ export async function installFromZid(tokens: ZidTokens, origin: string): Promise
     companyName: store.name || store.ownerName || `متجر زد ${store.id}`,
     ownerName: store.ownerName || store.name || "مالك المتجر",
     ownerEmail: store.email,
+    businessType: "ecommerce",
     plan: INDIVIDUALS_PLAN,
     status: "تجربة",
     amount: 0,

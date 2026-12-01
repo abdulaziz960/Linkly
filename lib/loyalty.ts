@@ -2,6 +2,7 @@
 // for N orders, the merchant's reward is issued as a single-use discount code made for that customer, or a free product
 // (a code worth the product's price). Orders of connected stores (Zid, Salla, Shopify) never count.
 
+import { catalogExtraBlockedMessage } from "./plan-access-server";
 import { randomInt, randomUUID } from "node:crypto";
 import { prisma } from "./prisma";
 import { ensureCatalogSchema } from "./catalog-schema";
@@ -91,7 +92,9 @@ export async function getLoyaltySettings(tenantId: string): Promise<LoyaltySetti
   const rows = await prisma.$queryRaw<SettingsRow[]>`SELECT enabled, goal, reward_kind, reward_value, product_id, valid_days, notify_progress, progress_text, reward_text FROM loyalty_settings WHERE tenant_id = ${tenantId} LIMIT 1`;
   const row = rows[0];
   if (!row) return DEFAULT_LOYALTY;
-  return cleanLoyaltySettings({ enabled: Number(row.enabled) === 1, goal: Number(row.goal), rewardKind: row.reward_kind, rewardValue: Number(row.reward_value), productId: row.product_id, validDays: Number(row.valid_days), notifyProgress: Number(row.notify_progress) === 1, progressText: row.progress_text, rewardText: row.reward_text });
+  // A package without loyalty (after a package change) counts and promises nothing; the saved settings come back with an upgrade.
+  const included = Number(row.enabled) === 1 && !(await catalogExtraBlockedMessage(tenantId, "loyalty"));
+  return cleanLoyaltySettings({ enabled: included, goal: Number(row.goal), rewardKind: row.reward_kind, rewardValue: Number(row.reward_value), productId: row.product_id, validDays: Number(row.valid_days), notifyProgress: Number(row.notify_progress) === 1, progressText: row.progress_text, rewardText: row.reward_text });
 }
 
 export async function saveLoyaltySettings(tenantId: string, input: unknown): Promise<LoyaltySettings> {

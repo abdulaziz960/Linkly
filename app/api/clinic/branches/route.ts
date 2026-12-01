@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { deleteClinicBranch, listClinicBranches, saveClinicBranch, type ClinicBranchInput } from "../../../../lib/clinic";
 import { jsonError, jsonOk } from "../../_utils/json";
 import { clinicUser, OWNER_ROLE } from "../_access";
+import { planLimitBlockedMessage } from "../../../../lib/plan-access-server";
 
 export const runtime = "nodejs";
 
@@ -22,6 +23,8 @@ export async function POST(request: NextRequest) {
   const auth = await manager(request);
   if (auth.error) return auth.error;
   const body = (await request.json().catch(() => null)) as ClinicBranchInput | null;
+  const full = await planLimitBlockedMessage(auth.user!.tenantId, "clinicBranches");
+  if (full) return jsonError(full, 403);
   const result = await saveClinicBranch(auth.user!.tenantId, body ?? {});
   if (!result.ok) return jsonError(result.error, 400);
   return jsonOk({ branch: result.branch });

@@ -7,6 +7,7 @@ import { prisma } from "../../../../lib/prisma";
 import { ensureSchema } from "../../../../lib/database";
 import { logAdminAction, getTenantCompanyName } from "../../../../lib/subscriptions";
 import { jsonError, jsonOk } from "../../_utils/json";
+import { catalogExtraBlockedMessage } from "../../../../lib/plan-access-server";
 
 export const runtime = "nodejs";
 
@@ -37,6 +38,8 @@ export async function PUT(request: NextRequest) {
   const body = (await request.json().catch(() => null)) as unknown;
   if (!body || typeof body !== "object") return jsonError("طلب غير صالح", 400);
   const wanted = cleanLoyaltySettings(body);
+  const locked = wanted.enabled ? await catalogExtraBlockedMessage(auth.user.tenantId, "loyalty") : null;
+  if (locked) return jsonError(locked, 403);
   // A chosen product has to exist; with none chosen the customer picks any product.
   if (wanted.enabled && wanted.rewardKind === "free_product" && wanted.productId) {
     const product = await prisma.product.findFirst({ where: { id: wanted.productId, tenantId: auth.user.tenantId, active: 1 }, select: { id: true } });

@@ -14,6 +14,6 @@ export function isHiddenChannel(channel: string) {
 }
 
 export const STORE_INTEGRATION_SUMMARY = {
-  ar: "تكامل سلة وزد لمتابعة الطلبات والسلات المتروكة وإرسال إشعارات واتساب. ربط سلة متاح في جميع الباقات، ويتطلب ربط زد باقة المؤسسات الكبيرة فأعلى وتفعيل الربط. كتالوج المنتجات والشراء من واتساب يبدأ من باقة المؤسسات الكبيرة. شوبيفاي قريبًا.",
-  en: "Salla and Zid integrations cover orders, abandoned carts and WhatsApp notifications. Salla is available on every plan. Zid requires Large Enterprises or above and an enabled connection. The product catalog and buying on WhatsApp start on Large Enterprises. Shopify is coming soon."
+  ar: "تكامل سلة وزد لمتابعة الطلبات والسلات المتروكة وإرسال إشعارات واتساب. ربط سلة متاح في جميع الباقات، وربط زد متاح لباقات المتاجر الإلكترونية من الباقة الأولى، ولبقية الأنشطة من باقة المؤسسات الكبيرة، ويتطلب تفعيل الربط. كتالوج المنتجات والشراء من واتساب يبدأ من الباقة العادية للمطاعم والمحلات والبيع بدون متجر. شوبيفاي قريبًا.",
+  en: "Salla and Zid integrations cover orders, abandoned carts and WhatsApp notifications. Salla is available on every plan. Zid is included from the first plan for online stores, and from Large Enterprises for other businesses, with an enabled connection. The product catalog and buying on WhatsApp start on the Regular plan for restaurants, shops and sellers without a store. Shopify is coming soon."
 };

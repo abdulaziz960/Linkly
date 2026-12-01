@@ -4,6 +4,7 @@ import { userHasViewPermission } from "../../../../lib/permissions-server";
 import { isTrustedOrigin } from "../../../../lib/origin-guard";
 import { cleanAmount, closeShift, getOpenShift, listRecentShifts, openShift, shiftSummary } from "../../../../lib/catalog-shifts";
 import { jsonError, jsonOk } from "../../_utils/json";
+import { catalogExtraBlockedMessage } from "../../../../lib/plan-access-server";
 
 export const runtime = "nodejs";
 
@@ -35,6 +36,9 @@ export async function POST(request: NextRequest) {
   const amount = cleanAmount(body?.amount);
   if (amount === null) return jsonError("اكتب مبلغًا صحيحًا", 400);
   if (body?.action === "open") {
+    // Closing stays possible: a shift opened before a package change must not be stuck open.
+    const locked = await catalogExtraBlockedMessage(auth.user.tenantId, "dailyClosing");
+    if (locked) return jsonError(locked, 403);
     const result = await openShift(auth.user.tenantId, auth.user.name, amount);
     if (!result.ok) return jsonError(result.error, 400);
   } else if (body?.action === "close") {

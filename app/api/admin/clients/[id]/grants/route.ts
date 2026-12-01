@@ -3,7 +3,7 @@ import { requirePlatformAdmin } from "../../../../../../lib/admin-auth";
 import { prisma } from "../../../../../../lib/prisma";
 import { getSubscriptionForTenant, logAdminAction } from "../../../../../../lib/subscriptions";
 import { recordAdminAction } from "../../../../../../lib/admin-audit";
-import { getTenantGrants, setTenantGrants } from "../../../../../../lib/plan-grants";
+import { getStoredTenantGrants, setTenantGrants } from "../../../../../../lib/plan-grants";
 import { encodeGrantKeys } from "../../../../../../lib/plan-access";
 import { jsonError, jsonOk } from "../../../../_utils/json";
 import { isTrustedOrigin } from "../../../../../../lib/origin-guard";
@@ -14,7 +14,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const admin = await requirePlatformAdmin("clients");
   if (!admin) return jsonError("لا تملك صلاحية الوصول", 403);
   const { id: tenantId } = await params;
-  return jsonOk({ granted: encodeGrantKeys(await getTenantGrants(tenantId)) });
+  return jsonOk({ granted: encodeGrantKeys(await getStoredTenantGrants(tenantId)) });
 }
 
 /**

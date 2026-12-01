@@ -4,6 +4,9 @@ import { prisma } from "./prisma";
 import { ensureSchema } from "./database";
 import { encodeGrantKeys, grantableForPlan, NO_GRANTS, parseGrantKeys, REAL_ESTATE_PROJECTS_VIEW, type Grants } from "./plan-access";
 import type { ViewKey } from "../app/dashboard/types";
+import { applyActivity } from "./business-activity";
+import { getTenantActivity } from "./tenant-activity";
+import { getTenantSubscriptionRow } from "./tenant-subscription-row";
 
 /**
  * Linkly's own workspace: a platform admin's account lives in it and it has no subscription. The admin panel
@@ -16,8 +19,17 @@ export async function isPlatformWorkspace(tenantId: string): Promise<boolean> {
   return !(await prisma.subscription.findUnique({ where: { tenantId }, select: { id: true } }));
 }
 
-/** Everything the platform team unlocked for this workspace beyond its plan. */
+/**
+ * Everything that differs from the plan for this workspace: what the platform team unlocked, adjusted for the kind of
+ * business it is. Every plan check reads this.
+ */
 export async function getTenantGrants(tenantId: string): Promise<Grants> {
+  const [manual, activity, subscription] = await Promise.all([getStoredTenantGrants(tenantId), getTenantActivity(tenantId), getTenantSubscriptionRow(tenantId)]);
+  return applyActivity(manual, activity, subscription?.plan);
+}
+
+/** Only what the platform team unlocked by hand (what the admin panel shows and saves). */
+export async function getStoredTenantGrants(tenantId: string): Promise<Grants> {
   await ensureSchema();
   // Read by every plan check, so shared for a few seconds (lib/short-cache.ts); setTenantGrants drops it at once.
   return cachedFor(`grants:${tenantId}`, SHORT_CACHE_TTL_MS, async () => {

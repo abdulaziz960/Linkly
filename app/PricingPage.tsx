@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import LandingNav from "./LandingNav";
-import PricingPlanGrid from "./PricingPlanGrid";
-import PlanComparison from "./PlanComparison";
+import PricingByActivity from "./PricingByActivity";
 import PricingNotes from "./PricingNotes";
 import SiteFooter from "./SiteFooter";
 import JsonLd from "./JsonLd";
 import { getActivePlansForLanding } from "../lib/plans";
 import { getFaqs } from "../lib/faq-store";
-import { planFeatures, getPlanDisplayItems } from "../lib/plan-features";
+import { planFeatures } from "../lib/plan-features";
 import { localizedSolutions, solutionPath } from "../lib/solution-content";
 import { getPublicSolutions } from "../lib/solution-store";
 import { landingText } from "./LandingText";
@@ -16,23 +15,6 @@ import s from "./page.module.css";
 import c from "./landing/landing.module.css";
 
 type Lang = "ar" | "en";
-
-const planCta: Record<Lang, Record<string, string>> = {
-  ar: {
-    "باقة الأفراد": "ابدأ التجربة",
-    "الباقة العادية": "جرّب الباقة العادية",
-    "باقة المؤسسات الصغيرة": "جرّب باقة المؤسسات الصغيرة",
-    "باقة المؤسسات الكبيرة": "جرّب باقة المؤسسات الكبيرة",
-    "باقة الشركات": "تواصل معنا"
-  },
-  en: {
-    "باقة الأفراد": "Start the trial",
-    "الباقة العادية": "Try the Regular plan",
-    "باقة المؤسسات الصغيرة": "Try the Small Enterprises plan",
-    "باقة المؤسسات الكبيرة": "Try the Large Enterprises plan",
-    "باقة الشركات": "Contact us"
-  }
-};
 
 const copy = {
   ar: {
@@ -71,25 +53,11 @@ const copy = {
   }
 } as const;
 
-async function loadPlans(lang: Lang) {
+async function loadPlans() {
   const dbPlans = await getActivePlansForLanding();
-  const plans = dbPlans.map((plan) => {
-    const features = planFeatures[plan.name];
-    return {
-      id: plan.id,
-      name: features?.shortName[lang] ?? plan.name,
-      price: String(plan.monthlyPrice),
-      audience: features?.audience[lang] ?? (lang === "ar" ? "باقة مرنة تناسب احتياج فريقك." : "A flexible plan that fits your team's needs."),
-      cta: planCta[lang][plan.name] ?? (lang === "ar" ? "ابدأ التجربة" : "Start the trial"),
-      featured: features?.featured,
-      custom: features?.custom,
-      items: getPlanDisplayItems(plan, lang)
-    };
-  });
   const prices = dbPlans.filter((plan) => !planFeatures[plan.name]?.custom).map((plan) => plan.monthlyPrice).filter((price) => price > 0);
   return {
     dbPlans,
-    plans,
     low: prices.length ? String(Math.min(...prices)) : "199",
     high: prices.length ? String(Math.max(...prices)) : "1599"
   };
@@ -97,7 +65,7 @@ async function loadPlans(lang: Lang) {
 
 export async function pricingMetadata(lang: Lang): Promise<Metadata> {
   const text = copy[lang];
-  const { low, high } = await loadPlans(lang);
+  const { low, high } = await loadPlans();
   const path = lang === "en" ? "/en/pricing" : "/pricing";
   const description = text.metaDescription(low, high);
   return {
@@ -121,7 +89,7 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
     moreTitle: await landingText(lang, built.moreTitle),
     ctaTitle: await landingText(lang, built.ctaTitle)
   };
-  const [{ dbPlans, plans, low, high }, faqs] = await Promise.all([loadPlans(lang), getFaqs(lang)]);
+  const [{ dbPlans, low, high }, faqs] = await Promise.all([loadPlans(), getFaqs(lang)]);
   const home = lang === "en" ? "/en" : "/";
   const path = lang === "en" ? "/en/pricing" : "/pricing";
   const jsonLd = {
@@ -162,8 +130,7 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
             <h1>{text.h1}</h1>
             <p>{text.intro}</p>
           </div>
-          <PricingPlanGrid plans={plans} lang={lang} />
-          <PlanComparison plans={dbPlans} lang={lang} />
+          <PricingByActivity plans={dbPlans} lang={lang} />
           <PricingNotes lang={lang} />
         </section>
         <section className={`${s.section} ${s.faq}`} id="faq">

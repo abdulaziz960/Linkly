@@ -283,3 +283,53 @@ export async function sendQuoteEmail(input: { to: string; customerName: string; 
   const html = renderEmail({ brand: DEFAULT_EMAIL_BRANDING, heading: `عرض سعر ${input.number}`, greetingName: greeting, paragraphs, button: { label: "عرض السعر", url: input.url }, fallbackLink: true });
   return sendEmail({ to: input.to, subject: `عرض سعر ${input.number} من لنكلي`, text, html, idempotencyKey: `quote/${input.quoteId}/${input.validUntil}` });
 }
+
+type MeetingEmail = { id: string; dateLabel: string; timeLabel: string; name: string; email: string; phone: string; company: string; note: string; lang: "ar" | "en"; link: string };
+
+/** A visitor booked a meeting: the team is told, and the visitor gets a confirmation. Best-effort - never blocks the booking. */
+export async function sendMeetingBookedEmails(meeting: MeetingEmail): Promise<{ team: boolean; visitor: boolean }> {
+  const content = adminNotificationContent("موعد اجتماع جديد", [
+    ["اليوم", meeting.dateLabel],
+    ["الوقت", `${meeting.timeLabel} (بتوقيت الرياض)`],
+    ["الاسم", meeting.name],
+    ["البريد الإلكتروني", meeting.email],
+    ["الجوال", meeting.phone],
+    ["الشركة", meeting.company || "—"],
+    ["رابط الاجتماع", meeting.link || "لم يُنشأ: افتح «مواعيد الاجتماعات» في اللوحة واضغط «إنشاء الرابط وإرساله»"]
+  ], meeting.note || undefined);
+  const [team, visitor] = await Promise.all([
+    sendEmail({ to: ADMIN_NOTIFICATION_EMAIL, subject: `موعد اجتماع جديد: ${meeting.name} — ${meeting.dateLabel} ${meeting.timeLabel}`, text: content.text, html: content.html, idempotencyKey: `meeting/${meeting.id}` }),
+    sendMeetingVisitorEmail(meeting, `meeting-visitor/${meeting.id}`)
+  ]);
+  return { team, visitor };
+}
+
+/** The visitor's confirmation: the time and the meeting's own link (nothing they typed except their name). */
+function sendMeetingVisitorEmail(meeting: MeetingEmail, idempotencyKey: string): Promise<boolean> {
+  const english = meeting.lang === "en";
+  const heading = english ? "Your meeting is booked" : "تم حجز موعد اجتماعك";
+  const rows: [string, string][] = english
+    ? [["Day", meeting.dateLabel], ["Time", `${meeting.timeLabel} (Riyadh time)`]]
+    : [["اليوم", meeting.dateLabel], ["الوقت", `${meeting.timeLabel} (بتوقيت الرياض)`]];
+  const body = meeting.link
+    ? (english ? `Hello ${meeting.name}, join us at the time above using the meeting link. To change it, email info@linklysa.io.` : `مرحبًا ${meeting.name}، انضم إلينا في الموعد أعلاه من رابط الاجتماع. لتغيير الموعد راسلنا على info@linklysa.io.`)
+    : (english ? `Hello ${meeting.name}, we will email you the meeting link before the meeting. To change the time, email info@linklysa.io.` : `مرحبًا ${meeting.name}، سنرسل لك رابط الاجتماع على بريدك قبل الموعد. لتغيير الموعد راسلنا على info@linklysa.io.`);
+  const join = english ? "Join the meeting" : "دخول الاجتماع";
+  const text = [heading, "", ...rows.map(([label, value]) => `${label}: ${value}`), "", ...(meeting.link ? [`${join}: ${meeting.link}`, ""] : []), body].join("\n");
+  const html = renderEmail({ brand: DEFAULT_EMAIL_BRANDING, heading, rows, body, ...(meeting.link ? { button: { label: join, url: meeting.link }, fallbackLink: true } : {}) });
+  return sendEmail({ to: meeting.email, subject: english ? "Your Linkly meeting is booked" : "تم حجز موعد اجتماعك مع لنكلي", text, html, idempotencyKey });
+}
+
+/** The link on its own, when the team makes it (or sends it again) after the booking. */
+export async function sendMeetingLinkEmail(meeting: MeetingEmail): Promise<boolean> {
+  return sendMeetingVisitorEmail(meeting, `meeting-link/${meeting.id}/${Date.now()}`);
+}
+
+/** The team cancelled a meeting: the visitor is told. */
+export async function sendMeetingCancelledEmail(meeting: MeetingEmail): Promise<boolean> {
+  const english = meeting.lang === "en";
+  const heading = english ? "Your meeting was cancelled" : "تم إلغاء موعد اجتماعك";
+  const rows: [string, string][] = english ? [["Day", meeting.dateLabel], ["Time", meeting.timeLabel]] : [["اليوم", meeting.dateLabel], ["الوقت", meeting.timeLabel]];
+  const body = english ? "You can book another time at https://linklysa.io/en/meeting" : "يمكنك حجز وقت آخر من https://linklysa.io/meeting";
+  return sendEmail({ to: meeting.email, subject: english ? "Your Linkly meeting was cancelled" : "إلغاء موعد اجتماعك مع لنكلي", text: `${heading}\n\n${rows.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${body}`, html: renderEmail({ brand: DEFAULT_EMAIL_BRANDING, heading, rows, body }), idempotencyKey: `meeting-cancel/${meeting.id}` });
+}

@@ -17,6 +17,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "العملاء والاشتراكات",
     items: [
       { href: `${BASE}/clients`, label: "العملاء", icon: "users" },
+      { href: `${BASE}/meetings`, label: "مواعيد الاجتماعات", icon: "calendar" },
       { href: `${BASE}/alerts`, label: "تنبيهات التجديد", icon: "calendar", badge: "renewals" },
       { href: `${BASE}/plans`, label: "الباقات", icon: "layers" },
       { href: `${BASE}/discount-codes`, label: "أكواد الخصم", icon: "ticket" },
