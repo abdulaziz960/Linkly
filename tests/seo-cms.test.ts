@@ -116,7 +116,7 @@ describe("page SEO overrides", () => {
 describe("SEO for the pricing page and the solution guides", () => {
   it("lists them, shows each guide's own title and description until something is saved, and applies what is saved", async () => {
     const { EDITABLE_PAGES, listPageSeo, cleanPageSeoInput, savePageSeo, applyPageSeo, getNoindexPaths, clearPageSeoCache } = await import("../lib/page-seo");
-    const { solutions, solutionPath, solutionMetadata } = await import("../lib/solution-content");
+    const { solutions, solutionPath, solutionMetadata, solutionSearchSeo } = await import("../lib/solution-content");
     const paths = EDITABLE_PAGES.map((page) => page.path);
     expect(paths).toEqual(expect.arrayContaining(["/pricing", "/en/pricing", ...solutions.flatMap((item) => [solutionPath(item.slug, "ar"), solutionPath(item.slug, "en")])]));
     expect(new Set(paths).size).toBe(paths.length);
@@ -125,12 +125,13 @@ describe("SEO for the pricing page and the solution guides", () => {
     const guidePath = solutionPath(guide.slug, "ar");
     clearPageSeoCache();
     const row = (await listPageSeo()).find((item) => item.path === guidePath)!;
-    expect(row.metaTitle).toBe(`${guide.ar.title} | Linkly`); // short enough to stay as it is
-    expect(row.metaDescription).toBe(guide.ar.description);
+    const expected = solutionSearchSeo(guide, "ar");
+    expect(row.metaTitle).toBe(expected.title);
+    expect(row.metaDescription).toBe(expected.description);
     expect(row.canonicalUrl).toBe(`https://linklysa.io${guidePath}`);
 
     const base = solutionMetadata(guide, "ar");
-    expect(await applyPageSeo(guidePath, base)).toMatchObject({ title: { absolute: `${guide.ar.title} | Linkly` } });
+    expect(await applyPageSeo(guidePath, base)).toMatchObject({ title: { absolute: expected.title }, description: expected.description });
     const cleaned = cleanPageSeoInput(guidePath, { metaTitle: "عنوان مخصص للدليل", noindex: true });
     if (!cleaned.ok) throw new Error(cleaned.error);
     await savePageSeo(cleaned.data);

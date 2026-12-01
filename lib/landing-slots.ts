@@ -5,7 +5,7 @@ export type LandingSlot = { label: string; text: string; multiline: boolean };
 
 export const LANDING_SLOTS: Record<"ar" | "en", LandingSlot[]> = {
   ar: [
-    { label: "الواجهة العلوية: العنوان الرئيسي (H1) - الجزء الأول", text: "رد أسرع على عملائك ", multiline: false },
+    { label: "الواجهة العلوية: العنوان الرئيسي (H1) - الجزء الأول", text: "رد أسرع على عملائك في واتساب وإنستقرام، ", multiline: false },
     { label: "الواجهة العلوية: العنوان الرئيسي (H1) - الجزء الثاني", text: "ولا تضيع ولا محادثة", multiline: false },
     { label: "الواجهة العلوية: الوصف", text: "لنكلي يجمع محادثات واتساب وإنستغرام وفيسبوك وتيليجرام والبريد في مكان واحد؛ فريقك يرد ويوزّع المحادثات ويتابعها دون أن يضيع عميل.", multiline: true },
     { label: "الواجهة العلوية: زر البدء", text: "ابدأ تجربتك مجانًا", multiline: false },
@@ -28,7 +28,7 @@ export const LANDING_SLOTS: Record<"ar" | "en", LandingSlot[]> = {
     { label: "الدعوة الختامية: ملاحظة تحت الزر", text: "بدون بطاقة دفع", multiline: false },
   ],
   en: [
-    { label: "Hero: headline (H1) - first part", text: "Reply faster to customers ", multiline: false },
+    { label: "Hero: headline (H1) - first part", text: "Reply faster to customers on WhatsApp and Instagram ", multiline: false },
     { label: "Hero: headline (H1) - second part", text: "and never lose a conversation", multiline: false },
     { label: "Hero: description", text: "Linkly brings your WhatsApp, Instagram, Facebook, Telegram and email conversations into one place, so your team replies, routes and follows up without losing a customer.", multiline: true },
     { label: "Hero: start button", text: "Start your free trial", multiline: false },

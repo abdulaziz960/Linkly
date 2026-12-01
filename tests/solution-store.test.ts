@@ -117,11 +117,27 @@ describe("solution guides managed from the admin panel", () => {
 });
 
 describe("the search title and description of a guide", () => {
+  it("shows the written search copy to visitors, and an admin's edit of the guide wins over it", async () => {
+    const { solutions, solutionMetadata, solutionPath, solutionSeo, solutionSearchSeo } = await import("../lib/solution-content");
+    const { applyPageSeo, clearPageSeoCache } = await import("../lib/page-seo");
+    clearPageSeoCache();
+    const guide = solutions.find((item) => item.slug === "whatsapp-auto-reply")!;
+    for (const lang of ["ar", "en"] as const) {
+      // what the visitor gets, after the saved settings and defaults are laid over the page's own metadata
+      const shown = await applyPageSeo(solutionPath(guide.slug, lang), solutionMetadata(guide, lang));
+      expect(shown.title).toEqual({ absolute: solutionSearchSeo(guide, lang).title });
+      expect(solutionSearchSeo(guide, lang).title).not.toBe(solutionSeo(guide[lang]!).title);
+    }
+    const edited = { ...guide, ar: { ...guide.ar, title: "عنوان عدّلته الإدارة" } };
+    expect(solutionSearchSeo(edited, "ar").title).toBe("عنوان عدّلته الإدارة | Linkly");
+    expect(solutionSearchSeo(edited, "ar").description).toBe(solutionSearchSeo(guide, "ar").description);
+  });
+
   it("keeps every built-in guide's snippet within what search results show, in both languages", async () => {
-    const { solutions, solutionSeo } = await import("../lib/solution-content");
+    const { solutions, solutionSearchSeo } = await import("../lib/solution-content");
     for (const guide of solutions) {
       for (const lang of ["ar", "en"] as const) {
-        const seo = solutionSeo(guide[lang]!);
+        const seo = solutionSearchSeo(guide, lang);
         expect(seo.title.length, `${guide.slug} ${lang} title`).toBeLessThanOrEqual(62);
         expect(seo.title.endsWith(" | Linkly")).toBe(true);
         expect(seo.description.length, `${guide.slug} ${lang} description`).toBeLessThanOrEqual(165);

@@ -18,11 +18,11 @@ type Lang = "ar" | "en";
 
 const copy = {
   ar: {
-    title: "الأسعار | Linkly",
+    title: "أسعار Linkly | باقات صندوق واتساب وإنستقرام الموحد",
     kicker: "الأسعار",
     h1: "أسعار Linkly: باقة واضحة لكل مرحلة من نمو فريقك",
     intro: "ابدأ بتجربة مجانية لمدة 3 أيام بدون بطاقة دفع، ثم اختر السعة والأدوات المناسبة لفريقك. الأسعار شهرية وسنوية وبدون ضريبة القيمة المضافة.",
-    metaDescription: (low: string, high: string) => `أسعار Linkly لصندوق واتساب وإنستغرام الموحّد: باقات من ${low} إلى ${high} ريال شهريًا، تجربة مجانية 3 أيام، وفرق الباقات من حيث الموظفين والقنوات والحملات.`,
+    metaDescription: (low: string, high: string) => `أسعار Linkly لصندوق واتساب وإنستقرام الموحّد: باقات من ${low} إلى ${high} ريال شهريًا، تجربة مجانية 3 أيام، وفرق الباقات من حيث الموظفين والقنوات والحملات.`,
     faqKicker: "الأسئلة الشائعة",
     faqTitle: "أسئلة عن الأسعار والباقات",
     moreKicker: "أدلة عملية",
@@ -35,11 +35,11 @@ const copy = {
     crumbs: ["الرئيسية", "الأسعار"]
   },
   en: {
-    title: "Pricing | Linkly",
+    title: "Linkly Pricing | Shared WhatsApp and Instagram Inbox Plans",
     kicker: "PRICING",
     h1: "Linkly pricing: a clear plan for every stage of your team's growth",
     intro: "Start with a free 3-day trial with no card, then choose the capacity and tools your team needs. Prices are monthly or yearly and exclude VAT.",
-    metaDescription: (low: string, high: string) => `Linkly pricing for a shared WhatsApp and Instagram inbox: plans from ${low} to ${high} SAR per month, a free 3-day trial, and how plans differ in agents, channels and campaigns.`,
+    metaDescription: (low: string, high: string) => `Linkly pricing for a shared WhatsApp and Instagram inbox: plans from ${low} to ${high} SAR per month, a free 3-day trial, and how plans differ in agents and channels.`,
     faqKicker: "FAQ",
     faqTitle: "Questions about pricing and plans",
     moreKicker: "PRACTICAL GUIDES",
