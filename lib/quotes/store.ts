@@ -48,6 +48,11 @@ export function ensureQuotesSchema(): Promise<void> {
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS quote_files (
       quote_id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, created_at TEXT NOT NULL
     )`);
+    await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS quote_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '')`);
+    // A quote's payment waits until it is paid: one that an earlier version let lapse is waiting again.
+    for (const table of ["campaign_payments", "subscription_payments"]) {
+      await prisma.$executeRawUnsafe(`UPDATE ${table} SET status = 'قيد الانتظار', failed_at = '', failure_reason = '' WHERE status IN ('منتهي الصلاحية', 'فشل') AND initiated_by = 'quote' AND id IN (SELECT payment_id FROM quotes WHERE status = 'approved' AND paid_at = '')`).catch(() => undefined);
+    }
     // Payments made for a quote before the payments list showed the total with tax: bring a payment still waiting up to the total (it was the price without tax).
     for (const table of ["campaign_payments", "subscription_payments"]) {
       await prisma.$executeRawUnsafe(`UPDATE ${table} SET amount = amount_halalas / 100.0 WHERE status = 'قيد الانتظار' AND gateway = 'manual' AND initiated_by = 'quote' AND amount_halalas > 0 AND amount < amount_halalas / 100.0`).catch(() => undefined);
@@ -289,6 +294,26 @@ export async function approveQuoteOffline(id: string, actor: string): Promise<Up
   if (!changed) return { ok: false, error: "تغيّرت حالة العرض، أعد المحاولة", status: 409 };
   await recordQuoteEvent(id, "approved_offline", actor);
   return { ok: true, quote: (await getQuote(id))! };
+}
+
+/** The quote's link, made now for one that was never sent from here (approval recorded by the platform team). */
+export async function ensureQuoteToken(id: string): Promise<string> {
+  await ensureQuotesSchema();
+  await prisma.$executeRaw`UPDATE quotes SET token = ${randomBytes(32).toString("base64url")} WHERE id = ${id} AND token = ''`;
+  return (await getQuote(id))?.token ?? "";
+}
+
+/** The quote whose approval made this workspace and is still unpaid. Its amount is what the workspace has to pay to open. */
+export async function openWorkspaceQuote(tenantId: string): Promise<QuoteRecord | null> {
+  await ensureQuotesSchema();
+  const row = (await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM quotes WHERE tenant_id = ${tenantId} AND status = 'approved' AND paid_at = '' AND payment_id <> '' AND linked_existing <> '1' ORDER BY created_at DESC LIMIT 1`)[0];
+  return row ? getQuote(row.id) : null;
+}
+
+export async function getQuoteByPaymentId(paymentId: string): Promise<QuoteRecord | null> {
+  await ensureQuotesSchema();
+  const row = (await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM quotes WHERE payment_id = ${paymentId}`)[0];
+  return row ? getQuote(row.id) : null;
 }
 
 /** Changes the client's email on a quote whose workspace has not been made yet (the activation link goes to it). */

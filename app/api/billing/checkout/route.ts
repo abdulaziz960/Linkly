@@ -17,6 +17,8 @@ import { isShopifyBilled, startShopifyCheckout } from "../../../../lib/shopify-b
 import { getAppOrigin } from "../../../../lib/app-url";
 import { activityStartMessage, isPlanOpenForActivity } from "../../../../lib/business-activity";
 import { getTenantActivity } from "../../../../lib/tenant-activity";
+import { openWorkspaceQuote } from "../../../../lib/quotes/store";
+import { quotePayPath } from "../../../../lib/quotes/model";
 
 export const runtime = "nodejs";
 
@@ -31,6 +33,9 @@ export async function POST(request: NextRequest) {
   const billingCycle: BillingCycle = isSellableBillingCycle(requestedBillingCycle) ? requestedBillingCycle : "شهري";
   await ensureSchema();
   const subscription = await prisma.subscription.findUnique({ where: { tenantId: user.tenantId } });
+  // A workspace opened by an approved quote opens by paying that quote: no other package or price until it is paid.
+  const openQuote = subscription?.status === "متوقف" ? await openWorkspaceQuote(user.tenantId) : null;
+  if (openQuote) return NextResponse.json({ paymentUrl: quotePayPath(openQuote.token) });
   const plan = await prisma.plan.findFirst({
     where: subscription ? { id: planId, OR: [{ active: 1 }, { name: subscription.plan }] } : { id: planId, active: 1 }
   });
@@ -89,7 +94,7 @@ export async function POST(request: NextRequest) {
   const pendingStaleAfterMs = 60 * 60 * 1000;
   const staleCutoff = new Date(Date.now() - pendingStaleAfterMs).toISOString();
   const staleRows = await prisma.subscriptionPayment.findMany({
-    where: { tenantId: user.tenantId, status: PAYMENT_STATUS.pending, createdAt: { lt: staleCutoff } },
+    where: { tenantId: user.tenantId, status: PAYMENT_STATUS.pending, createdAt: { lt: staleCutoff }, initiatedBy: { not: "quote" } },
     select: { id: true }
   });
   if (staleRows.length) {
@@ -101,7 +106,7 @@ export async function POST(request: NextRequest) {
   }
 
   const activePending = await prisma.subscriptionPayment.findFirst({
-    where: { tenantId: user.tenantId, status: PAYMENT_STATUS.pending, planName: plan.name, billingCycle },
+    where: { tenantId: user.tenantId, status: PAYMENT_STATUS.pending, planName: plan.name, billingCycle, initiatedBy: { not: "quote" } },
     orderBy: { createdAt: "desc" }
   });
   if (activePending && !promoCode) {

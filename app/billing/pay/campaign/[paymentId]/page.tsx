@@ -7,7 +7,9 @@ import { prisma } from "../../../../../lib/prisma";
 import { expectedHalalas } from "../../../../../lib/subscriptions";
 import { paymentDescription, paymentStatementDescriptor } from "../../../../../lib/moyasar";
 import { getMoyasarPublishableKey } from "../../../../../lib/moyasar-publishable";
-import { PAYMENT_STATUS } from "../../../../../lib/payment-status";
+import { isQuotePaymentId, PAYMENT_STATUS } from "../../../../../lib/payment-status";
+import { getQuoteByPaymentId } from "../../../../../lib/quotes/store";
+import { quotePayPath } from "../../../../../lib/quotes/model";
 import MoyasarPayForm from "../../[paymentId]/MoyasarPayForm";
 import PayPromoBox from "../../PayPromoBox";
 import PayTaxSummary from "../../PayTaxSummary";
@@ -33,6 +35,11 @@ export default async function CampaignPayPage({ params }: { params: Promise<{ pa
   const { paymentId } = await params;
   const payment = await prisma.campaignPayment.findFirst({ where: { id: paymentId, tenantId: user.tenantId } });
   if (!payment) redirect("/dashboard?view=campaigns&tab=balance");
+  // A quote's payment is paid on the quote's own page, which shows its tax and takes no discount code.
+  if (isQuotePaymentId(payment.id)) {
+    const quote = await getQuoteByPaymentId(payment.id);
+    if (quote?.token) redirect(quotePayPath(quote.token));
+  }
   if (payment.status === PAYMENT_STATUS.completed) redirect("/billing/success?kind=campaign_topup");
   if (payment.status !== PAYMENT_STATUS.pending) redirect("/dashboard?view=campaigns&tab=balance");
 

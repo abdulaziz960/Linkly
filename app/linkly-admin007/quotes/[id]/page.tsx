@@ -3,6 +3,7 @@ import AdminPageHeader from "../../AdminPageHeader";
 import { guardPage } from "../../guard";
 import { getQuote, listQuoteEvents, listQuoteServices } from "../../../../lib/quotes/store";
 import { getActivePlans } from "../../../../lib/plans";
+import { getBankDetails } from "../../../../lib/quotes/bank-store";
 import QuoteEditor from "../QuoteEditor";
 import UploadedQuoteView from "../UploadedQuoteView";
 import "../quote-editor.css";
@@ -26,7 +27,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   return (
     <>
       <AdminPageHeader eyebrow={["المبيعات", "Sales"]} title={[`عرض سعر ${quote.number}`, `Quotation ${quote.number}`]} description={[quote.customerName, quote.customerName]} />
-      <QuoteEditor plans={(await getActivePlans()).map((plan) => ({ name: plan.name, monthlyPrice: plan.monthlyPrice }))} services={await listQuoteServices(true)} quote={quote} events={events} />
+      <QuoteEditor bank={await getBankDetails()} plans={(await getActivePlans()).map((plan) => ({ name: plan.name, monthlyPrice: plan.monthlyPrice }))} services={await listQuoteServices(true)} quote={quote} events={events} />
     </>
   );
 }

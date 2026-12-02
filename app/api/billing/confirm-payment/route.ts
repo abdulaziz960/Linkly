@@ -3,7 +3,7 @@ import { getCurrentUser } from "../../../../lib/auth";
 import { prisma } from "../../../../lib/prisma";
 import { fetchMoyasarPayment, isAutoRenewEnabled, paymentMatchesRow, summarizeMoyasarPayment } from "../../../../lib/moyasar";
 import { applyVerifiedGatewayOutcome, expectedHalalas, getTenantCompanyName, invoiceAmountMatches, logAdminAction, subscriptionPaymentLogMessage } from "../../../../lib/subscriptions";
-import { PAYMENT_STATUS } from "../../../../lib/payment-status";
+import { isQuotePaymentId, PAYMENT_STATUS } from "../../../../lib/payment-status";
 
 export const runtime = "nodejs";
 
@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
   // explicit enableAutoRenew flag below is what actually decides whether
   // applyConfirmedSubscriptionPayment is allowed to act on it (see its
   // allowAutoRenewEnroll parameter), not the presence of a token by itself.
-  const { outcome, previousPlan, newPlan } = await applyVerifiedGatewayOutcome("subscription", paymentId, moyasarPayment.status, details, Boolean(enableAutoRenew));
+  const { outcome, previousPlan, newPlan } = await applyVerifiedGatewayOutcome("subscription", paymentId, moyasarPayment.status, details, Boolean(enableAutoRenew) && !isQuotePaymentId(paymentId));
 
   if (outcome === "completed") {
     const companyName = await getTenantCompanyName(payment.tenantId);

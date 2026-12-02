@@ -21,6 +21,8 @@ import BillingPageClient from "./BillingPageClient";
 import BillingOwnerOnlyNotice from "./BillingOwnerOnlyNotice";
 import AccountSuspendedNotice from "./AccountSuspendedNotice";
 import "./billing.css";
+import { openWorkspaceQuote } from "../../lib/quotes/store";
+import { quotePayPath } from "../../lib/quotes/model";
 
 export const metadata = { title: { absolute: "الباقات والاشتراك | Linkly" } };
 
@@ -47,6 +49,9 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   }
   // A workspace opened from a Shopify install pays through Shopify, in US dollars (lib/shopify-billing.ts).
   const shopifyPrices = await isShopifyBilled(user.tenantId) ? await getShopifyPlanPrices() : null;
+  // A workspace opened by an approved quote pays that quote, on its own page.
+  const openQuote = subscription?.status === "متوقف" ? await openWorkspaceQuote(user.tenantId) : null;
+  if (openQuote) redirect(quotePayPath(openQuote.token));
   // An expired owner can change plan and cycle while the dashboard is locked.
   if (user.subscriptionExpired) {
     // The tenant's current plan may have been deactivated for new signups

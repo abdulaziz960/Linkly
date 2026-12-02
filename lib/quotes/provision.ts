@@ -3,12 +3,16 @@ import { prisma } from "../prisma";
 import { PAYMENT_STATUS } from "../payment-status";
 import { applyConfirmedCampaignPayment, applyConfirmedSubscriptionPayment, createTenantWithSubscription } from "../subscriptions";
 import { addManualCampaignBalance } from "../campaign-engine";
-import { DEFAULT_QUOTE_PLAN, formatSar, messagesSold, todayInRiyadh } from "./model";
-import { getQuote, recordQuoteEvent } from "./store";
+import { sendQuotePaymentEmail } from "../email";
+import { hasBank } from "./bank";
+import { getBankDetails } from "./bank-store";
+import { DEFAULT_QUOTE_PLAN, formatSar, messagesSold, quotePayPath, todayInRiyadh } from "./model";
+import { ensureQuoteToken, getQuote, getQuoteByPaymentId, recordQuoteEvent, type QuoteRecord } from "./store";
 
-// What happens once a client has approved a quotation. Approval makes the workspace and sends the owner the activation link, and puts the
-// amount in the payments as waiting; the workspace stays stopped until the platform team confirms the transfer, and only then is the
-// subscription activated for the agreed period - the same payment path every other customer goes through, so the amount joins the totals.
+// What happens once a client has approved a quotation. Approval makes the workspace and sends the owner the activation link, puts the
+// amount in the payments as waiting and emails the client the payment link. The workspace stays stopped until the money is there: paid by
+// card on that link (verified with the gateway), or a transfer the platform team confirms. Either way the subscription is activated for
+// the agreed period through the same payment path every other customer goes through, so the amount joins the totals.
 
 export type StepResult = { ok: true; tenantId: string; creditedMessages?: number; warning?: string } | { ok: false; error: string; status: number };
 
@@ -66,6 +70,7 @@ export async function provisionQuoteWorkspace(quoteId: string, actor: string): P
     });
     await prisma.$executeRaw`UPDATE quotes SET payment_id = ${paymentId}, updated_at = ${new Date().toISOString()} WHERE id = ${quote.id}`;
     await recordQuoteEvent(quote.id, "payment_pending", actor, `${formatSar(quote.totalHalalas)} ر.س شامل الضريبة`);
+    await emailPaymentLink(quote.id);
     return { ok: true, tenantId };
   } catch (error) {
     // Let the next try start again from what is still missing.
@@ -97,6 +102,7 @@ async function linkExistingClient(quote: NonNullable<Awaited<ReturnType<typeof g
     });
     await prisma.$executeRaw`UPDATE quotes SET payment_id = ${paymentId}, updated_at = ${new Date().toISOString()} WHERE id = ${quote.id}`;
     await recordQuoteEvent(quote.id, "payment_pending", actor, `${formatSar(quote.totalHalalas)} ر.س شامل الضريبة`);
+    await emailPaymentLink(quote.id);
     return { ok: true, tenantId: quote.tenantId };
   } catch (error) {
     await prisma.$executeRaw`UPDATE quotes SET provisioned_at = '' WHERE id = ${quote.id}`;
@@ -109,6 +115,61 @@ async function fail(quoteId: string, message: string, status: number): Promise<S
   return { ok: false, error: message, status };
 }
 
+/** Emails the client where to pay. A failed email never undoes the approval: the link is on the quote's page for the team to send. */
+async function emailPaymentLink(quoteId: string) {
+  try {
+    const token = await ensureQuoteToken(quoteId);
+    const quote = await getQuote(quoteId);
+    if (!quote?.email || !token) return;
+    const origin = process.env.NODE_ENV === "production" ? "https://linklysa.io" : process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const bank = await getBankDetails();
+    const sent = await sendQuotePaymentEmail({
+      to: quote.email, greeting: quote.contactName || quote.customerName, number: quote.number, totalLabel: formatSar(quote.totalHalalas),
+      url: `${origin.replace(/\/$/, "")}${quotePayPath(token)}`, bank: hasBank(bank) ? bank : null, quoteId: quote.id
+    });
+    await recordQuoteEvent(quote.id, sent ? "payment_link_sent" : "payment_link_failed", "النظام", quote.email);
+  } catch (error) {
+    console.error("Quote payment link email failed", error);
+    await recordQuoteEvent(quoteId, "payment_link_failed", "النظام").catch(() => undefined);
+  }
+}
+
+/**
+ * What a completed quote payment sets going, whichever way it was paid: the quote is marked paid, and for a new client the subscription
+ * keeps the price without tax and the message balance the quote sold is credited. Runs once: whoever marks the quote paid does it.
+ */
+async function finishQuotePayment(quote: QuoteRecord, actor: string, period = ""): Promise<StepResult> {
+  const claimed = await prisma.$executeRaw`UPDATE quotes SET paid_at = ${new Date().toISOString()}, updated_at = ${new Date().toISOString()} WHERE id = ${quote.id} AND paid_at = ''`;
+  if (!claimed) return { ok: false, error: "تم تأكيد الدفع مسبقًا", status: 409 };
+  const messages = messagesSold(quote.lines);
+  if (quote.linkedExisting) {
+    // The payment itself credited the messages; their subscription is untouched.
+    await recordQuoteEvent(quote.id, "payment_confirmed", actor, `${formatSar(quote.totalHalalas)} ر.س`);
+    if (messages > 0) await recordQuoteEvent(quote.id, "messages_credited", actor, `${messages.toLocaleString("en-US")} رسالة`);
+    return { ok: true, tenantId: quote.tenantId, creditedMessages: messages };
+  }
+  // The payment is the total with tax, but the subscription's price (what MRR and renewals are worked from) is the price without tax.
+  await prisma.subscription.update({ where: { tenantId: quote.tenantId }, data: { amount: Math.round(quote.subtotalHalalas / 100) } });
+  await recordQuoteEvent(quote.id, "payment_confirmed", actor, period);
+  // The client's message balance is exactly what the quote sold, as bought credit that renewals keep.
+  if (messages > 0) {
+    try {
+      await addManualCampaignBalance(quote.tenantId, messages, 0);
+      await recordQuoteEvent(quote.id, "messages_credited", actor, `${messages.toLocaleString("en-US")} رسالة`);
+    } catch {
+      await recordQuoteEvent(quote.id, "credit_failed", "النظام", `${messages.toLocaleString("en-US")} رسالة`);
+      return { ok: true, tenantId: quote.tenantId, warning: `فُعّل الاشتراك لكن تعذرت إضافة ${messages.toLocaleString("en-US")} رسالة للرصيد. أضفها يدويًا من «إضافة رصيد رسائل حملات».` };
+    }
+  }
+  return { ok: true, tenantId: quote.tenantId, creditedMessages: messages };
+}
+
+/** The gateway confirmed a card payment of a quote (the confirm routes, the webhook and the reconciler all come through here). */
+export async function settleQuoteCardPayment(paymentId: string, period = "") {
+  const quote = await getQuoteByPaymentId(paymentId);
+  if (quote && !quote.paidAt) await finishQuotePayment(quote, "الدفع الإلكتروني", period);
+}
+
 /** The platform team has the transfer: the payment is completed, the subscription is activated for the period and the amount counts as paid. */
 export async function confirmQuotePayment(quoteId: string, actor: string): Promise<StepResult> {
   const quote = await getQuote(quoteId);
@@ -117,36 +178,11 @@ export async function confirmQuotePayment(quoteId: string, actor: string): Promi
   if (!quote.tenantId || !quote.paymentId) return { ok: false, error: "لم تُنشأ المساحة بعد", status: 409 };
   if (quote.paidAt) return { ok: false, error: "تم تأكيد الدفع مسبقًا", status: 409 };
 
-  if (quote.linkedExisting) return confirmExistingClientPayment(quote, actor);
-
-  const result = await applyConfirmedSubscriptionPayment(quote.paymentId, { gateway: "manual", gatewayStatus: "paid", paymentMethod: "تحويل بنكي" });
-  if (!result.activated) return { ok: false, error: "تعذر تأكيد الدفعة (أُكدت مسبقًا أو غير موجودة)", status: 409 };
-  // The payment above is the total with tax, but the subscription's price (what MRR and renewals are worked from) is the price without tax.
-  await prisma.subscription.update({ where: { tenantId: quote.tenantId }, data: { amount: Math.round(quote.subtotalHalalas / 100) } });
-  await prisma.$executeRaw`UPDATE quotes SET paid_at = ${new Date().toISOString()}, updated_at = ${new Date().toISOString()} WHERE id = ${quote.id}`;
-  await recordQuoteEvent(quote.id, "payment_confirmed", actor, `${result.periodStart ?? ""} → ${result.periodEnd ?? ""}`);
-
-  // The client's message balance is exactly what the quote sold, as bought credit that renewals keep.
-  const messages = messagesSold(quote.lines);
-  if (messages > 0) {
-    try {
-      await addManualCampaignBalance(quote.tenantId, messages, 0);
-      await recordQuoteEvent(quote.id, "messages_credited", actor, `${messages.toLocaleString("en-US")} رسالة`);
-      return { ok: true, tenantId: quote.tenantId, creditedMessages: messages };
-    } catch {
-      await recordQuoteEvent(quote.id, "credit_failed", "النظام", `${messages.toLocaleString("en-US")} رسالة`);
-      return { ok: true, tenantId: quote.tenantId, warning: `فُعّل الاشتراك لكن تعذرت إضافة ${messages.toLocaleString("en-US")} رسالة للرصيد. أضفها يدويًا من «إضافة رصيد رسائل حملات».` };
-    }
+  const alreadyPaid = { ok: false, error: "تعذر تأكيد الدفعة (أُكدت مسبقًا أو غير موجودة)", status: 409 } as const;
+  if (quote.linkedExisting) {
+    const result = await applyConfirmedCampaignPayment(quote.paymentId, { gateway: "manual", gatewayStatus: "paid", paymentMethod: "تحويل بنكي" });
+    return result.credited ? finishQuotePayment(quote, actor) : alreadyPaid;
   }
-  return { ok: true, tenantId: quote.tenantId, creditedMessages: 0 };
-}
-
-/** The transfer is confirmed for an existing client: the payment is completed and counted, and the messages the quote sold are credited. Their subscription is untouched. */
-async function confirmExistingClientPayment(quote: NonNullable<Awaited<ReturnType<typeof getQuote>>>, actor: string): Promise<StepResult> {
-  const result = await applyConfirmedCampaignPayment(quote.paymentId, { gateway: "manual", gatewayStatus: "paid", paymentMethod: "تحويل بنكي" });
-  if (!result.credited) return { ok: false, error: "تعذر تأكيد الدفعة (أُكدت مسبقًا أو غير موجودة)", status: 409 };
-  await prisma.$executeRaw`UPDATE quotes SET paid_at = ${new Date().toISOString()}, updated_at = ${new Date().toISOString()} WHERE id = ${quote.id}`;
-  await recordQuoteEvent(quote.id, "payment_confirmed", actor, `${formatSar(quote.totalHalalas)} ر.س`);
-  if (result.messages > 0) await recordQuoteEvent(quote.id, "messages_credited", actor, `${result.messages.toLocaleString("en-US")} رسالة`);
-  return { ok: true, tenantId: quote.tenantId, creditedMessages: result.messages };
+  const result = await applyConfirmedSubscriptionPayment(quote.paymentId, { gateway: "manual", gatewayStatus: "paid", paymentMethod: "تحويل بنكي" });
+  return result.activated ? finishQuotePayment(quote, actor, `${result.periodStart ?? ""} → ${result.periodEnd ?? ""}`) : alreadyPaid;
 }

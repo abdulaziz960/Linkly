@@ -27,6 +27,8 @@ type Props = {
    * auto-renew on, as the notice above the card fields says; the owner can switch it off on the billing page.
    */
   renewal?: { total: string; cycle: BillingCycle; includesVat: boolean };
+  /** A page outside the signed-in billing pages (the quote's payment page): the bank returns here, and the payer stays here. */
+  returnPath?: string;
 };
 
 const RENEWAL_EVERY: Record<BillingCycle, string> = { "شهري": "كل شهر", "ربع سنوي": "كل 3 أشهر", "نصف سنوي": "كل 6 أشهر", "سنوي": "كل سنة" };
@@ -43,7 +45,7 @@ const MOYASAR_CSS_URL = "https://cdn.moyasar.com/mpf/1.16.0/moyasar.css";
  * (app/billing/pay/[paymentId]) and the campaign top-up checkout
  * (app/billing/pay/campaign/[paymentId]) via the kind/confirmUrl props.
  */
-export default function MoyasarPayForm({ paymentId, amountHalalas, description, publishableKey, statementDescriptor, kind = "subscription", confirmUrl = "/api/billing/confirm-payment", renewal }: Props) {
+export default function MoyasarPayForm({ paymentId, amountHalalas, description, publishableKey, statementDescriptor, kind = "subscription", confirmUrl = "/api/billing/confirm-payment", renewal, returnPath }: Props) {
   const router = useRouter();
   const formRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState("");
@@ -56,6 +58,12 @@ export default function MoyasarPayForm({ paymentId, amountHalalas, description, 
     link.href = MOYASAR_CSS_URL;
     document.head.appendChild(link);
   }, []);
+
+  // On a page of its own the payer stays there and sees what the server now says; otherwise back to the dashboard.
+  function leave() {
+    if (returnPath) { window.location.assign(returnPath); return; }
+    router.push(kind === "email_topup" ? "/dashboard?view=emailPromotions&tab=balance" : kind === "campaign_topup" ? "/dashboard?view=campaigns&tab=balance" : "/dashboard?view=inbox");
+  }
 
   useEffect(() => {
     if (!scriptReady || !window.Moyasar || !formRef.current) return;
@@ -75,7 +83,7 @@ export default function MoyasarPayForm({ paymentId, amountHalalas, description, 
       // the paymentId is threaded through the query string - /billing/success
       // needs it to run the same server-side confirm on that return trip.
       // autoRenew travels in this URL so a payment that comes back through 3-D Secure enrolls like any other.
-      callback_url: `${window.location.origin}/billing/success?paymentId=${encodeURIComponent(paymentId)}&kind=${kind}${renewal ? "&autoRenew=1" : ""}`,
+      callback_url: returnPath ? `${window.location.origin}${returnPath}` : `${window.location.origin}/billing/success?paymentId=${encodeURIComponent(paymentId)}&kind=${kind}${renewal ? "&autoRenew=1" : ""}`,
       // Ties the card payment to this one row: the confirm routes refuse it for any other row (paymentMatchesRow).
       metadata: { payment_id: paymentId },
       methods: ["creditcard"],
@@ -103,7 +111,7 @@ export default function MoyasarPayForm({ paymentId, amountHalalas, description, 
           if (payload.outcome !== "completed" && payload.outcome !== "already_processed") {
             throw new Error("لم تتم الموافقة على الدفعة من جهة البنك. تحقق من بيانات البطاقة أو استخدم بطاقة أخرى.");
           }
-          router.push(kind === "email_topup" ? "/dashboard?view=emailPromotions&tab=balance" : kind === "campaign_topup" ? "/dashboard?view=campaigns&tab=balance" : "/dashboard?view=inbox");
+          leave();
         } catch (err) {
           setConfirming(false);
           setError(err instanceof Error ? err.message : "تعذر تأكيد الدفعة");
@@ -115,7 +123,7 @@ export default function MoyasarPayForm({ paymentId, amountHalalas, description, 
           // navigates that popup tab itself, matching how this app's other
           // popup flows (Meta/Google/etc. OAuth callbacks) already redirect
           // the popup rather than trying to reach back into a nulled opener.
-          window.setTimeout(() => router.push(kind === "email_topup" ? "/dashboard?view=emailPromotions&tab=balance" : kind === "campaign_topup" ? "/dashboard?view=campaigns&tab=balance" : "/dashboard?view=inbox"), 2500);
+          window.setTimeout(() => leave(), 2500);
         }
       }
     });

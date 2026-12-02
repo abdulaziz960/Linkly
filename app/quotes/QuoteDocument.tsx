@@ -1,5 +1,7 @@
 import "./quote-document.css";
+import { hasBank, type BankDetails } from "../../lib/quotes/bank";
 import { formatSar } from "../../lib/quotes/model";
+import BankTransferBlock from "./BankTransferBlock";
 
 export type QuoteDocumentData = {
   number: string;
@@ -29,7 +31,7 @@ export function longArabicDate(day: string): string {
 }
 
 /** The quotation itself: one page that looks the same in the panel, on the client's page and when printed to PDF. */
-export default function QuoteDocument({ quote }: { quote: QuoteDocumentData }) {
+export default function QuoteDocument({ quote, bank }: { quote: QuoteDocumentData; bank?: BankDetails }) {
   const showVatNote = quote.lines.some((line) => line.vatRate > 0);
   return (
     <article className="qd" aria-label={`عرض سعر ${quote.number}`}>
@@ -88,6 +90,7 @@ export default function QuoteDocument({ quote }: { quote: QuoteDocumentData }) {
             {quote.terms.map((term, index) => <li key={index}>{term}</li>)}
           </ul>
         </section>
+        {hasBank(bank) && quote.status !== "cancelled" ? <BankTransferBlock bank={bank} number={quote.number} /> : null}
       </div>
 
       <footer className="qd-foot"><span>حلول تواصل تجمعك بعملائك</span><b>linklysa.io</b></footer>

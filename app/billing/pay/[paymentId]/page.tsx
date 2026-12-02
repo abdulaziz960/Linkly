@@ -5,7 +5,9 @@ import { getCurrentUser } from "../../../../lib/auth";
 import { prisma } from "../../../../lib/prisma";
 import { getAdminPermissions } from "../../../../lib/admin-permission-store";
 import { expectedHalalas } from "../../../../lib/subscriptions";
-import { PAYMENT_STATUS } from "../../../../lib/payment-status";
+import { isQuotePaymentId, PAYMENT_STATUS } from "../../../../lib/payment-status";
+import { getQuoteByPaymentId } from "../../../../lib/quotes/store";
+import { quotePayPath } from "../../../../lib/quotes/model";
 import { cyclePriceFor, isBillingCycle, isSamePlanRenewalTooEarly, priceForCycle, type BillingCycle } from "../../../../lib/billing-pricing";
 import { chargeHalalas, isTaxCustomerTenant } from "../../../../lib/charge-amount";
 import { extraProjectsCharge } from "../../../../lib/workspaces/addons";
@@ -57,6 +59,11 @@ export default async function BillingPayPage({ params }: { params: Promise<{ pay
       }
     }
     return notice("هذا الرابط لا يخص حسابك", "سجّل الدخول بحساب مالك الحساب الذي أُرسل له رابط الدفع، أو تواصل مع الدعم.");
+  }
+  // A quote's payment is paid on the quote's own page, which shows its tax and takes no discount code.
+  if (isQuotePaymentId(payment.id)) {
+    const quote = await getQuoteByPaymentId(payment.id);
+    if (quote?.token) redirect(quotePayPath(quote.token));
   }
   if (user.role !== "مالك الحساب") return notice("الدفع متاح لمالك الحساب فقط", "اطلب من مالك الحساب فتح هذا الرابط وإكمال الدفع.");
   if (payment.status === PAYMENT_STATUS.completed) redirect("/billing/success");

@@ -284,6 +284,18 @@ export async function sendQuoteEmail(input: { to: string; customerName: string; 
   return sendEmail({ to: input.to, subject: `عرض سعر ${input.number} من لنكلي`, text, html, idempotencyKey: `quote/${input.quoteId}/${input.validUntil}` });
 }
 
+/** After approval: where to pay the quotation by card, and the account to transfer to. */
+export async function sendQuotePaymentEmail(input: { to: string; greeting: string; number: string; totalLabel: string; url: string; bank: { bankName: string; accountName: string; iban: string } | null; quoteId: string }): Promise<boolean> {
+  const paragraphs = [
+    `شكرًا لاعتمادكم عرض السعر رقم ${input.number}. المبلغ المستحق ${input.totalLabel} ريال شامل الضريبة.`,
+    input.bank ? "يمكنكم السداد بالبطاقة من الرابط أدناه، أو بالتحويل البنكي على الحساب التالي:" : "يمكنكم السداد من الرابط أدناه.",
+    ...(input.bank ? [`البنك: ${input.bank.bankName}`, `اسم الحساب: ${input.bank.accountName}`, `الآيبان: ${input.bank.iban}`, `عند التحويل اكتبوا رقم العرض ${input.number} في الملاحظات.`] : [])
+  ];
+  const text = `مرحباً ${input.greeting}\n\n${paragraphs.join("\n")}\n${input.url}\n\nلنكلي - linklysa.io`;
+  const html = renderEmail({ brand: DEFAULT_EMAIL_BRANDING, heading: `سداد عرض السعر ${input.number}`, greetingName: input.greeting, paragraphs, button: { label: "ادفع الآن", url: input.url }, fallbackLink: true });
+  return sendEmail({ to: input.to, subject: `رابط سداد عرض السعر ${input.number}`, text, html, idempotencyKey: `quote-pay/${input.quoteId}` });
+}
+
 type MeetingEmail = { id: string; dateLabel: string; timeLabel: string; name: string; email: string; phone: string; company: string; note: string; lang: "ar" | "en"; link: string };
 
 /** A visitor booked a meeting: the team is told, and the visitor gets a confirmation. Best-effort - never blocks the booking. */

@@ -9,6 +9,7 @@ import {
 } from "../../../lib/quotes/model";
 import type { QuoteEvent, QuoteRecord } from "../../../lib/quotes/store";
 import { priceForCycle } from "../../../lib/billing-pricing";
+import type { BankDetails } from "../../../lib/quotes/bank";
 import QuoteDocument from "../../quotes/QuoteDocument";
 import QuoteAfterApproval from "./QuoteAfterApproval";
 import { Badge, Button, type Tone } from "../ds/primitives";
@@ -19,7 +20,7 @@ import { useToast } from "../ds/Toast";
 type LineState = { key: string; serviceId: string; name: string; description: string; quantity: string; priceSar: string; vatRate: number; fields: Record<string, string> };
 
 const TONES: Record<QuoteStatus, Tone> = { draft: "neutral", sent: "info", approved: "success", cancelled: "danger", needs_changes: "warning" };
-const EVENT_LABELS: Record<string, string> = { workspace_created: "أُنشئت مساحة العميل", payment_pending: "بانتظار تأكيد الدفع", payment_confirmed: "تم تأكيد الدفع وتفعيل الاشتراك", messages_credited: "أُضيفت رسائل العرض لرصيد العميل", credit_failed: "تعذرت إضافة رسائل العرض للرصيد", provision_failed: "تعذر إنشاء المساحة", email_changed: "عُدّل بريد مالك المساحة", created: "أُنشئ العرض", approved_offline: "سُجّل اعتماد العميل خارج المنصة", edited: "عُدّل العرض", sent: "أُرسل للعميل", approved: "اعتمد العميل العرض", declined: "رفض العميل العرض", changes_requested: "طلب العميل تعديلًا", cancelled: "أُلغي العرض" };
+const EVENT_LABELS: Record<string, string> = { workspace_created: "أُنشئت مساحة العميل", payment_pending: "بانتظار تأكيد الدفع", payment_link_sent: "أُرسل رابط السداد للعميل", payment_link_failed: "تعذر إرسال رابط السداد، انسخه وأرسله له", payment_confirmed: "تم تأكيد الدفع وتفعيل الاشتراك", messages_credited: "أُضيفت رسائل العرض لرصيد العميل", credit_failed: "تعذرت إضافة رسائل العرض للرصيد", provision_failed: "تعذر إنشاء المساحة", email_changed: "عُدّل بريد مالك المساحة", created: "أُنشئ العرض", approved_offline: "سُجّل اعتماد العميل خارج المنصة", edited: "عُدّل العرض", sent: "أُرسل للعميل", approved: "اعتمد العميل العرض", declined: "رفض العميل العرض", changes_requested: "طلب العميل تعديلًا", cancelled: "أُلغي العرض" };
 const MAX_LOGO_BYTES = 400_000;
 
 let counter = 0;
@@ -34,7 +35,7 @@ function numberOf(value: string) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export default function QuoteEditor({ services, plans, quote, events }: { services: QuoteServiceDef[]; plans: Array<{ name: string; monthlyPrice: number }>; quote: QuoteRecord | null; events: QuoteEvent[] }) {
+export default function QuoteEditor({ services, plans, quote, events, bank }: { bank?: BankDetails; services: QuoteServiceDef[]; plans: Array<{ name: string; monthlyPrice: number }>; quote: QuoteRecord | null; events: QuoteEvent[] }) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
@@ -401,7 +402,7 @@ export default function QuoteEditor({ services, plans, quote, events }: { servic
       </div>
 
       <Dialog open={showPreview} onClose={() => setShowPreview(false)} size="xl" title="معاينة عرض السعر" description="هكذا يراه العميل" footer={<Button variant="primary" onClick={() => setShowPreview(false)}>إغلاق</Button>}>
-        <div className="quote-preview"><QuoteDocument quote={previewData} /></div>
+        <div className="quote-preview"><QuoteDocument quote={previewData} bank={bank} /></div>
       </Dialog>
 
       <Dialog open={Boolean(sentInfo)} onClose={closeSentInfo} title="تم إرسال العرض" footer={<Button variant="primary" onClick={closeSentInfo}>تمام</Button>}>

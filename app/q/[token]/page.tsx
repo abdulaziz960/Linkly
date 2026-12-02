@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { formatSar, isExpired } from "../../../lib/quotes/model";
+import Link from "next/link";
+import { getBankDetails } from "../../../lib/quotes/bank-store";
+import { formatSar, isExpired, quotePayPath } from "../../../lib/quotes/model";
 import { getQuoteByToken } from "../../../lib/quotes/store";
 import QuoteDocument from "../../quotes/QuoteDocument";
 import QuoteActions from "./QuoteActions";
@@ -30,14 +32,17 @@ export default async function PublicQuotePage({ params }: { params: Promise<{ to
   const expired = quote.status === "sent" && isExpired(quote.validUntil);
   const notice = expired
     ? { text: "انتهت صلاحية هذا العرض. تواصلوا معنا لتجديده.", tone: "warn" as const }
-    : quote.status === "approved" && quote.tenantId
-      ? { text: "تم اعتماد العرض وجهّزنا مساحتكم. أرسلنا رابط التفعيل إلى بريدكم، ويبدأ الاشتراك بعد استلام الدفعة.", tone: "ok" as const }
+    : quote.status === "approved" && quote.paidAt
+      ? { text: "تم اعتماد العرض واستلام الدفعة. شكرًا لثقتكم.", tone: "ok" as const }
+    : quote.status === "approved" && quote.paymentId
+      ? { text: quote.linkedExisting ? "تم اعتماد العرض. بقي السداد من الزر أدناه، وأرسلنا الرابط إلى بريدكم." : "تم اعتماد العرض وجهّزنا مساحتكم. أرسلنا رابط التفعيل ورابط السداد إلى بريدكم، ويبدأ الاشتراك بعد استلام الدفعة.", tone: "ok" as const }
       : NOTICES[quote.status];
 
   return (
     <main className="quote-page">
       {notice ? <div className={`quote-page-note quote-page-note-${notice.tone}`} role="status">{notice.text}</div> : null}
-      <QuoteDocument quote={{ ...quote, status: quote.status }} />
+      {quote.status === "approved" && quote.paymentId && !quote.paidAt ? <div className="quote-page-paylink no-print"><Link href={quotePayPath(quote.token)}>ادفع الآن · {formatSar(quote.totalHalalas)} ريال</Link></div> : null}
+      <QuoteDocument quote={{ ...quote, status: quote.status }} bank={await getBankDetails()} />
       {quote.status === "sent" && !expired ? (
         <QuoteActions token={quote.token} totalLabel={formatSar(quote.totalHalalas)} billingCycle={quote.billingCycle} paymentTerms={quote.paymentTerms} />
       ) : null}

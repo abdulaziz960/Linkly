@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { formatSar, messagesSold } from "../../../lib/quotes/model";
+import { formatSar, messagesSold, quotePayPath } from "../../../lib/quotes/model";
 import type { QuoteRecord } from "../../../lib/quotes/store";
 import { Button } from "../ds/primitives";
 import { useConfirm } from "../ds/Dialog";
@@ -29,6 +29,12 @@ export default function QuoteAfterApproval({ quote }: { quote: QuoteRecord }) {
     router.refresh();
   }
 
+  async function copyPayLink() {
+    const url = `${window.location.origin}${quotePayPath(quote.token)}`;
+    try { await navigator.clipboard.writeText(url); toast("success", "نُسخ رابط السداد"); }
+    catch { setError(`انسخ الرابط: ${url}`); }
+  }
+
   async function onConfirmPayment() {
     if (!(await confirm({
       title: "تأكيد استلام الدفع؟",
@@ -51,8 +57,9 @@ export default function QuoteAfterApproval({ quote }: { quote: QuoteRecord }) {
               {error ? <div className="quote-note quote-note-bad" role="alert">{error}</div> : null}
               <ol className="quote-steps">
                 <li data-done={Boolean(quote.tenantId) || undefined}><b>المساحة</b>{quote.linkedExisting ? <span>مساحة العميل الحالية، لا يتغير اشتراكه. <Link href={`/linkly-admin007/clients/${quote.tenantId}`}>فتح العميل</Link></span> : quote.tenantId ? <span>أُنشئت وأُرسل رابط التفعيل لـ{quote.email}. <Link href={`/linkly-admin007/clients/${quote.tenantId}`}>فتح العميل</Link></span> : <span>لم تُنشأ بعد.</span>}</li>
-                <li data-done={Boolean(quote.paidAt) || undefined}><b>الدفع</b>{quote.paidAt ? <span>مؤكد{quote.linkedExisting ? "، وأُضيفت رسائل العرض لرصيده" : `، والاشتراك مفعّل لفترة ${quote.billingCycle === "سنوي" ? "سنة" : "شهر"}`}.</span> : quote.paymentId ? <span>بانتظار تأكيدك بعد التحويل ({formatSar(quote.totalHalalas)} ر.س شامل الضريبة){messagesSold(quote.lines) > 0 ? `، وعند التأكيد يصير رصيد رسائله ${messagesSold(quote.lines).toLocaleString("en-US")} رسالة (نفس ما في العرض)` : ""}.</span> : <span>تظهر بعد إنشاء المساحة.</span>}</li>
+                <li data-done={Boolean(quote.paidAt) || undefined}><b>الدفع</b>{quote.paidAt ? <span>مؤكد{quote.linkedExisting ? "، وأُضيفت رسائل العرض لرصيده" : `، والاشتراك مفعّل لفترة ${quote.billingCycle === "سنوي" ? "سنة" : "شهر"}`}.</span> : quote.paymentId ? <span>بانتظار السداد ({formatSar(quote.totalHalalas)} ر.س شامل الضريبة). إذا دفع بالبطاقة يتأكد تلقائيًا، وإذا حوّل اضغط «تم استلام الدفع»{messagesSold(quote.lines) > 0 ? `، وعند التأكيد يصير رصيد رسائله ${messagesSold(quote.lines).toLocaleString("en-US")} رسالة (نفس ما في العرض)` : ""}.</span> : <span>تظهر بعد إنشاء المساحة.</span>}</li>
               </ol>
+              {quote.paymentId && quote.token && !quote.paidAt ? <Button onClick={() => void copyPayLink()}>نسخ رابط السداد</Button> : null}
               {!quote.tenantId && !quote.linkedExisting ? <label className="ds-field">بريد مالك المساحة (يصله رابط التفعيل)<input className="ds-input" dir="ltr" value={ownerEmail} onChange={(event) => setOwnerEmail(event.target.value)} /></label> : null}
               {!quote.tenantId || !quote.paymentId ? <Button variant="primary" loading={busy === "provision"} onClick={() => void onProvision()}>{quote.linkedExisting ? "تسجيل الدفعة على مساحته" : "إنشاء المساحة وإرسال رابط التفعيل"}</Button> : null}
               {quote.tenantId && quote.paymentId && !quote.paidAt ? <Button variant="primary" loading={busy === "payment"} onClick={() => void onConfirmPayment()}>تم استلام الدفع</Button> : null}

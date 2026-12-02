@@ -237,3 +237,6 @@ export function termsForLines(services: QuoteServiceDef[], lines: QuoteLineInput
   for (const term of CLOSING_TERMS) if (!terms.includes(term)) terms.push(term);
   return terms;
 }
+
+/** Where the client of an approved quote pays it. */
+export const quotePayPath = (token: string) => `/q/${encodeURIComponent(token)}/pay`;

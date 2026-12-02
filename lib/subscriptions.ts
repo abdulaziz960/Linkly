@@ -9,7 +9,7 @@ import { prisma } from "./prisma";
 import { ensureSchema } from "./database";
 import { sendActivationEmail } from "./email";
 import { isValidEmail } from "./validation";
-import { PAYMENT_STATUS, PAYMENT_GATEWAY, mapMoyasarInvoiceStatus, type PaymentKind } from "./payment-status";
+import { PAYMENT_STATUS, isQuotePaymentId, PAYMENT_GATEWAY, mapMoyasarInvoiceStatus, type PaymentKind } from "./payment-status";
 import { chargeSavedCard, buildPaymentMetadata, paymentDescription, summarizeMoyasarPayment, isAutoRenewEnabled, type GatewayPaymentDetails } from "./moyasar";
 import { confirmPromoCodeUsage, releasePromoCodeUsage } from "./promo-codes";
 import { encryptSecret, decryptSecret } from "./secret-storage";
@@ -574,6 +574,9 @@ export async function markPaymentOutcome(
     ...gatewayColumns(details)
   };
 
+  // A quote's payment is owed until it is paid: a declined card or a lapsed attempt leaves it waiting on the client's link.
+  if (outcome !== "refunded" && isQuotePaymentId(paymentId)) return { changed: false };
+
   const result = kind === "subscription"
     ? await prisma.subscriptionPayment.updateMany({ where: { id: paymentId, status: fromStatus }, data })
     : await prisma.campaignPayment.updateMany({ where: { id: paymentId, status: fromStatus }, data });
@@ -623,10 +626,12 @@ export async function applyVerifiedGatewayOutcome(
   if (!mapped) return { outcome: "pending", changed: false };
   if (mapped === "completed") {
     if (kind === "subscription") {
-      const { activated, previousPlan, newPlan } = await applyConfirmedSubscriptionPayment(paymentId, details, allowAutoRenewEnroll);
+      const { activated, previousPlan, newPlan, periodStart, periodEnd } = await applyConfirmedSubscriptionPayment(paymentId, details, allowAutoRenewEnroll);
+      if (activated && isQuotePaymentId(paymentId)) await (await import("./quotes/provision")).settleQuoteCardPayment(paymentId, `${periodStart ?? ""} → ${periodEnd ?? ""}`);
       return { outcome: "completed", changed: activated, previousPlan, newPlan };
     }
     const { credited } = await applyConfirmedCampaignPayment(paymentId, details);
+    if (credited && isQuotePaymentId(paymentId)) await (await import("./quotes/provision")).settleQuoteCardPayment(paymentId);
     return { outcome: "completed", changed: credited };
   }
   const { changed } = await markPaymentOutcome(kind, paymentId, mapped, details);
@@ -707,16 +712,19 @@ export async function reconcileStalePendingPayments(staleAfterMs = 24 * 60 * 60 
     where: { status: PAYMENT_STATUS.pending, createdAt: { lt: cutoff }, gateway: { notIn: [PAYMENT_GATEWAY.shopify, PAYMENT_GATEWAY.salla] } },
     take: 50
   });
-  for (const payment of stalePayments) await reconcileOne("subscription", payment);
+  for (const payment of stalePayments) if (!isUntriedQuotePayment(payment)) await reconcileOne("subscription", payment);
 
   const staleCampaignPayments = await prisma.campaignPayment.findMany({
     where: { status: PAYMENT_STATUS.pending, createdAt: { lt: cutoff } },
     take: 50
   });
-  for (const payment of staleCampaignPayments) await reconcileOne("campaign_topup", payment);
+  for (const payment of staleCampaignPayments) if (!isUntriedQuotePayment(payment)) await reconcileOne("campaign_topup", payment);
 
   return { reconciled, expired, failed };
 }
+
+/** A quote nobody has tried to pay by card has nothing to ask the gateway about, and it does not lapse. */
+const isUntriedQuotePayment = (payment: { id: string; moyasarId: string }) => isQuotePaymentId(payment.id) && !payment.moyasarId;
 
 /** The halalas we expect the gateway to have charged for a payment row. */
 export function expectedHalalas(payment: { amount: number; amountHalalas: number }) {

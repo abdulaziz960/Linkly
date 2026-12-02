@@ -23,6 +23,17 @@ test("an admin writes a quotation, sends it, and the client approves it from the
 
   await page.goto("/linkly-admin007/quotes");
   await expect(page.getByText("لا توجد عروض أسعار بعد")).toBeVisible();
+  // The account a client transfers to is filled in here (a sample IBAN); it then shows on the quote and its payment page.
+  const bank = page.locator("details", { hasText: "الحساب البنكي للتحويل" });
+  await bank.getByLabel("اسم البنك").fill("بنك الاختبار");
+  await bank.getByLabel("اسم صاحب الحساب").fill("شركة الاختبار");
+  await bank.getByLabel("رقم الآيبان").fill("SA03 8000 0000 6080 1016 7518");
+  await bank.getByRole("button", { name: "حفظ الحساب" }).click();
+  await expect(bank.getByRole("alert")).toContainText("رقم الآيبان غير صحيح");
+  await bank.getByLabel("رقم الآيبان").fill("SA03 8000 0000 6080 1016 7519");
+  await bank.getByRole("button", { name: "حفظ الحساب" }).click();
+  await expect(page.getByText("حُفظت بيانات الحساب البنكي")).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/bank-card.png` });
   await page.getByRole("link", { name: "عرض سعر جديد" }).first().click();
   await expect(page).toHaveURL(/quotes\/new/);
 
@@ -88,6 +99,19 @@ test("an admin writes a quotation, sends it, and the client approves it from the
   await client.getByRole("button", { name: "اعتماد العرض" }).click();
   await expect(client.getByText(/تم اعتماد العرض وجهّزنا مساحتكم/)).toBeVisible();
   await expect(client.getByRole("button", { name: "اعتماد العرض" })).toHaveCount(0);
+  await expect(client.locator(".qd-bank")).toContainText("SA03 8000 0000 6080 1016 7519");
+  if (shots) { await client.evaluate(() => window.scrollTo(0, 0)); await client.screenshot({ path: `${shots}/client-approved.png` }); }
+  // Without signing in, the client reaches the payment page: the quote's total and the account to transfer to.
+  await client.getByRole("link", { name: /ادفع الآن/ }).click();
+  await expect(client).toHaveURL(/\/q\/[^/]+\/pay$/);
+  await expect(client.locator(".quote-pay-total")).toContainText("29,325");
+  await expect(client.locator(".qd-bank")).toContainText("بنك الاختبار");
+  if (shots) {
+    await client.waitForTimeout(4000);
+    await client.screenshot({ path: `${shots}/pay-page.png`, fullPage: true });
+    await client.setViewportSize({ width: 390, height: 844 });
+    await client.screenshot({ path: `${shots}/pay-page-mobile.png`, fullPage: true });
+  }
   await client.close();
 
   // Approval made the workspace and put the amount waiting; the platform team confirms the transfer.
@@ -97,6 +121,7 @@ test("an admin writes a quotation, sends it, and the client approves it from the
   await expect(row.locator(".ds-badge", { hasText: "بانتظار الدفع" })).toBeVisible();
   await row.getByRole("link", { name: /Q-00001/ }).click();
   await expect(page.locator(".quote-after")).toContainText("أُنشئت وأُرسل رابط التفعيل");
+  await expect(page.locator(".quote-after").getByRole("button", { name: "نسخ رابط السداد" })).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/after-approval.png`, fullPage: true });
   await page.getByRole("button", { name: "تم استلام الدفع" }).first().click();
   await page.getByRole("dialog", { name: "تأكيد استلام الدفع؟" }).getByRole("button", { name: "تم استلام الدفع" }).click();

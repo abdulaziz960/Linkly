@@ -83,3 +83,6 @@ export function subscriptionPaymentState(subscription: { status: string; renewal
   if (!Number.isFinite(paidThrough)) return "paid";
   return paidThrough >= now ? "paid" : "overdue";
 }
+
+/** A payment made by an approved quotation (lib/quotes/provision.ts). It is paid on the quote's own page, for the quote's amount. */
+export const isQuotePaymentId = (id: string) => id.startsWith("sub-pay-quote-") || id.startsWith("cpay-quote-");

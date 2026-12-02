@@ -17,3 +17,13 @@
 .quote-actions-error { margin: 0; color: #b42318; font-weight: 700; }
 .quote-page-tools { max-width: 794px; width: 100%; margin: 0 auto; display: flex; justify-content: flex-start; }
 @media print { .quote-page { background: #fff; padding: 0; } .no-print { display: none !important; } .quote-page-note { display: none; } }
+.quote-pay { max-width: 560px; width: 100%; margin: 0 auto; background: #fff; border: 1px solid #dfe9e7; border-radius: 16px; padding: 22px 18px; display: grid; gap: 14px; color: #17332f; }
+.quote-pay > img { justify-self: center; }
+.quote-pay h1 { margin: 0; font-size: 21px; text-align: center; } .quote-pay-for { margin: -8px 0 0; text-align: center; color: #5a706c; }
+.quote-pay-sum { margin: 0; display: grid; gap: 7px; background: #f4f9f8; border-radius: 12px; padding: 12px 16px; }
+.quote-pay-sum div { display: flex; justify-content: space-between; gap: 12px; } .quote-pay-sum dd { margin: 0; font-weight: 800; }
+.quote-pay-total { border-top: 1px solid #dfe9e7; padding-top: 8px; font-size: 18px; font-weight: 800; }
+.quote-pay-box h2 { margin: 0 0 2px; font-size: 16px; } .quote-pay-box > p { margin: 0 0 10px; color: #5a706c; font-size: 13px; }
+.quote-pay-back { margin: 0; text-align: center; font-size: 13px; }
+.quote-page-paylink { max-width: 794px; width: 100%; margin: 0 auto; display: flex; justify-content: center; }
+.quote-page-paylink a { display: inline-flex; align-items: center; height: 46px; padding: 0 30px; border-radius: 12px; background: #157347; color: #fff; font-weight: 800; text-decoration: none; }

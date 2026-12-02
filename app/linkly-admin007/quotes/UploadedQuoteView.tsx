@@ -14,7 +14,7 @@ import QuoteAfterApproval from "./QuoteAfterApproval";
 const TONES: Record<QuoteStatus, Tone> = { draft: "neutral", sent: "info", approved: "success", cancelled: "danger", needs_changes: "warning" };
 const EVENT_LABELS: Record<string, string> = {
   created: "أُضيف العرض", file_uploaded: "رُفع ملف العرض", approved_offline: "سُجّل اعتماد العميل", workspace_created: "أُنشئت مساحة العميل", payment_pending: "بانتظار تأكيد الدفع",
-  payment_confirmed: "تم تأكيد الدفع", messages_credited: "أُضيفت رسائل العرض لرصيد العميل", credit_failed: "تعذرت إضافة رسائل العرض للرصيد", provision_failed: "تعذر إنشاء المساحة",
+  payment_link_sent: "أُرسل رابط السداد للعميل", payment_link_failed: "تعذر إرسال رابط السداد، انسخه وأرسله له", payment_confirmed: "تم تأكيد الدفع", messages_credited: "أُضيفت رسائل العرض لرصيد العميل", credit_failed: "تعذرت إضافة رسائل العرض للرصيد", provision_failed: "تعذر إنشاء المساحة",
   email_changed: "عُدّل بريد مالك المساحة", cancelled: "أُلغي العرض"
 };
 

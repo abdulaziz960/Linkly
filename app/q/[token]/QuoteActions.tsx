@@ -14,7 +14,7 @@ export default function QuoteActions({ token, totalLabel, billingCycle, paymentT
   const [error, setError] = useState("");
 
   async function answer(value: Answer) {
-    if (value === "approve" && !window.confirm("اعتماد العرض؟ سنتواصل معكم لإكمال التفعيل.")) return;
+    if (value === "approve" && !window.confirm("اعتماد العرض؟ بعد الاعتماد يظهر لكم زر السداد ونرسل الرابط إلى بريدكم.")) return;
     if (value === "decline" && !window.confirm("رفض العرض؟")) return;
     setBusy(value);
     setError("");
