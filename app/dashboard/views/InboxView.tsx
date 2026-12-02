@@ -1762,7 +1762,14 @@ export default function InboxView({
                     <span>{isDeletedMessageText(item.text) ? t("تم حذف هذه الرسالة", "This message was deleted") : <LinkifiedText text={formatEmailContent(item.text)} />}</span>
                   )}
                   {item.source && activeConversation.channel !== "email" && item.source.type !== "x_dm" ? (
-                    item.source.url ? (
+                    item.source.type === "lead_form" ? (
+                      item.source.label || item.source.id ? (
+                        <span className="message-source-card">
+                          <b>{item.source.label || t("نموذج إعلان", "Ad form")}</b>
+                          {item.source.id ? <small>{t("معرّف النموذج", "Form ID")}: <bdi dir="ltr">{item.source.id}</bdi></small> : null}
+                        </span>
+                      ) : null
+                    ) : item.source.url ? (
                       <a className="message-source-card" href={item.source.url} target="_blank" rel="noreferrer">
                         <b>{item.source.label || t("البوست المرتبط بالتعليق", "Post linked to the comment")}</b>
                         <small>{t("فتح البوست", "Open post")}</small>

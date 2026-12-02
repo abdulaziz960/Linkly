@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLanguage } from "../i18n";
 
-type Source = { platform: "meta" | "tiktok" | "snapchat" | "google" | "unknown"; adId: string; headline: string; sourceUrl: string; hasClickId: boolean; thumbnailUrl?: string; mediaType?: "image" | "video" | ""; fromForm?: boolean };
+type Source = { platform: "meta" | "tiktok" | "snapchat" | "google" | "unknown"; adId: string; headline: string; sourceUrl: string; hasClickId: boolean; thumbnailUrl?: string; mediaType?: "image" | "video" | ""; fromForm?: boolean; adIdIsFormId?: boolean };
 
 /** A slim strip above the messages saying which ad opened the conversation; nothing is shown for conversations that did not come from an ad. */
 export default function AdSourceBanner({ conversationId }: { conversationId: string }) {
@@ -49,7 +49,7 @@ export default function AdSourceBanner({ conversationId }: { conversationId: str
           <b>{source.fromForm ? t("جاءت من نموذج إعلان", "Came from an ad form") : t("جاءت من إعلان", "Came from an ad")}</b>
         </div>
         {source.headline ? <span style={{ fontWeight: 700 }}>{source.headline}</span> : null}
-        {source.adId ? <small dir="ltr" style={{ textAlign: "start", opacity: 0.8 }}>{source.fromForm && source.platform === "snapchat" ? t("معرّف النموذج", "Form ID") : t("معرّف الإعلان", "Ad ID")}: {source.adId}</small> : null}
+        {source.adId ? <small dir="ltr" style={{ textAlign: "start", opacity: 0.8 }}>{source.adIdIsFormId || (source.fromForm && source.platform === "snapchat") ? t("معرّف النموذج", "Form ID") : t("معرّف الإعلان", "Ad ID")}: {source.adId}</small> : null}
         {source.sourceUrl ? <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer" dir="ltr" style={{ textAlign: "start", fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{source.sourceUrl}</a> : null}
       </div>
     </div>
