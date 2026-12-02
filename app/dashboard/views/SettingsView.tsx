@@ -15,6 +15,7 @@ import WhatsAppPaymentCard from "../components/WhatsAppPaymentCard";
 import WhatsAppGrowthGuide from "../components/WhatsAppGrowthGuide";
 import { isValidChannelKey, type ChannelKey } from "../../../lib/channel-catalog";
 import { channelNames } from "../../channel-names";
+import InstagramCommentSync from "../components/InstagramCommentSync";
 
 type MetaSignupData = {
   business_id?: string;
@@ -1448,6 +1449,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
               </button>
             ) : null}
           </div>
+          {isInstagram ? <InstagramCommentSync /> : null}
           {botSupportedChannels.includes(selectedChannel) ? (
             <div className="channel-bot-picker">
               <span>{t("وكيل الرد التلقائي لهذه القناة", "Auto-reply agent for this channel")}</span>

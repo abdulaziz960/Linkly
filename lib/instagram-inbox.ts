@@ -17,6 +17,7 @@ type StoreInstagramMessageInput = {
   author?: string;
   receivedAt?: Date;
   replyToMessageId?: string;
+  skipAutomations?: boolean;
   source?: {
     type: string;
     id?: string;
@@ -171,7 +172,7 @@ export async function storeInstagramMessage(input: StoreInstagramMessageInput) {
       message
     };
   }).then(async (result) => {
-    if (input.direction === "in") {
+    if (input.direction === "in" && !input.skipAutomations) {
       await runInboundMessageAutomations(result.conversationId, tenantId, input.text);
     }
     if (ratingRecorded) {
