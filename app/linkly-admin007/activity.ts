@@ -94,6 +94,7 @@ const TEMPLATES: Record<string, Template> = {
   "upload-quote": { title: (a) => `رفع ${a} عرض سعر جاهزًا`, tone: "info" },
   "approve-quote-offline": { title: (a) => `سجّل ${a} اعتماد عرض سعر من العميل`, tone: "success" },
   "provision-quote": { title: (a) => `أنشأ ${a} مساحة لعميل من عرض سعر`, tone: "success" },
+  "update-storage-capacity": { title: (a) => `عدّل ${a} مساحة التخزين للباقات`, tone: "info" },
   "update-quote-bank": { title: (a) => `غيّر ${a} الحساب البنكي في عروض الأسعار`, tone: "warning" },
   "confirm-quote-payment": { title: (a) => `أكّد ${a} استلام دفعة عرض سعر`, tone: "success" },
   "create-manual-invoice": { title: (a) => `أنشأ ${a} فاتورة يدوية لأحد العملاء`, tone: "warning" },

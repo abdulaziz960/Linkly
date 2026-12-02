@@ -7,6 +7,7 @@ import { EMPTY_DISPLAY, billingPlanName, type PricingDisplay } from "../../lib/p
 import InboxBackLink from "../dashboard/components/InboxBackLink";
 import Image from "next/image";
 import { useState } from "react";
+import StorageMeter, { type StorageInfo } from "./StorageMeter";
 import BillingClient from "./BillingClient";
 import type { BusinessActivity } from "../../lib/business-activity";
 import { useStoredLanguage } from "../useStoredLanguage";
@@ -103,8 +104,10 @@ export default function BillingPageClient({
   scheduledPlan = null,
   activity = null,
   extraProjects = null,
-  display = EMPTY_DISPLAY
+  display = EMPTY_DISPLAY,
+  storage = null
 }: {
+  storage?: StorageInfo | null;
   plans: Plan[];
   subscription: Subscription;
   expired: boolean;
@@ -239,6 +242,7 @@ export default function BillingPageClient({
             : `Extra projects on your account: ${extraProjects.count} × ${extraProjects.unitPrice} = ${extraProjects.monthly} SAR per month (before tax), added to the plan price on every payment and renewal, with the same cycle discount.`}
         </p>
       ) : null}
+      {storage ? <StorageMeter storage={storage} lang={lang} /> : null}
       <BillingClient plans={plans} currentPlan={subscription?.plan || ""} currentSubscription={subscription} lang={lang} isTestMode={isTestMode} shopifyPrices={shopifyPrices} activity={activity} display={display} />
     </main>
   );

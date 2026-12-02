@@ -22,6 +22,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "provision-quote": "إنشاء مساحة من عرض سعر",
   "approve-quote-offline": "تسجيل اعتماد عرض سعر خارج المنصة",
   "upload-quote": "رفع عرض سعر جاهز",
+  "update-storage-capacity": "تعديل مساحة التخزين للباقات",
   "update-quote-bank": "تعديل الحساب البنكي لعروض الأسعار",
   "confirm-quote-payment": "تأكيد دفع عرض سعر",
   "update-quote-service": "تعديل خدمة عروض الأسعار",

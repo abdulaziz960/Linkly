@@ -19,7 +19,7 @@ const IMAGE_DATA_URL = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
 let ready: Promise<void> | null = null;
-function ensureTable() {
+export function ensureCarouselTable() {
   ready ??= prisma
     .$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS template_carousel_cards (
       tenant_id TEXT NOT NULL,
@@ -92,7 +92,7 @@ export function buildCarouselComponent(handles: string[], cards: CarouselCardInp
 }
 
 export async function saveCarouselCards(tenantId: string, templateName: string, cards: CarouselCardInput[]) {
-  await ensureTable();
+  await ensureCarouselTable();
   await prisma.$executeRaw`DELETE FROM template_carousel_cards WHERE tenant_id = ${tenantId} AND template_name = ${templateName}`;
   for (const [index, card] of cards.entries()) {
     await prisma.$executeRaw`INSERT INTO template_carousel_cards (tenant_id, template_name, card_index, token, image_data_url, body, buttons_json) VALUES (${tenantId}, ${templateName}, ${index}, ${randomUUID()}, ${card.imageDataUrl}, ${card.body}, ${JSON.stringify(card.buttons)})`;
@@ -100,26 +100,26 @@ export async function saveCarouselCards(tenantId: string, templateName: string, 
 }
 
 export async function deleteCarouselCards(tenantId: string, templateName: string) {
-  await ensureTable();
+  await ensureCarouselTable();
   await prisma.$executeRaw`DELETE FROM template_carousel_cards WHERE tenant_id = ${tenantId} AND template_name = ${templateName}`;
 }
 
 export async function getCarouselCards(tenantId: string, templateName: string): Promise<CarouselCard[]> {
-  await ensureTable();
+  await ensureCarouselTable();
   const rows = await prisma.$queryRaw<Array<{ card_index: number | bigint; token: string; body: string; buttons_json: string }>>`SELECT card_index, token, body, buttons_json FROM template_carousel_cards WHERE tenant_id = ${tenantId} AND template_name = ${templateName} ORDER BY card_index`;
   return rows.map((row) => ({ index: Number(row.card_index), token: row.token, body: row.body, buttons: JSON.parse(row.buttons_json || "[]") as CarouselButton[] }));
 }
 
 /** Template name -> number of cards, for the templates list. */
 export async function getCarouselCounts(tenantId: string): Promise<Map<string, number>> {
-  await ensureTable();
+  await ensureCarouselTable();
   const rows = await prisma.$queryRaw<Array<{ template_name: string; total: number | bigint }>>`SELECT template_name, COUNT(*) AS total FROM template_carousel_cards WHERE tenant_id = ${tenantId} GROUP BY template_name`;
   return new Map(rows.map((row) => [row.template_name, Number(row.total)]));
 }
 
 /** The image of one card, by its public token (served to WhatsApp when a carousel is sent). */
 export async function getCarouselCardImage(token: string): Promise<string | null> {
-  await ensureTable();
+  await ensureCarouselTable();
   const rows = await prisma.$queryRaw<Array<{ image_data_url: string }>>`SELECT image_data_url FROM template_carousel_cards WHERE token = ${token} LIMIT 1`;
   return rows[0]?.image_data_url ?? null;
 }
