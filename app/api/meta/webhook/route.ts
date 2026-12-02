@@ -7,7 +7,7 @@ import { storeFacebookMessage } from "../../../../lib/facebook-inbox";
 import { captureLinkAdSource } from "../../../../lib/wa-links";
 import { handleOrderInquiry } from "../../../../lib/store-engine";
 import { handleLoyaltyInquiry } from "../../../../lib/loyalty-inquiry";
-import { storeInstagramMessage } from "../../../../lib/instagram-inbox";
+import { hasInstagramMessage, storeInstagramEcho, storeInstagramMessage } from "../../../../lib/instagram-inbox";
 import { runWhatsAppBot, runChannelBot, startTemplateCatalog } from "../../../../lib/bot-engine";
 import { captureAdSource } from "../../../../lib/ad-source";
 import { isCatalogTemplateButton } from "../../../../lib/catalog-template";
@@ -308,6 +308,27 @@ export async function POST(request: NextRequest) {
       const senderId = event.sender?.id;
       if (!senderId) continue;
       const recipientId = String(event.recipient?.id || entry.id || "");
+
+      // A reply written in the Instagram app: the sender is the connected account and the recipient is the customer.
+      if (event.message?.is_echo === true && !event.message?.is_deleted && event.message?.mid && hasInstagramMessageContent(event)) {
+        const account = await lookupMetaAccount("instagram", String(senderId));
+        if (account) {
+          if (recipientId && recipientId !== account.wabaId && !(await hasInstagramMessage(event.message.mid))) {
+            const profile = await getInstagramSenderProfile(recipientId, account.accessToken);
+            const stored = await storeInstagramEcho({
+              recipientId,
+              name: profile?.username || profile?.name,
+              text: event.message.text || "مرفق مُرسل من Instagram",
+              tenantId: account.tenantId,
+              messageId: event.message.mid,
+              receivedAt: event.timestamp ? new Date(Number(event.timestamp)) : undefined,
+              replyToMessageId: event.message.reply_to?.mid
+            });
+            if (stored) savedMessages.push(event.message.mid);
+          }
+          continue;
+        }
+      }
       const facebookAccount = await lookupMetaAccount("facebook", recipientId);
 
       if (facebookAccount) {

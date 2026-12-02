@@ -6,7 +6,8 @@
 const GRAPH_VERSION = "v22.0";
 // Comments are tried before settling for messages alone; the fields the account ended up with are reported, so a missing
 // "comments" is visible instead of silent.
-const FIELD_SETS = ["messages,messaging_postbacks,comments", "messages,comments", "messages,messaging_postbacks", "messages"];
+// "message_echoes" brings the replies written in the Instagram app itself.
+const FIELD_SETS = ["messages,messaging_postbacks,comments,message_echoes", "messages,messaging_postbacks,comments", "messages,comments", "messages,messaging_postbacks", "messages"];
 
 export type InstagramSubscribeResult = { ok: true; fields: string } | { ok: false; error: string };
 

@@ -38,6 +38,28 @@ function getCustomerInitial(name: string, instagramUserId: string) {
   return firstChar(name.trim()) || instagramUserId.slice(-1) || "I";
 }
 
+/**
+ * A reply the business wrote in Instagram itself, which Meta reports back as an
+ * "echo". Replies sent from Linkly come back the same way and are already saved
+ * under `ig-out-<mid>`, so those are left as they are. Returns null for them.
+ */
+export async function storeInstagramEcho(input: { recipientId: string; name?: string; text: string; tenantId: string; messageId: string; receivedAt?: Date; replyToMessageId?: string }) {
+  if (await hasInstagramMessage(input.messageId)) return null;
+  const { recipientId, messageId, ...rest } = input;
+  try {
+    return await storeInstagramMessage({ ...rest, instagramUserId: recipientId, direction: "out", messageId: `out-${messageId}`, author: "Instagram app" });
+  } catch (error) {
+    // The send from Linkly saved the same message while this one was being stored.
+    if (await hasInstagramMessage(messageId)) return null;
+    throw error;
+  }
+}
+
+export async function hasInstagramMessage(mid: string) {
+  await ensureSchema();
+  return Boolean(await prisma.message.findFirst({ where: { id: { in: [`ig-out-${mid}`, `ig-${mid}`] } }, select: { id: true } }));
+}
+
 export async function storeInstagramMessage(input: StoreInstagramMessageInput) {
   await ensureSchema();
 

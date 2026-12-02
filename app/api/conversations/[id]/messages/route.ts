@@ -895,18 +895,18 @@ export async function POST(request: NextRequest, context: RouteContext) {
       const metaResponse = await sendInstagramTextMessage(instagramAccountId, instagramAccessToken, recipientId, text, replyToMessage?.id, isInstagramWindowExpired);
 
       const message = await prisma.$transaction(async (tx) => {
-        const created = await tx.message.create({
-          data: {
-            id: metaResponse?.message_id ? `ig-out-${metaResponse.message_id}` : `m-${Date.now()}`,
-            conversationId: conversation.id,
-            direction,
-            text,
-            time: messageTime,
-            createdAt: sentAt,
-            author: user?.name ?? "",
-            ...replyToData
-          }
-        });
+        const data = {
+          id: metaResponse?.message_id ? `ig-out-${metaResponse.message_id}` : `m-${Date.now()}`,
+          conversationId: conversation.id,
+          direction,
+          text,
+          time: messageTime,
+          createdAt: sentAt,
+          author: user?.name ?? "",
+          ...replyToData
+        };
+        // Instagram echoes the message back to the webhook, which can save it first.
+        const created = await tx.message.upsert({ where: { id: data.id }, create: data, update: { text, author: data.author, ...replyToData } });
 
         await tx.conversation.update({
           where: { id: conversation.id },

@@ -41,17 +41,17 @@ export async function sendInstagramTextMessage(input: SendInstagramTextInput) {
 
   const now = new Date();
   await prisma.$transaction(async (tx) => {
-    await tx.message.create({
-      data: {
-        id: payload?.message_id ? `ig-out-${payload.message_id}` : `bot-out-${Date.now()}`,
-        conversationId: input.conversationId,
-        direction: "out",
-        text,
-        time: formatMessageTime(now),
-        createdAt: now.toISOString(),
-        author: input.author || "الرد الآلي"
-      }
-    });
+    const data = {
+      id: payload?.message_id ? `ig-out-${payload.message_id}` : `bot-out-${Date.now()}`,
+      conversationId: input.conversationId,
+      direction: "out",
+      text,
+      time: formatMessageTime(now),
+      createdAt: now.toISOString(),
+      author: input.author || "الرد الآلي"
+    };
+    // Instagram echoes the message back to the webhook, which can save it first.
+    await tx.message.upsert({ where: { id: data.id }, create: data, update: { text, author: data.author } });
 
     await tx.conversation.update({
       where: { id: input.conversationId },

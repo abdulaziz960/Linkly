@@ -29,14 +29,14 @@ describe("subscribing an Instagram account to the app's webhooks", () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: URL, init?: RequestInit) => { calls.push(`${init?.method} ${url.origin}${url.pathname}?${url.searchParams.get("subscribed_fields")}&t=${url.searchParams.get("access_token")}`); return ok(); }));
     const result = await subscribeInstagramWebhooks("1784140000", "igtoken");
-    expect(result).toEqual({ ok: true, fields: "messages,messaging_postbacks,comments" });
-    expect(calls).toEqual(["POST https://graph.instagram.com/v22.0/1784140000/subscribed_apps?messages,messaging_postbacks,comments&t=igtoken"]);
+    expect(result).toEqual({ ok: true, fields: "messages,messaging_postbacks,comments,message_echoes" });
+    expect(calls).toEqual(["POST https://graph.instagram.com/v22.0/1784140000/subscribed_apps?messages,messaging_postbacks,comments,message_echoes&t=igtoken"]);
   });
 
   it("falls back to fewer fields when the dashboard has not enabled them all, and reports the reason when none works", async () => {
     const { subscribeInstagramWebhooks } = await import("../lib/instagram-webhooks");
     let attempt = 0;
-    vi.stubGlobal("fetch", vi.fn(async () => (++attempt < 4 ? denied("field not enabled") : ok())));
+    vi.stubGlobal("fetch", vi.fn(async () => (++attempt < 5 ? denied("field not enabled") : ok())));
     // messages alone is the last resort, and the result says so (comments are then not subscribed)
     expect(await subscribeInstagramWebhooks("1", "t")).toEqual({ ok: true, fields: "messages" });
 
@@ -63,6 +63,6 @@ describe("subscribing an Instagram account to the app's webhooks", () => {
     expect(result.checked).toBe(2);
     expect(result.subscribed).toBe(1);
     expect(result.failed).toEqual([{ tenantId: "t-ig-2", error: "expired token" }]);
-    expect(result.accounts).toEqual([{ tenantId: "t-ig-1", subscribedNow: "messages,messaging_postbacks,comments", current: ["messages", "comments"], commentsOn: true }]);
+    expect(result.accounts).toEqual([{ tenantId: "t-ig-1", subscribedNow: "messages,messaging_postbacks,comments,message_echoes", current: ["messages", "comments"], commentsOn: true }]);
   });
 });
