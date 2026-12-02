@@ -19,16 +19,22 @@ test("the platform admin sets a package's storage and its client sees how much i
   test.setTimeout(180000);
   if (shots) mkdirSync(shots, { recursive: true });
 
-  // With no size set, the client sees nothing new.
+  // With no size set, the client sees what is used, with no limit.
   const client = await browser.newPage();
   await signIn(client, "solo@browser.test");
-  await client.goto("/billing");
-  await expect(client.getByRole("heading", { name: "مساحة التخزين" })).toHaveCount(0);
+  await client.goto("/dashboard");
+  await client.getByRole("toolbar", { name: "إجراءات الحساب" }).getByRole("link", { name: "التخزين", exact: true }).click();
+  await expect(client.getByRole("heading", { name: "التخزين", exact: true })).toBeVisible();
+  await expect(client.getByRole("region", { name: "استخدام المساحة" })).toContainText("مستخدمة");
+  await expect(client.getByRole("progressbar")).toHaveCount(0);
+  if (shots) await client.screenshot({ path: `${shots}/client-dashboard-icon.png` }).catch(() => {});
+  await client.goBack();
+  if (shots) await client.screenshot({ path: `${shots}/client-dashboard-icon.png` });
+  await client.goto("/billing/storage");
 
   await signIn(page, "admin@browser.test");
-  await page.goto("/linkly-admin007/usage?refresh=1");
-  await expect(page.getByRole("heading", { name: "مساحة التخزين لكل عميل" })).toBeVisible();
-  await page.getByText("مساحة كل باقة (جيجا)").click();
+  await page.goto("/linkly-admin007/storage?refresh=1");
+  await expect(page.getByRole("heading", { name: "مساحة التخزين", exact: true })).toBeVisible();
   // The Individuals package of the test data is not on sale, so the size is saved through the same route the form uses.
   await page.getByLabel("باقة اختبار المتصفح").fill("15");
   await page.getByRole("button", { name: "حفظ المساحات" }).click();
@@ -36,14 +42,27 @@ test("the platform admin sets a package's storage and its client sees how much i
   const saved = await page.request.put("/api/admin/storage", { headers: { origin: new URL(page.url()).origin }, data: { capacities: { "باقة اختبار المتصفح": 15, "باقة الأفراد": 2 } } });
   expect(saved.ok()).toBeTruthy();
   await page.reload();
-  await expect(page.locator('[data-storage-row="browser-solo-tenant"]')).toContainText("من 2 جيجا");
-  await expect(page.locator('[data-storage-row="browser-solo-tenant"]')).toBeVisible();
-  await expect(page.getByRole("heading", { name: "مساحة التخزين لكل عميل" })).toBeVisible();
-  if (shots) await page.getByRole("region", { name: "مساحة التخزين لكل عميل" }).screenshot({ path: `${shots}/admin-storage.png` });
+  const row = page.locator('[data-storage-row="browser-solo-tenant"]');
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("من 2 جيجا");
+  if (shots) {
+    await page.screenshot({ path: `${shots}/admin-storage.png`, fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: `${shots}/admin-storage-mobile.png`, fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+  await page.getByLabel("بحث في العملاء").fill("لا يوجد أحد");
+  await expect(page.getByText("لا عملاء بهذا البحث")).toBeVisible();
 
   await client.reload();
-  await expect(client.getByRole("heading", { name: "مساحة التخزين" })).toBeVisible();
+  await expect(client.getByRole("region", { name: "استخدام المساحة" })).toContainText("من 2 جيجا");
   await expect(client.getByRole("progressbar", { name: "المساحة المستخدمة" })).toBeVisible();
-  if (shots) await client.screenshot({ path: `${shots}/client-storage.png` });
+  if (shots) {
+    await client.screenshot({ path: `${shots}/client-storage.png` });
+    await client.setViewportSize({ width: 390, height: 844 });
+    await client.screenshot({ path: `${shots}/client-storage-mobile.png`, fullPage: true });
+    await client.goto("/dashboard");
+    await client.screenshot({ path: `${shots}/client-dashboard-mobile.png` });
+  }
   await client.close();
 });

@@ -356,6 +356,7 @@ export default function DashboardSidebar({
         <Link href="/dashboard/support" onClick={onClose}>{isEnglish ? "Support" : "الدعم الفني"}</Link>
         <Link href="/dashboard/development" onClick={onClose}>{isEnglish ? "Development" : "تطوير المنصة"}</Link>
         {canManageBilling ? <Link href="/billing" onClick={onClose}>{isEnglish ? "Plans and billing" : "الباقات والاشتراك"}</Link> : null}
+        {canManageBilling ? <Link href="/billing/storage" onClick={onClose}>{isEnglish ? "Storage" : "التخزين"}</Link> : null}
       </div>
       {sidebarTooltip && typeof document !== "undefined"
         ? createPortal(
