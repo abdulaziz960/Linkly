@@ -30,18 +30,25 @@ function pickFieldValue(fieldData: MetaLeadField[], candidates: string[]) {
   return "";
 }
 
-export async function fetchMetaLead(leadgenId: string, pageAccessToken: string): Promise<MetaLeadgenPayload | null> {
-  const url = new URL(`https://graph.facebook.com/v22.0/${leadgenId}`);
-  url.searchParams.set("fields", "field_data,ad_id,ad_name,campaign_id,campaign_name,form_id,platform");
-  url.searchParams.set("access_token", pageAccessToken);
+// The answers come with leads_retrieval; the ad and campaign names also need access to the ad account.
+const LEAD_ANSWER_FIELDS = "field_data,form_id,platform";
+const LEAD_AD_FIELDS = "ad_id,ad_name,campaign_id,campaign_name";
 
-  const response = await fetch(url);
-  const payload = await response.json().catch(() => null) as MetaLeadgenPayload | null;
-  if (!response.ok || !payload) {
-    console.error("Meta lead ads: failed to fetch lead details", payload?.error);
-    return null;
+export async function fetchMetaLead(leadgenId: string, pageAccessToken: string): Promise<MetaLeadgenPayload | null> {
+  let failure: MetaLeadgenPayload["error"];
+  // Meta refuses the whole request over one field it will not give, so a refusal is asked again without the ad's: the lead matters more than its campaign name.
+  for (const fields of [`${LEAD_ANSWER_FIELDS},${LEAD_AD_FIELDS}`, LEAD_ANSWER_FIELDS]) {
+    const url = new URL(`https://graph.facebook.com/v22.0/${leadgenId}`);
+    url.searchParams.set("fields", fields);
+    url.searchParams.set("access_token", pageAccessToken);
+
+    const response = await fetch(url);
+    const payload = await response.json().catch(() => null) as MetaLeadgenPayload | null;
+    if (response.ok && payload) return payload;
+    failure = payload?.error;
   }
-  return payload;
+  console.error("Meta lead ads: failed to fetch lead details", failure);
+  return null;
 }
 
 /**

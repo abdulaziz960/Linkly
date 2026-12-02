@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
     // (still locked/unreviewed) Messenger channel, and vice versa.
     metaUrl.searchParams.set("scope", "pages_show_list,pages_read_engagement,pages_manage_metadata,pages_messaging");
   } else if (channel === "meta_leads") {
-    metaUrl.searchParams.set("scope", "pages_show_list,pages_read_engagement,leads_retrieval");
+    metaUrl.searchParams.set("scope", "pages_show_list,pages_read_engagement,pages_manage_metadata,pages_manage_ads,leads_retrieval");
   } else if (channel === "whatsapp") {
     metaUrl.searchParams.set("scope", "whatsapp_business_management,whatsapp_business_messaging");
   }

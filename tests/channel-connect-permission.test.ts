@@ -62,6 +62,7 @@ describe("channel connect/callback routes require settings permission", () => {
     expect(url.searchParams.get("client_id")).toBe("2511029202710396");
     expect(url.searchParams.get("config_id")).toBe("1447933677541578");
     expect(url.searchParams.get("scope")).toContain("leads_retrieval");
+    expect(url.searchParams.get("scope")).toContain("pages_manage_ads");
     expect(url.searchParams.get("override_default_response_type")).toBe("true");
   });
 
