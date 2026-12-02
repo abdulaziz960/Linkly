@@ -39,6 +39,7 @@ import { isDeletedMessageText, useLanguage } from "../i18n";
 import { getChannelName } from "../../channel-names";
 import { aiOperations, type AiOperation } from "../../../lib/ai-types";
 import { isGoogleAiExcludedChannel } from "../../../lib/google-ai-channel";
+import { instagramReplyWindow, localizeCommentText } from "../../../lib/inbox-comments";
 
 /** The small channel mark on an avatar; email (orange envelope) and Instagram (pink camera) are outlines drawn inline so no stylesheet can fill them black. */
 function ChannelDotIcon({ id }: { id: string }) {
@@ -553,6 +554,11 @@ export default function InboxView({
     .filter(Number.isFinite)
     .sort((first, second) => second - first)[0];
   const replyWindowAgeHours = lastInboundAt ? Math.max(24, Math.floor((filterReferenceTime - lastInboundAt) / 3_600_000)) : null;
+  // The window is about direct messages: a thread holding only comments is answered under the comment itself.
+  const instagramWindow =
+    activeConversation.channel === "instagram" && activeConversation.messages.some((item) => item.direction === "in" && !isInstagramCommentMessage("instagram", item.text, item.direction))
+      ? instagramReplyWindow(lastInboundAt, filterReferenceTime)
+      : "standard";
   const latestFailedMessage = [...activeConversation.messages]
     .reverse()
     .find((item) => item.direction === "out" && item.deliveryStatus === "failed");
@@ -1376,7 +1382,7 @@ export default function InboxView({
         <div className={`conversation-list ${onBulkAction && canChangeAssignee ? "has-pick" : ""}`} aria-live="polite">
           {pagedConversations.map((conversation) => {
             const priority = getConversationPriority(conversation);
-            const safePreview = isDeletedMessageText(conversation.lastMessage) ? t("تم حذف هذه الرسالة", "This message was deleted") : getSafeConversationPreview(conversation.lastMessage, t);
+            const safePreview = isDeletedMessageText(conversation.lastMessage) ? t("تم حذف هذه الرسالة", "This message was deleted") : getSafeConversationPreview(localizeCommentText(conversation.channel, conversation.lastMessage, language), t);
             // Distinguishes an employee/bot reply from the customer's own
             // message in the list preview, matching the convention of
             // showing "You: ..." for the side that sent the last message.
@@ -1699,7 +1705,7 @@ export default function InboxView({
                   {item.replyTo ? (
                     <span className="message-reply-preview">
                       <b>{t("رد على ", "Reply to ")}{item.replyTo.author || t("رسالة مرتبطة", "linked message")}</b>
-                      <span>{getMessagePreview(item.replyTo.text || "", t)}</span>
+                      <span>{getMessagePreview(localizeCommentText(activeConversation.channel, item.replyTo.text || "", language), t)}</span>
                     </span>
                   ) : null}
                   {item.attachment && !isDeletedMessageText(item.text) ? (
@@ -1759,7 +1765,7 @@ export default function InboxView({
                   {item.attachment?.type === "audio" && !isDeletedMessageText(item.text) ? (
                     <span>{`${item.text}: ${item.attachment.name}`}</span>
                   ) : item.attachment && (item.text === "صورة" || item.text === "فيديو وارد" || item.text === "ملصق وارد" || item.text === "مستند" || item.text === item.attachment.name) ? null : (
-                    <span>{isDeletedMessageText(item.text) ? t("تم حذف هذه الرسالة", "This message was deleted") : <LinkifiedText text={formatEmailContent(item.text)} />}</span>
+                    <span>{isDeletedMessageText(item.text) ? t("تم حذف هذه الرسالة", "This message was deleted") : <LinkifiedText text={formatEmailContent(localizeCommentText(activeConversation.channel, item.text, language))} />}</span>
                   )}
                   {item.source && activeConversation.channel !== "email" && item.source.type !== "x_dm" ? (
                     item.source.type === "lead_form" ? (
@@ -1876,6 +1882,13 @@ export default function InboxView({
                 {messageMenu?.link ? <button role="menuitem" type="button" onClick={() => void copyMessageText(messageMenu.link!)}>{t("نسخ الرابط", "Copy link")}</button> : null}
               </div>
             , document.body) : null}
+            {instagramWindow !== "standard" && composerMode === "reply" && hasActiveConversation && !isClosed ? (
+              <p className={`ig-window-note${instagramWindow === "ended" ? " ended" : ""}`} role="status">
+                {instagramWindow === "human_agent"
+                  ? t("مرّ أكثر من 24 ساعة: يُرسل ردك بصفتك موظف دعم (Human Agent)، وهذا متاح خلال 7 أيام من آخر رسالة للعميل.", "More than 24 hours have passed: your reply is sent as a human agent. This is available for 7 days after the customer's last message.")
+                  : t("مرّت أكثر من 7 أيام على آخر رسالة من العميل، ولن يقبل انستقرام الرد حتى يراسلك من جديد.", "More than 7 days have passed since the customer's last message. Instagram won't accept a reply until they message you again.")}
+              </p>
+            ) : null}
             {(activeConversation.windowExpired || templatePanelOpen) && composerMode !== "note" ? (() => {
               const activeTemplate = reopenTemplates.some((template) => template.name === selectedTemplate) ? selectedTemplate : reopenTemplates[0]?.name || "";
               const sendBlocked = !reopenTemplates.length || Boolean(latestFailedMessage?.source?.type === "whatsapp_template" && latestFailedMessage.source.label === activeTemplate);
@@ -1959,7 +1972,7 @@ export default function InboxView({
                   <div className="composer-reply-preview">
                     <div>
                       <b>{t("رد على ", "Reply to ")}{replyTarget.direction === "out" ? replyTarget.author || t("أنت", "You") : activeConversation.customer}</b>
-                      <span>{getMessagePreview(replyTarget.text, t)}</span>
+                      <span>{getMessagePreview(localizeCommentText(activeConversation.channel, replyTarget.text, language), t)}</span>
                     </div>
                     <button type="button" aria-label={t("إلغاء الرد", "Cancel reply")} title={t("إلغاء الرد", "Cancel reply")} onClick={() => onChangeReplyTarget("")}>
                       ×
