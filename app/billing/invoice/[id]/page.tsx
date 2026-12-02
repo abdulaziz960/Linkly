@@ -75,9 +75,10 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
       : `${formatDateOnly(invoice.createdAt)} - ${formatDateOnly(addOneMonth(invoice.createdAt).toISOString())}`
     : null;
   const paymentMethodLabel = paymentMethodDisplay(invoice.paymentMethod, invoice.gateway);
-  const itemLabelAr = isSubscription ? `اشتراك Linkly - ${invoice.planName || "باقة"}` : `شحن رسائل حملات`;
-  const itemLabelEn = isSubscription ? `Linkly subscription - ${invoice.planName ? planDisplayName(invoice.planName, "en") : "plan"}` : "Campaign message top-up";
-  const qty = isSubscription ? 1 : invoice.messages;
+  const isStorage = invoice.source === "مساحة تخزين";
+  const itemLabelAr = isSubscription ? `اشتراك Linkly - ${invoice.planName || "باقة"}` : isStorage ? "مساحة تخزين إضافية (جيجا)" : `شحن رسائل حملات`;
+  const itemLabelEn = isSubscription ? `Linkly subscription - ${invoice.planName ? planDisplayName(invoice.planName, "en") : "plan"}` : isStorage ? "Extra storage (GB)" : "Campaign message top-up";
+  const qty = isSubscription ? 1 : isStorage ? invoice.storageGb : invoice.messages;
 
   const accentStyle = { "--inv-accent": branding.color } as React.CSSProperties;
   // A plain invoice for everyone, issued by Linkly. The VAT line only appears on a payment where VAT was actually added on top of the price.

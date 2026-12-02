@@ -6,6 +6,7 @@ import Link from "next/link";
 import NotificationBell, { type NotificationItem } from "./NotificationBell";
 import PwaInstallButton from "./PwaInstallButton";
 import TutorialsLink from "./TutorialsLink";
+import StorageToolbarMeter from "./StorageToolbarMeter";
 
 type Props = {
   containerRef?: Ref<HTMLDivElement>;
@@ -64,7 +65,7 @@ export default function DashboardTopActions({ containerRef, language, showNotifi
       {isOwner ? (
         <Link className="sidebar-billing-link is-storage has-label" href="/billing/storage" data-tooltip={labels.storage} aria-label={labels.storage}>
           <svg className="dashboard-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="8" ry="2.8" /><path d="M4 5.5v13c0 1.5 3.6 2.8 8 2.8s8-1.3 8-2.8v-13M4 12c0 1.5 3.6 2.8 8 2.8s8-1.3 8-2.8" /></svg>
-          {label(labels.storage)}
+          <StorageToolbarMeter lang={en ? "en" : "ar"} fallback={labels.storage} />
         </Link>
       ) : null}
     </div>

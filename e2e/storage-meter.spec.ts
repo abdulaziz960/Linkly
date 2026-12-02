@@ -37,9 +37,10 @@ test("the platform admin sets a package's storage and its client sees how much i
   await expect(page.getByRole("heading", { name: "مساحة التخزين", exact: true })).toBeVisible();
   // The Individuals package of the test data is not on sale, so the size is saved through the same route the form uses.
   await page.getByLabel("باقة اختبار المتصفح").fill("15");
-  await page.getByRole("button", { name: "حفظ المساحات" }).click();
-  await expect(page.getByText("حُفظت مساحات الباقات")).toBeVisible();
-  const saved = await page.request.put("/api/admin/storage", { headers: { origin: new URL(page.url()).origin }, data: { capacities: { "باقة اختبار المتصفح": 15, "باقة الأفراد": 2 } } });
+  await page.getByLabel("سعر الجيجا الإضافية").fill("5");
+  await page.getByRole("button", { name: "حفظ المساحات والسعر" }).click();
+  await expect(page.getByText("حُفظت المساحات والسعر")).toBeVisible();
+  const saved = await page.request.put("/api/admin/storage", { headers: { origin: new URL(page.url()).origin }, data: { capacities: { "باقة اختبار المتصفح": 15, "باقة الأفراد": 2 }, gbPrice: 5 } });
   expect(saved.ok()).toBeTruthy();
   await page.reload();
   const row = page.locator('[data-storage-row="browser-solo-tenant"]');
@@ -57,12 +58,29 @@ test("the platform admin sets a package's storage and its client sees how much i
   await client.reload();
   await expect(client.getByRole("region", { name: "استخدام المساحة" })).toContainText("من 2 جيجا");
   await expect(client.getByRole("progressbar", { name: "المساحة المستخدمة" })).toBeVisible();
+  // Extra storage is offered by the month: the share of the days left now, then with every renewal, with the tax this new client pays.
+  await expect(client.getByRole("heading", { name: "زيادة المساحة" })).toBeVisible();
+  await client.getByRole("button", { name: "20 جيجا" }).click();
+  await expect(client.getByText("ثم مع كل تجديد شهري")).toBeVisible();
+  await expect(client.getByText("+ 115 ")).toBeVisible();
+  await expect(client.getByRole("button", { name: /ادفعوا .* الآن/ })).toBeEnabled();
+  // The test server has no card gateway: paying says so instead of going anywhere.
+  const refused = await client.request.post("/api/billing/storage", { headers: { origin: new URL(client.url()).origin }, data: { gb: 20 } });
+  expect(refused.status()).toBe(503);
   if (shots) {
-    await client.screenshot({ path: `${shots}/client-storage.png` });
+    await client.screenshot({ path: `${shots}/client-storage.png`, fullPage: true });
+    await client.setViewportSize({ width: 1440, height: 900 });
+    await client.goto("/dashboard");
+    await expect(client.getByRole("toolbar", { name: "إجراءات الحساب" }).getByRole("link", { name: "التخزين", exact: true })).toContainText("%");
+    await client.screenshot({ path: `${shots}/client-toolbar.png`, clip: { x: 0, y: 0, width: 1440, height: 220 } });
+    await client.goto("/billing/storage");
     await client.setViewportSize({ width: 390, height: 844 });
     await client.screenshot({ path: `${shots}/client-storage-mobile.png`, fullPage: true });
     await client.goto("/dashboard");
     await client.screenshot({ path: `${shots}/client-dashboard-mobile.png` });
   }
+  await client.setViewportSize({ width: 1440, height: 900 });
+  await client.goto("/dashboard");
+  await expect(client.getByRole("toolbar", { name: "إجراءات الحساب" }).getByRole("link", { name: "التخزين", exact: true })).toContainText("%");
   await client.close();
 });

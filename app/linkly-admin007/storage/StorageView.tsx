@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { formatBytes, STORAGE_KIND_LABELS, STORAGE_KINDS, storageMeter, totalBytes, type StorageBreakdown, type StorageKind } from "../../../lib/storage";
+import { effectiveCapacityGb, formatBytes, STORAGE_KIND_LABELS, STORAGE_KINDS, storageMeter, totalBytes, type StorageBreakdown, type StorageKind } from "../../../lib/storage";
 import { Badge, Button, EmptyState, Section, Segmented, StatCard } from "../ds/primitives";
 import { adminRequest } from "../ds/forms";
 import { useToast } from "../ds/Toast";
 import Icon from "../ds/Icon";
 
-export type StorageRow = { tenantId: string; companyName: string; plan: string; breakdown: StorageBreakdown };
+export type StorageRow = { tenantId: string; companyName: string; plan: string; breakdown: StorageBreakdown; extraGb: number; extraMonthly: number };
 
 type Filter = "all" | "files" | "near" | "over";
 const PAGE = 20;
@@ -34,10 +34,11 @@ function Bar({ breakdown, scale, label }: { breakdown: StorageBreakdown; scale: 
   );
 }
 
-export default function StorageView({ rows, plans, capacities, measuredAt, canEdit }: { rows: StorageRow[]; plans: string[]; capacities: Record<string, number>; measuredAt: string; canEdit: boolean }) {
+export default function StorageView({ rows, plans, capacities, measuredAt, canEdit, gbPrice }: { rows: StorageRow[]; plans: string[]; capacities: Record<string, number>; measuredAt: string; canEdit: boolean; gbPrice: number }) {
   const router = useRouter();
   const toast = useToast();
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(plans.map((plan) => [plan, capacities[plan] ? String(capacities[plan]) : ""])));
+  const [price, setPrice] = useState(gbPrice ? String(gbPrice) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -46,7 +47,7 @@ export default function StorageView({ rows, plans, capacities, measuredAt, canEd
 
   const clients = rows.map((row) => {
     const used = totalBytes(row.breakdown);
-    const capacity = capacities[row.plan] ?? 0;
+    const capacity = effectiveCapacityGb(capacities[row.plan] ?? 0, row.extraGb);
     return { ...row, used, capacity, meter: storageMeter(used, capacity) };
   }).sort((a, b) => b.used - a.used);
   const kinds = Object.fromEntries(STORAGE_KINDS.map((kind) => [kind, rows.reduce((sum, row) => sum + row.breakdown[kind], 0)])) as StorageBreakdown;
@@ -66,10 +67,10 @@ export default function StorageView({ rows, plans, capacities, measuredAt, canEd
   async function save() {
     setBusy(true);
     setError("");
-    const result = await adminRequest("/api/admin/storage", { method: "PUT", body: { capacities: values } });
+    const result = await adminRequest("/api/admin/storage", { method: "PUT", body: { capacities: values, gbPrice: price } });
     setBusy(false);
     if (!result.ok) { setError(result.error); return; }
-    toast("success", "حُفظت مساحات الباقات");
+    toast("success", "حُفظت المساحات والسعر");
     router.refresh();
   }
 
@@ -121,6 +122,7 @@ export default function StorageView({ rows, plans, capacities, measuredAt, canEd
                 <div className="stg-size">
                   <b>{formatBytes(row.used)}</b>
                   <small>{row.capacity ? `من ${row.capacity} جيجا` : "بدون حد"}</small>
+                  {row.extraGb ? <small>منها {row.extraGb} إضافية{row.extraMonthly ? ` · ${row.extraMonthly} ر.س شهريًا` : " (ملغاة)"}</small> : null}
                 </div>
                 <div className="stg-state">
                   {row.meter ? <Badge tone={row.meter.level === "over" ? "danger" : row.meter.level === "near" ? "warning" : "success"}>{row.meter.level === "over" ? "تجاوز" : row.meter.level === "near" ? "اقترب" : "ضمن الحد"} {row.meter.percent}%</Badge> : null}
@@ -134,7 +136,7 @@ export default function StorageView({ rows, plans, capacities, measuredAt, canEd
       </Section>
 
       {canEdit ? (
-        <Section id="storage-plans" title="مساحة كل باقة (جيجا)" description="إذا حددت رقمًا يرى عملاء الباقة استخدامهم من هذا الرقم في صفحة «التخزين» عندهم. اتركها فارغة فيرون المستخدم بدون حد.">
+        <Section id="storage-plans" title="مساحة كل باقة وسعر الزيادة" description="إذا حددت رقمًا يرى عملاء الباقة استخدامهم من هذا الرقم في صفحة «التخزين» عندهم. اتركها فارغة فيرون المستخدم بدون حد.">
           <div className="ds-card ds-card-pad">
             <div className="stg-plans">
               {plans.map((plan) => (
@@ -143,8 +145,14 @@ export default function StorageView({ rows, plans, capacities, measuredAt, canEd
                 </label>
               ))}
             </div>
+            <div className="stg-price">
+              <label className="ds-field">سعر الجيجا الإضافية شهريًا (ر.س قبل الضريبة)
+                <input className="ds-input" dir="ltr" inputMode="decimal" placeholder="لا تُباع" value={price} onChange={(event) => setPrice(event.target.value)} />
+                <small>يدفع العميل حصة الأيام الباقية الآن، ثم ينضاف على كل تجديد. تغيير السعر لا يغير سعر من اشترى قبله. اتركه فارغًا لإيقاف البيع.</small>
+              </label>
+            </div>
             {error ? <p role="alert" className="stg-error">{error}</p> : null}
-            <Button variant="primary" loading={busy} onClick={() => void save()}>حفظ المساحات</Button>
+            <Button variant="primary" loading={busy} onClick={() => void save()}>حفظ المساحات والسعر</Button>
           </div>
         </Section>
       ) : null}

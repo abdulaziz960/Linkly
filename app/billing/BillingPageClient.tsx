@@ -103,6 +103,7 @@ export default function BillingPageClient({
   scheduledPlan = null,
   activity = null,
   extraProjects = null,
+  extraStorage = null,
   display = EMPTY_DISPLAY,
 }: {
   plans: Plan[];
@@ -119,6 +120,7 @@ export default function BillingPageClient({
   /** What the platform team renamed or rewrote for the plan cards (lib/pricing-display.ts). */
   display?: PricingDisplay;
   /** Multi-project accounts: projects bought beyond the plan and what they add to every payment (riyals per month, before tax). */
+  extraStorage?: { gb: number; monthly: number } | null;
   extraProjects?: { count: number; unitPrice: number; monthly: number } | null;
 }) {
   const [lang, setLang] = useStoredLanguage("ar");
@@ -232,6 +234,12 @@ export default function BillingPageClient({
       </section>
       {scheduledPlan ? <p className="billing-success" role="status">{lang === "ar" ? `باقتك القادمة: ${billingPlanName(scheduledPlan.planName, "ar", display)} (${scheduledPlan.billingCycle}). سيكون التجديد القادم عليها، وتبقى باقتك الحالية كما هي حتى ذلك الحين. لتجديد الآن اختر هذه الباقة ودورة الفوترة.` : `Your next plan: ${billingPlanName(scheduledPlan.planName, "en", display)} (${scheduledPlan.billingCycle}). Your next renewal will be on it; your current plan stays as is until then. To renew now, choose this plan and billing cycle.`}</p> : null}
       {shopifyResult && shopifyResultText[lang][shopifyResult] ? <p className={shopifyResult === "paid" ? "billing-success" : "billing-error"} role="status">{shopifyResultText[lang][shopifyResult]}</p> : null}
+      {extraStorage ? (
+        <p className="billing-success" role="status">
+          {lang === "ar" ? `مساحة تخزين إضافية: ${extraStorage.gb} جيجا = ${extraStorage.monthly} ريال شهريًا (قبل الضريبة) تُضاف إلى كل دفعة اشتراك. ` : `Extra storage: ${extraStorage.gb} GB = ${extraStorage.monthly} SAR per month (before tax), added to every subscription payment. `}
+          <a href="/billing/storage">{lang === "ar" ? "إدارتها" : "Manage"}</a>
+        </p>
+      ) : null}
       {extraProjects && extraProjects.count > 0 ? (
         <p className="billing-success" role="status">
           {lang === "ar"

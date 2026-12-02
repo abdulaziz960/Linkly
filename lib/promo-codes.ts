@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { ensureSchema } from "./database";
-import { PAYMENT_STATUS, isQuotePaymentId } from "./payment-status";
+import { PAYMENT_STATUS, isQuotePaymentId, isStoragePaymentId } from "./payment-status";
 
 function nowTimestamp() {
   return new Intl.DateTimeFormat("ar-SA-u-nu-latn", {
@@ -394,6 +394,7 @@ export async function setCampaignPaymentPromo(user: PayPromoUser, paymentId: str
   await ensureSchema();
   const payment = await prisma.campaignPayment.findFirst({ where: { id: paymentId, tenantId: user.tenantId } });
   if (!payment || payment.status !== PAYMENT_STATUS.pending) return { ok: false, error: "عملية الدفع غير موجودة أو انتهت", status: 404 };
+  if (isStoragePaymentId(payment.id)) return { ok: false, error: "شراء المساحة لا يقبل كود خصم", status: 400 };
   if (isQuotePaymentId(payment.id)) return { ok: false, error: "مبلغ عرض السعر لا يقبل كود خصم", status: 400 };
 
   const normalized = normalizePromoCode(code);

@@ -7,7 +7,7 @@ import { prisma } from "../../../../../lib/prisma";
 import { expectedHalalas } from "../../../../../lib/subscriptions";
 import { paymentDescription, paymentStatementDescriptor } from "../../../../../lib/moyasar";
 import { getMoyasarPublishableKey } from "../../../../../lib/moyasar-publishable";
-import { isQuotePaymentId, PAYMENT_STATUS } from "../../../../../lib/payment-status";
+import { isQuotePaymentId, isStoragePaymentId, PAYMENT_STATUS } from "../../../../../lib/payment-status";
 import { getQuoteByPaymentId } from "../../../../../lib/quotes/store";
 import { quotePayPath } from "../../../../../lib/quotes/model";
 import MoyasarPayForm from "../../[paymentId]/MoyasarPayForm";
@@ -35,6 +35,7 @@ export default async function CampaignPayPage({ params }: { params: Promise<{ pa
   const { paymentId } = await params;
   const payment = await prisma.campaignPayment.findFirst({ where: { id: paymentId, tenantId: user.tenantId } });
   if (!payment) redirect("/dashboard?view=campaigns&tab=balance");
+  if (isStoragePaymentId(payment.id)) redirect(`/billing/pay/storage/${encodeURIComponent(payment.id)}`);
   // A quote's payment is paid on the quote's own page, which shows its tax and takes no discount code.
   if (isQuotePaymentId(payment.id)) {
     const quote = await getQuoteByPaymentId(payment.id);

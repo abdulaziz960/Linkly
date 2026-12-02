@@ -119,7 +119,7 @@ export default async function InvoicesStatementPage({ searchParams }: { searchPa
                 <tr key={invoice.id}>
                   <td dir="ltr" style={{ textAlign: "start", whiteSpace: "nowrap" }}>{formatDateOnly(invoice.createdAt)}</td>
                   <td>
-                    <b>{invoice.source === "اشتراك" ? en ? `Subscription - ${invoice.planName ? planDisplayName(invoice.planName, "en") : "plan"}` : `اشتراك - ${invoice.planName || "باقة"}` : en ? "Campaign message top-up" : "شحن رسائل حملات"}</b>
+                    <b>{invoice.source === "اشتراك" ? en ? `Subscription - ${invoice.planName ? planDisplayName(invoice.planName, "en") : "plan"}` : `اشتراك - ${invoice.planName || "باقة"}` : invoice.source === "مساحة تخزين" ? en ? `Extra storage - ${invoice.storageGb} GB` : `مساحة تخزين إضافية - ${invoice.storageGb} جيجا` : en ? "Campaign message top-up" : "شحن رسائل حملات"}</b>
                   </td>
                   <td>{billingLabel(invoice.status, en ? "en" : "ar")}</td>
                   {taxCustomer ? <td className="num"><span dir="ltr">{money(paymentTaxBreakdown(invoice).net)}</span> {cur}</td> : null}

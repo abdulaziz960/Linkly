@@ -70,7 +70,7 @@ type DashboardInvoice = {
   id: string;
   amount: number;
   status: string;
-  source: "اشتراك" | "شحن رسائل حملات";
+  source: "اشتراك" | "شحن رسائل حملات" | "مساحة تخزين";
   moyasarId: string;
   createdAt: string;
   completedAt: string;
@@ -2037,7 +2037,7 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
                       filteredInvoices.map((invoice) => (
                         <div className="invoice-row" key={invoice.id}>
                           <div>
-                            <b>{invoice.source === "اشتراك" ? t("اشتراك", "Subscription") : t("شحن رسائل حملات", "Campaign top-up")}</b>
+                            <b>{invoice.source === "اشتراك" ? t("اشتراك", "Subscription") : invoice.source === "مساحة تخزين" ? t("مساحة تخزين", "Extra storage") : t("شحن رسائل حملات", "Campaign top-up")}</b>
                             <span>{formatDateTime(invoice.createdAt, language)}</span>
                           </div>
                           <div className="invoice-row-amount">

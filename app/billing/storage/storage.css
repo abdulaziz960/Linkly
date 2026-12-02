@@ -17,3 +17,20 @@
 .storage-page [data-kind="chats"] { background: #257de0; } .storage-page [data-kind="campaigns"] { background: #f47230; } .storage-page [data-kind="catalog"] { background: #00b894; } .storage-page [data-kind="automation"] { background: #f2a600; } .storage-page [data-kind="other"] { background: #ee7fac; }
 .storage-warning { margin: 0; font-size: 13px; font-weight: 700; color: #8a5a00; } .storage-warning[data-level="over"] { color: #b42318; }
 .storage-plans-link { margin: 0; text-align: center; font-size: 14px; } .storage-plans-link a { color: #148079; font-weight: 700; }
+.storage-extra { margin: -8px 0 0; font-size: 13px; color: #5a706c; }
+.storage-buy[data-urgent] { border-color: #d98c00; }
+.storage-buy h2 { margin: 0; font-size: 18px; } .storage-buy p { margin: 0; font-size: 14px; color: #5a706c; }
+.storage-sizes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.storage-sizes button { border: 1px solid #cfdedb; background: #fff; color: #17332f; border-radius: 10px; padding: 10px 14px; font: inherit; font-weight: 700; cursor: pointer; }
+.storage-sizes button[aria-pressed="true"] { border-color: #148079; background: #e6f4f2; color: #0f625d; }
+.storage-sizes label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #5a706c; }
+.storage-sizes input { width: 80px; border: 1px solid #cfdedb; border-radius: 10px; padding: 9px 10px; font: inherit; }
+.storage-pay { border: 0; border-radius: 10px; background: #148079; color: #fff; padding: 13px; font: inherit; font-weight: 800; cursor: pointer; }
+.storage-pay:disabled { opacity: .55; cursor: default; }
+.storage-sum { margin: 0; display: grid; gap: 6px; font-size: 14px; }
+.storage-sum div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid #edf2f1; padding-top: 8px; }
+.storage-sum dt { color: #5a706c; } .storage-sum dd { margin: 0; font-weight: 800; }
+.storage-addon h2 { margin: 0; font-size: 18px; } .storage-addon p { margin: 0; font-size: 14px; color: #5a706c; }
+.storage-addon button { justify-self: start; border: 1px solid #cfdedb; background: #fff; color: #17332f; border-radius: 10px; padding: 9px 14px; font: inherit; font-weight: 700; cursor: pointer; }
+.storage-addon button[data-danger] { border-color: #b42318; color: #b42318; }
+.storage-confirm { display: flex; gap: 8px; flex-wrap: wrap; } .storage-confirm p { flex-basis: 100%; }

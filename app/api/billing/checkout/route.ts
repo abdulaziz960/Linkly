@@ -1,5 +1,6 @@
 import { chargeHalalas } from "../../../../lib/charge-amount";
 import { extraProjectsCharge } from "../../../../lib/workspaces/addons";
+import { extraStorageCharge } from "../../../../lib/storage-addon";
 import { isProjectChild } from "../../../../lib/workspaces/store";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
@@ -58,8 +59,9 @@ export async function POST(request: NextRequest) {
   }
   const companyName = subscription?.companyName || user.name;
   // Multi-project accounts: every extra project bought (admin panel) is added to the subscription, with the same cycle discount.
+  // Rented extra storage is added too, at its monthly price times the months of the cycle.
   // The price agreed with this client replaces the plan's list price for the plan and cycle it was agreed for.
-  const listPrice = cyclePriceFor(subscription, plan, billingCycle) + await extraProjectsCharge(user.tenantId, billingCycle);
+  const listPrice = cyclePriceFor(subscription, plan, billingCycle) + await extraProjectsCharge(user.tenantId, billingCycle) + await extraStorageCharge(user.tenantId, billingCycle, plan.name);
 
   if (subscription && subscription.plan !== plan.name) {
     const employeeCount = await prisma.employee.count({ where: { tenantId: user.tenantId, status: { not: "مُزال" } } });

@@ -37,3 +37,28 @@ export function storageMeter(used: number, capacityGb: number): { percent: numbe
   const ratio = used / (capacityGb * GB);
   return { percent: used > 0 ? Math.max(1, Math.round(ratio * 100)) : 0, level: ratio >= 1 ? "over" : ratio >= 0.8 ? "near" : "ok" };
 }
+
+/** The most that can be bought in one payment. */
+export const MAX_EXTRA_GB = 1000;
+
+/** What a storage payment adds, as written on the payment when it was made. */
+export function storageOrderOf(metadataJson: string | null | undefined): { gb: number; monthlyHalalas: number } {
+  try {
+    const meta = JSON.parse(metadataJson || "{}") as { storage_gb?: unknown; storage_monthly_halalas?: unknown };
+    const gb = Number(meta.storage_gb);
+    const monthlyHalalas = Number(meta.storage_monthly_halalas);
+    return Number.isInteger(gb) && gb > 0 && Number.isInteger(monthlyHalalas) && monthlyHalalas > 0 ? { gb, monthlyHalalas } : { gb: 0, monthlyHalalas: 0 };
+  } catch {
+    return { gb: 0, monthlyHalalas: 0 };
+  }
+}
+
+/** Days from today to the end of the paid period. */
+export const daysUntil = (date: string, now = new Date()) => Math.max(0, Math.ceil((Date.parse(date.slice(0, 10)) - Date.parse(now.toISOString().slice(0, 10))) / 86_400_000));
+
+/** A monthly price's share of the days left, in riyals before tax; never under the gateway's smallest charge of one riyal. */
+export const proratedStorageSar = (monthlySar: number, renewalAt: string, now = new Date()) =>
+  Math.max(1, Math.round(monthlySar * (daysUntil(renewalAt, now) / (365 / 12)) * 100) / 100);
+
+/** The size an account has: its package's, plus the extra it rents. A package with no size set has no limit, bought or not. */
+export const effectiveCapacityGb = (planGb: number, extraGb: number) => (planGb > 0 ? Math.round((planGb + extraGb) * 10) / 10 : 0);

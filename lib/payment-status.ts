@@ -86,3 +86,7 @@ export function subscriptionPaymentState(subscription: { status: string; renewal
 
 /** A payment made by an approved quotation (lib/quotes/provision.ts). It is paid on the quote's own page, for the quote's amount. */
 export const isQuotePaymentId = (id: string) => id.startsWith("sub-pay-quote-") || id.startsWith("cpay-quote-");
+
+/** The first payment of rented extra storage (lib/storage-addon.ts). It shares the top-up payments table and adds no message credit. */
+export const STORAGE_PAYMENT_PREFIX = "pay-storage-";
+export const isStoragePaymentId = (id: string) => id.startsWith(STORAGE_PAYMENT_PREFIX);

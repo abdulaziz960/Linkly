@@ -9,8 +9,10 @@ import { prisma } from "./prisma";
 import { ensureSchema } from "./database";
 import { sendActivationEmail } from "./email";
 import { isValidEmail } from "./validation";
-import { PAYMENT_STATUS, isQuotePaymentId, PAYMENT_GATEWAY, mapMoyasarInvoiceStatus, type PaymentKind } from "./payment-status";
+import { PAYMENT_STATUS, isQuotePaymentId, isStoragePaymentId, PAYMENT_GATEWAY, mapMoyasarInvoiceStatus, type PaymentKind } from "./payment-status";
 import { chargeSavedCard, buildPaymentMetadata, paymentDescription, summarizeMoyasarPayment, isAutoRenewEnabled, type GatewayPaymentDetails } from "./moyasar";
+import { storageOrderOf } from "./storage";
+import { activateStorage, ensureStorageAddonTable, extraStorageCharge, refreshOpenCheckouts, removeStorage } from "./storage-addon";
 import { confirmPromoCodeUsage, releasePromoCodeUsage } from "./promo-codes";
 import { encryptSecret, decryptSecret } from "./secret-storage";
 import { CYCLE_MONTHS, cyclePriceFor, isBillingCycle, type BillingCycle } from "./billing-pricing";
@@ -231,6 +233,8 @@ export async function getSubscriptionForTenant(tenantId: string) {
 
 import { paymentAmounts } from "./payment-amounts";
 
+const topUpSource = (id: string) => (isStoragePaymentId(id) ? "مساحة تخزين" as const : "شحن رسائل حملات" as const);
+
 export async function getSubscriptionPayments() {
   await ensureSchema();
   const [payments, campaignPayments, subscriptions] = await Promise.all([
@@ -253,7 +257,7 @@ export async function getSubscriptionPayments() {
     ...payment,
     ...paymentAmountFields(payment),
     companyName: companyNameByTenant.get(payment.tenantId) || payment.tenantId,
-    source: "شحن رسائل حملات" as const
+    source: topUpSource(payment.id)
   }));
 
   return [...subscriptionRows, ...campaignRows].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
@@ -271,8 +275,8 @@ export async function getInvoicesForTenant(tenantId: string) {
     prisma.campaignPayment.findMany({ where: { tenantId }, orderBy: { createdAt: "desc" } })
   ]);
 
-  const subscriptionRows = payments.map((payment) => ({ ...payment, source: "اشتراك" as const, messages: 0 }));
-  const campaignRows = campaignPayments.map((payment) => ({ ...payment, source: "شحن رسائل حملات" as const }));
+  const subscriptionRows = payments.map((payment) => ({ ...payment, source: "اشتراك" as const, messages: 0, storageGb: 0 }));
+  const campaignRows = campaignPayments.map((payment) => ({ ...payment, source: topUpSource(payment.id), storageGb: storageOrderOf(payment.metadataJson).gb }));
 
   return [...subscriptionRows, ...campaignRows].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 }
@@ -295,6 +299,7 @@ export async function getInvoiceForTenant(tenantId: string, invoiceId: string) {
       ...subscriptionPayment,
       source: "اشتراك" as const,
       messages: 0,
+      storageGb: 0,
       description: `اشتراك Linkly${subscriptionPayment.planName ? ` - ${subscriptionPayment.planName}` : ""}`,
       companyName: subscription?.companyName || tenantId
     };
@@ -302,10 +307,11 @@ export async function getInvoiceForTenant(tenantId: string, invoiceId: string) {
   if (campaignPayment) {
     return {
       ...campaignPayment,
-      source: "شحن رسائل حملات" as const,
+      source: topUpSource(campaignPayment.id),
+      storageGb: storageOrderOf(campaignPayment.metadataJson).gb,
       planName: "",
       planEmployeeLimit: 0,
-      description: `شحن ${campaignPayment.messages.toLocaleString("en-US")} رسالة حملات`,
+      description: isStoragePaymentId(campaignPayment.id) ? `مساحة تخزين إضافية ${storageOrderOf(campaignPayment.metadataJson).gb} جيجا (حصة المدة الباقية)` : `شحن ${campaignPayment.messages.toLocaleString("en-US")} رسالة حملات`,
       companyName: subscription?.companyName || tenantId
     };
   }
@@ -505,6 +511,8 @@ export async function applyConfirmedCampaignPayment(paymentId: string, details?:
   const isEmail = payment.id.startsWith("pay-email-");
   if (isEmail) await ensureEmailPromotionsSchema();
 
+  if (isStoragePaymentId(payment.id)) await ensureStorageAddonTable();
+
   const credited = await prisma.$transaction(async (tx) => {
     const now = new Date().toISOString();
     const claimed = await tx.campaignPayment.updateMany({
@@ -517,6 +525,11 @@ export async function applyConfirmedCampaignPayment(paymentId: string, details?:
       }
     });
     if (claimed.count !== 1) return false;
+    // A storage payment adds its space, and no message balance is touched.
+    if (isStoragePaymentId(payment.id)) {
+      await activateStorage(tx, payment.tenantId, payment.metadataJson);
+      return true;
+    }
     const addBought = (previous: CreditState) => addPurchasedCredit({ ...previous, messages: payment.messages });
     await (isEmail ? updateCredit({
       read: async () => {
@@ -544,8 +557,12 @@ export async function applyConfirmedCampaignPayment(paymentId: string, details?:
     return true;
   });
 
+  if (credited && isStoragePaymentId(payment.id)) await refreshOpenCheckouts(payment.tenantId);
+
   return { credited, messages: credited ? payment.messages : 0 };
 }
+
+const paymentWhat = (kind: PaymentKind, id: string) => (kind === "subscription" ? "اشتراك" : isStoragePaymentId(id) ? "مساحة تخزين" : "شحن رسائل");
 
 /**
  * Records a non-success outcome from the gateway on a payment row.
@@ -582,6 +599,11 @@ export async function markPaymentOutcome(
     : await prisma.campaignPayment.updateMany({ where: { id: paymentId, status: fromStatus }, data });
   const changed = result.count === 1;
 
+  if (changed && outcome === "refunded" && isStoragePaymentId(paymentId)) {
+    const refunded = await prisma.campaignPayment.findUnique({ where: { id: paymentId } });
+    if (refunded) await removeStorage(refunded.tenantId, refunded.metadataJson);
+  }
+
   if (changed && outcome === "refunded") {
     const payment = kind === "subscription"
       ? await prisma.subscriptionPayment.findUnique({ where: { id: paymentId } })
@@ -590,7 +612,7 @@ export async function markPaymentOutcome(
       await logAdminAction(
         payment.tenantId,
         await getTenantCompanyName(payment.tenantId),
-        `تم استرداد دفعة ${kind === "subscription" ? "اشتراك" : "شحن رسائل"} بقيمة ${payment.amount} ر.س عبر بوابة الدفع (${payment.moyasarId}). راجع حالة الحساب وقرر تعليق الاشتراك أو خصم الرصيد يدويًا.`,
+        `تم استرداد دفعة ${paymentWhat(kind, payment.id)} بقيمة ${payment.amount} ر.س عبر بوابة الدفع (${payment.moyasarId}). راجع حالة الحساب وقرر تعليق الاشتراك أو خصم الرصيد يدويًا.`,
         "تنبيه"
       );
     }
@@ -697,7 +719,7 @@ export async function reconcileStalePendingPayments(staleAfterMs = 24 * 60 * 60 
       await logAdminAction(
         payment.tenantId,
         await getTenantCompanyName(payment.tenantId),
-        `تمت مطابقة دفعة ${kind === "subscription" ? "اشتراك" : "شحن رسائل"} متأخرة بقيمة ${payment.amount} ر.س بعد تحقق آلي من Moyasar (لم يصل الويبهوك في وقته).`,
+        `تمت مطابقة دفعة ${paymentWhat(kind, payment.id)} متأخرة بقيمة ${payment.amount} ر.س بعد تحقق آلي من Moyasar (لم يصل الويبهوك في وقته).`,
         "تنبيه"
       );
     } else if (outcome === "failed") {
@@ -1029,7 +1051,7 @@ export async function attemptAutoRenewals(baseUrl: string) {
     const paymentId = attemptId(failedAttempts);
     const billingCycle: BillingCycle = scheduled?.billingCycle ?? (isBillingCycle(subscription.billingCycle) ? subscription.billingCycle : "شهري");
     // The price agreed with this client (for this plan and cycle) replaces the list price.
-    const renewAmount = cyclePriceFor(subscription, plan, billingCycle) + await extraProjectsCharge(subscription.tenantId, billingCycle);
+    const renewAmount = cyclePriceFor(subscription, plan, billingCycle) + await extraProjectsCharge(subscription.tenantId, billingCycle) + await extraStorageCharge(subscription.tenantId, billingCycle, plan.name);
     const amountHalalas = await chargeHalalas(subscription.tenantId, renewAmount);
     try {
       await prisma.subscriptionPayment.create({

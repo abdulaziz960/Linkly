@@ -3,7 +3,7 @@ import type { Tone } from "../ds/primitives";
 
 export const STATUS_FILTERS = ["الكل", "مكتمل", "قيد الانتظار", "فشل", "منتهي الصلاحية", "مسترد"] as const;
 export type PaymentStatusFilter = (typeof STATUS_FILTERS)[number];
-export const SOURCE_FILTERS = ["الكل", "اشتراك", "شحن رسائل حملات"] as const;
+export const SOURCE_FILTERS = ["الكل", "اشتراك", "شحن رسائل حملات", "مساحة تخزين"] as const;
 export type PaymentSourceFilter = (typeof SOURCE_FILTERS)[number];
 
 export type PaymentSort = "recent" | "oldest" | "amount_desc" | "amount_asc";

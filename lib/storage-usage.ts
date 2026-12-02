@@ -151,3 +151,20 @@ export async function saveStorageCapacities(input: unknown): Promise<{ ok: true;
   await prisma.$executeRaw`INSERT INTO storage_settings (key, value) VALUES ('capacity', ${JSON.stringify(capacities)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`;
   return { ok: true, capacities };
 }
+
+/** The one price of an extra gigabyte, in riyals before tax. Zero: extra storage is not sold. */
+export async function getGbPrice(): Promise<number> {
+  await ensureTables();
+  const row = (await prisma.$queryRaw<Array<{ value: string }>>`SELECT value FROM storage_settings WHERE key = 'gb_price'`)[0];
+  const price = Number(row?.value);
+  return Number.isFinite(price) && price > 0 ? price : 0;
+}
+
+export async function saveGbPrice(input: unknown): Promise<{ ok: true; price: number } | { ok: false; error: string }> {
+  const price = input === "" || input === null ? 0 : Number(input);
+  if (!Number.isFinite(price) || price < 0 || price > 10_000 || (price > 0 && price < 1)) return { ok: false, error: "سعر الجيجا بين 1 و10000 ريال، أو اتركه فارغًا لإيقاف البيع" };
+  const rounded = Math.round(price * 100) / 100;
+  await ensureTables();
+  await prisma.$executeRaw`INSERT INTO storage_settings (key, value) VALUES ('gb_price', ${String(rounded)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`;
+  return { ok: true, price: rounded };
+}

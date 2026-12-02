@@ -1,3 +1,4 @@
+import { STORAGE_PAYMENT_PREFIX } from "../../../../lib/payment-status";
 import { getCurrentUser } from "../../../../lib/auth";
 import { billingTenantFor } from "../../../../lib/workspaces/store";
 import { userHasViewPermission } from "../../../../lib/permissions-server";
@@ -17,7 +18,7 @@ export async function GET() {
   const balance = balanceRow?.balance ?? 0;
   const lastTopUpAmount = balanceRow?.lastTopUpAmount ?? 0;
   const [payments, usageEntries] = await Promise.all([
-    prisma.campaignPayment.findMany({ where: { tenantId: user.tenantId }, orderBy: { createdAt: "desc" }, take: 100 }),
+    prisma.campaignPayment.findMany({ where: { tenantId: user.tenantId, NOT: { id: { startsWith: STORAGE_PAYMENT_PREFIX } } }, orderBy: { createdAt: "desc" }, take: 100 }),
     // The usage side of the ledger: one running row per campaign (lib/campaign-engine.ts keeps it).
     prisma.campaignBalanceEntry.findMany({ where: { tenantId: user.tenantId }, orderBy: { updatedAt: "desc" }, take: 100 })
   ]);
