@@ -13,14 +13,16 @@ const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return jsonError("غير مصرح", 401);
-  if (!(await userHasViewPermission(user, "segments"))) return jsonError("لا تملك صلاحية الوصول لهذه الميزة", 403);
-
   const { searchParams } = new URL(request.url);
+  const isEmail = searchParams.get("channel") === "email";
+  // Who runs a channel's campaigns must see who left them, with or without the customer-segments page.
+  if (!(await userHasViewPermission(user, "segments")) && !(await userHasViewPermission(user, isEmail ? "emailPromotions" : "campaigns"))) return jsonError("لا تملك صلاحية الوصول لهذه الميزة", 403);
+
   const dateFrom = searchParams.get("dateFrom")?.trim() || "";
   const dateTo = searchParams.get("dateTo")?.trim() || "";
   if ((dateFrom && !isoDatePattern.test(dateFrom)) || (dateTo && !isoDatePattern.test(dateTo))) return jsonError("تنسيق التاريخ غير صالح");
   if (dateFrom && dateTo && dateFrom > dateTo) return jsonError("تاريخ البداية يجب أن يسبق تاريخ النهاية");
 
-  if (searchParams.get("channel") === "email") return jsonOk(await getEmailUnsubscribed(user.tenantId, dateFrom, dateTo));
+  if (isEmail) return jsonOk(await getEmailUnsubscribed(user.tenantId, dateFrom, dateTo));
   return jsonOk(await getUnsubscribedCustomers(user.tenantId, dateFrom, dateTo));
 }

@@ -18,12 +18,16 @@ export default function UnsubscribedList({ channel = "whatsapp" }: { channel?: "
   const { t, language } = useLanguage();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
+  // A list that could not be read must never look like an empty one.
+  const [error, setError] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [search, setSearch] = useState("");
 
   async function load(from: string, to: string) {
     setLoading(true);
+    setError("");
+    const failed = t("تعذر تحميل القائمة. حاول مرة أخرى.", "Could not load the list. Please try again.");
     try {
       const params = new URLSearchParams();
       if (from) params.set("dateFrom", from);
@@ -31,9 +35,12 @@ export default function UnsubscribedList({ channel = "whatsapp" }: { channel?: "
       if (isEmail) params.set("channel", "email");
       const response = await fetch(`/api/segments/unsubscribed?${params.toString()}`);
       const body = await response.json().catch(() => null);
-      setRows(response.ok && body?.ok ? ((body.data ?? []) as ApiRow[]).map((row) => ({ name: row.name, phone: row.phone || row.email || "", unsubscribedAt: row.unsubscribedAt, campaignName: row.campaignName })) : []);
+      const ok = response.ok && body?.ok;
+      setRows(ok ? ((body.data ?? []) as ApiRow[]).map((row) => ({ name: row.name, phone: row.phone || row.email || "", unsubscribedAt: row.unsubscribedAt, campaignName: row.campaignName })) : []);
+      if (!ok) setError(body?.error || failed);
     } catch {
       setRows([]);
+      setError(failed);
     }
     setLoading(false);
   }
@@ -71,7 +78,7 @@ export default function UnsubscribedList({ channel = "whatsapp" }: { channel?: "
     <div className="panel">
       <div className="panel-head">
         <h2>{t("ألغوا الاشتراك", "Unsubscribed customers")}</h2>
-        <span className="seg-total-pill">{t("الإجمالي", "Total")}: <b>{filtered.length.toLocaleString("en-US")}</b>{filtered.length !== rows.length ? ` / ${rows.length.toLocaleString("en-US")}` : ""}</span>
+        {error ? null : <span className="seg-total-pill">{t("الإجمالي", "Total")}: <b>{filtered.length.toLocaleString("en-US")}</b>{filtered.length !== rows.length ? ` / ${rows.length.toLocaleString("en-US")}` : ""}</span>}
       </div>
       <div className="panel-body">
         <p className="muted-copy">{isEmail ? t("كل من ضغط رابط إلغاء الاشتراك في النشرات البريدية. لا تصلهم الحملات البريدية بعد الآن.", "Everyone who used the unsubscribe link in your email campaigns. They no longer receive email campaigns.") : t("كل من ضغط زر «إلغاء الاشتراك» في رسالة الحملة أو أرسل كلمة الإلغاء. لا تصلهم الحملات التسويقية بعد الآن، ويمكنهم الاشتراك من جديد بإرسال START.", "Everyone who tapped the unsubscribe button or sent a stop keyword. They no longer receive campaigns and can rejoin by sending START.")}</p>
@@ -91,11 +98,11 @@ export default function UnsubscribedList({ channel = "whatsapp" }: { channel?: "
                 <tr key={row.phone}>
                   <td>{row.name || "-"}</td>
                   <td dir="ltr">{row.phone}</td>
-                  <td>{formatDate(row.unsubscribedAt)}</td>
+                  <td><bdi dir="ltr">{formatDate(row.unsubscribedAt)}</bdi></td>
                   <td>{row.campaignName || "-"}</td>
                 </tr>
               ))}
-              {!filtered.length ? <tr><td colSpan={4}>{loading ? t("جارٍ التحميل...", "Loading...") : t("لا يوجد عملاء ألغوا الاشتراك.", "No unsubscribed customers.")}</td></tr> : null}
+              {!filtered.length ? <tr><td colSpan={4}>{loading ? t("جارٍ التحميل...", "Loading...") : error ? <span className="form-error" role="alert">{error}</span> : t("لا يوجد عملاء ألغوا الاشتراك.", "No unsubscribed customers.")}</td></tr> : null}
             </tbody>
           </table>
         </div>
