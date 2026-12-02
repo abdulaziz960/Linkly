@@ -67,13 +67,14 @@ describe("the booking step inside an auto-reply flow", () => {
     expect((await replies("conv-flow")).at(-1)).toContain("اختر اليوم");
     expect((await prisma.conversation.findUnique({ where: { id: "conv-flow" } }))!.botWaitingNodeId).not.toBe("");
 
-    await say("conv-flow", "2"); // tomorrow
+    // Tomorrow is picked by its date: after the last slot of the day, today drops off the list and its number moves.
+    const tomorrow = addDays(todayInRiyadh(), 1);
+    await say("conv-flow", "", `cl_day:${tomorrow}`);
     await say("conv-flow", "1"); // first free time
     await say("conv-flow", "تأكيد الحجز");
     const sent = await replies("conv-flow");
     expect(sent.at(-2)).toContain("✅ تم حجز موعدك");
     expect(sent.at(-1)).toBe("في أمان الله");
-    const tomorrow = addDays(todayInRiyadh(), 1);
     expect(await listAppointments(TENANT, { from: tomorrow, to: tomorrow })).toMatchObject([{ customerName: "سارة", time: "00:00", conversationId: "conv-flow" }]);
     expect((await prisma.conversation.findUnique({ where: { id: "conv-flow" } }))!.botWaitingNodeId).toBe("");
   });
