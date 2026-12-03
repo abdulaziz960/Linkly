@@ -1,5 +1,6 @@
 import { getIntegrationSettings } from "./database";
 import { hasInstagramMessage, storeInstagramMessage } from "./instagram-inbox";
+import { prisma } from "./prisma";
 
 // Meta only pushes comment webhooks to apps with advanced access, so the inbox
 // can also ask Instagram itself for the recent comments on the account's posts.
@@ -11,9 +12,19 @@ const RECENT_MS = 7 * 24 * 60 * 60 * 1000;
 type Media = { id: string; caption?: string; permalink?: string; comments_count?: number };
 type Comment = { id: string; text?: string; timestamp?: string; username?: string; from?: { id?: string; username?: string } };
 
+/** Why returned comments were not added. */
+export type SkippedComments = { existing: number; own: number; old: number; anonymous: number };
+
 export type InstagramCommentSync =
-  | { ok: true; posts: number; counted: number; returned: number; added: number }
+  | { ok: true; posts: number; counted: number; returned: number; added: number; skipped: SkippedComments }
   | { ok: false; error: string };
+
+/** Instagram can leave out who wrote a comment and keep only the username: reuse that customer's thread if there is one. */
+async function authorByUsername(tenantId: string, username: string) {
+  const prefix = tenantId === "tenant-demo" ? "ig-" : `${tenantId}-ig-`;
+  const known = await prisma.customer.findFirst({ where: { tenantId, name: username, id: { startsWith: prefix } }, select: { phone: true } });
+  return known?.phone || `user-${username}`;
+}
 
 async function graph<T>(path: string, accessToken: string, params: Record<string, string>): Promise<T> {
   const url = new URL(`${GRAPH}/${path}`);
@@ -35,7 +46,7 @@ export async function syncInstagramComments(tenantId: string, now = Date.now()):
     const me = await graph<{ id?: string; user_id?: string; username?: string }>("me", accessToken, { fields: "id,user_id,username" });
     const own = new Set([accountId, me.id, me.user_id].filter(Boolean).map(String));
     const media = (await graph<{ data?: Media[] }>("me/media", accessToken, { fields: "id,caption,permalink,comments_count", limit: String(RECENT_POSTS) })).data ?? [];
-    const result = { ok: true as const, posts: media.length, counted: 0, returned: 0, added: 0 };
+    const result = { ok: true as const, posts: media.length, counted: 0, returned: 0, added: 0, skipped: { existing: 0, own: 0, old: 0, anonymous: 0 } };
 
     for (const post of media) {
       if (!post.comments_count) continue;
@@ -45,12 +56,14 @@ export async function syncInstagramComments(tenantId: string, now = Date.now()):
 
       // Oldest first, so the conversation's last message is the newest comment.
       for (const comment of [...comments].reverse()) {
-        const authorId = String(comment.from?.id || "");
+        const fromId = String(comment.from?.id || "");
         const username = comment.from?.username || comment.username;
         const receivedAt = new Date(comment.timestamp || "");
-        if (!authorId || own.has(authorId) || (me.username && username === me.username)) continue;
-        if (Number.isNaN(receivedAt.getTime()) || now - receivedAt.getTime() > RECENT_MS) continue;
-        if (await hasInstagramMessage(comment.id)) continue;
+        if ((fromId && own.has(fromId)) || (me.username && username === me.username)) { result.skipped.own += 1; continue; }
+        if (!fromId && !username) { result.skipped.anonymous += 1; continue; }
+        if (Number.isNaN(receivedAt.getTime()) || now - receivedAt.getTime() > RECENT_MS) { result.skipped.old += 1; continue; }
+        if (await hasInstagramMessage(comment.id)) { result.skipped.existing += 1; continue; }
+        const authorId = fromId || await authorByUsername(tenantId, username!);
         await storeInstagramMessage({
           instagramUserId: authorId,
           name: username,
