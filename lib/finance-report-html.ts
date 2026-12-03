@@ -73,7 +73,7 @@ ul{margin:0;padding:0;list-style:none}li{break-inside:avoid}li:before{content:"�
 <div class="card out"><span>مصروفات التشغيل</span><strong>${money(summary.expenses)}</strong></div>
 <div class="card"><span>إجمالي الإيرادات</span><strong>${money(summary.collected)}</strong></div>
 <div class="card tax"><span>ضريبة القيمة المضافة</span><strong>${money(summary.vat)}</strong></div>
-<div class="card net${loss ? " loss" : ""}"><span>${loss ? "صافي الخسارة" : "صافي الربح"}</span><strong>${money(summary.profit)}</strong></div>
+<div class="card net${loss ? " loss" : ""}"><span>${loss ? "إجمالي الخسارة" : "إجمالي الربح"}</span><strong>${money(summary.profit)}</strong></div>
 </section>
 <h2>الإيرادات</h2>
 <p>${operations}</p>
@@ -84,7 +84,7 @@ ${expenseTable}
 <h2>نتيجة الشهر</h2>
 <p>الإيرادات ${riyals(summary.collected)}، منها ضريبة القيمة المضافة ${riyals(summary.vat)}.</p>
 <p>مصروفات التشغيل ${riyals(summary.expenses)}.</p>
-<p class="result">${loss ? "صافي الخسارة" : "صافي الربح"} ${riyals(summary.profit)} بعد خصم الضريبة ومصروفات التشغيل.</p>
+<p class="result">${loss ? "إجمالي الخسارة" : "إجمالي الربح"} ${riyals(summary.profit)} بعد خصم الضريبة ومصروفات التشغيل.</p>
 ${notes.length ? `<h2>ملاحظات الشهر</h2><ul>${notes.map((note) => `<li>${note}</li>`).join("")}</ul>` : ""}
 <div class="basis"><b>أساس التقرير</b>الإيرادات حسب المدفوعات المكتملة في منصة لنكلي بتاريخ إتمامها، دون عمليات الاختبار. المصروفات حسب ما أدخله فريق لنكلي. النتيجة تقدير تشغيلي وليست قائمة مالية مدققة.</div>
 <div class="meta"><a href="/linkly-admin007/finance?month=${month}">التقارير المالية في لنكلي</a><span>${escapeHtml(generated)}</span></div>

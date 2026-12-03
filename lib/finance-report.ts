@@ -99,6 +99,37 @@ export function summarize(rows: RevenueRow[], expenses: Array<Pick<Expense, "amo
   };
 }
 
+export type Totals = { expenses: number; collected: number; vat: number; profit: number; byKind: Record<PaymentKind, number>; byVendor: Array<{ vendor: string; total: number }> };
+export type MonthTotals = Totals & { month: string };
+
+/** The sum of several months (a year, or everything). */
+export function addUp(rows: Totals[]): Totals {
+  const total = (pick: (row: Totals) => number) => sum(rows.map(pick));
+  const vendors = new Map<string, number>();
+  for (const line of rows.flatMap((row) => row.byVendor)) vendors.set(line.vendor, round2((vendors.get(line.vendor) ?? 0) + line.total));
+  return {
+    expenses: total((row) => row.expenses), collected: total((row) => row.collected), vat: total((row) => row.vat), profit: total((row) => row.profit),
+    byKind: { electronic: total((row) => row.byKind.electronic), bank: total((row) => row.byKind.bank), other: total((row) => row.byKind.other) },
+    byVendor: [...vendors].map(([vendor, amount]) => ({ vendor, total: amount })).sort((a, b) => b.total - a.total)
+  };
+}
+
+/** Every month that has a payment or an expense, newest first, with the sum of them all. */
+export function history(payments: LedgerPayment[], expenses: Array<{ month: string; amount: number; vendor?: string }>, upTo: string, noted: string[] = []): { months: MonthTotals[]; total: Totals } {
+  const paid = payments.map((payment) => parseStoredDate(payment.completedAt) ?? parseStoredDate(payment.createdAt)).filter((date): date is Date => Boolean(date)).map(monthOf);
+  const entered = new Set([...expenses.map((line) => line.month), ...noted]);
+  const months = [...new Set([...paid, ...entered])].filter((month) => month <= upTo).sort().reverse()
+    .map((month) => {
+      const own = expenses.filter((line) => line.month === month);
+      const summary = summarize(revenueRows(payments, month), own);
+      const byVendor = addUp(own.filter((line) => line.vendor).map((line) => ({ expenses: 0, collected: 0, vat: 0, profit: 0, byKind: { electronic: 0, bank: 0, other: 0 }, byVendor: [{ vendor: line.vendor!, total: line.amount }] }))).byVendor;
+      return { month, expenses: summary.expenses, collected: summary.collected, vat: summary.vat, profit: summary.profit, byKind: summary.byKind, byVendor };
+    })
+    // A month is listed when money came in, or the team wrote something for it.
+    .filter((row) => row.collected > 0 || entered.has(row.month));
+  return { months, total: addUp(months) };
+}
+
 /** Percentage change, or null when there is nothing to compare with. */
 export const changePercent = (now: number, before: number) => (before > 0 ? ((now - before) / before) * 100 : null);
 

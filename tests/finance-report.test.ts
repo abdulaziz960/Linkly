@@ -2,7 +2,7 @@ import { existsSync, unlinkSync } from "fs";
 import { join } from "path";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { changePercent, monthOf, parseAmount, paymentChannel, readMonthInput, reportFileName, revenueRows, shiftMonth, summarize, type LedgerPayment } from "../lib/finance-report";
+import { changePercent, history, monthOf, parseAmount, paymentChannel, readMonthInput, reportFileName, revenueRows, shiftMonth, summarize, type LedgerPayment } from "../lib/finance-report";
 
 const testDbPath = join(process.cwd(), "tests", ".tmp-finance.db");
 const requirePlatformAdmin = vi.fn();
@@ -49,6 +49,18 @@ describe("the monthly finance figures", () => {
       collected: 345, vat: 45, expenses: 150.3, profit: 149.7, operations: 2, clients: 2, byKind: { electronic: 115, bank: 230, other: 0 }
     });
     expect(summarize([], [{ amount: 80 }]).profit).toBe(-80);
+  });
+
+  it("totals every month that has anything in it", () => {
+    const all = history(
+      [payment({}), payment({ id: "oct", completedAt: "2026-10-03T09:00:00.000Z", totalAmount: 230, vatAmount: 30 }), payment({ id: "open", status: "قيد الانتظار", completedAt: "2026-08-01T00:00:00.000Z" })],
+      [{ month: "2026-11", amount: 40 }, { month: "2026-09", amount: 10 }, { month: "2027-05", amount: 999 }], "2026-12"
+    );
+    expect(all.months.map((row) => [row.month, row.expenses, row.collected, row.profit])).toEqual([["2026-11", 40, 115, 60], ["2026-10", 0, 230, 200], ["2026-09", 10, 0, -10]]);
+    expect(all.total).toMatchObject({ expenses: 50, collected: 345, vat: 45, profit: 250, byKind: { electronic: 345 } });
+    expect(history([], [{ month: "2026-01", amount: 5, vendor: "Resend" }, { month: "2025-12", amount: 7, vendor: "Resend" }], "2026-12").total.byVendor).toEqual([{ vendor: "Resend", total: 12 }]);
+    // A month the team only wrote a note for is on record too.
+    expect(history([], [], "2026-12", ["2026-07"]).months.map((row) => row.month)).toEqual(["2026-07"]);
   });
 
   it("names how each payment arrived", () => {
