@@ -33,7 +33,7 @@ export default function QuoteActions({ token, totalLabel, billingCycle, paymentT
   return (
     <div className="quote-actions no-print">
       <div className="quote-actions-row">
-        <div className="quote-actions-total"><b>إجمالي العرض {totalLabel} ريال</b><span>{billingCycle} · {paymentTerms}</span></div>
+        <div className="quote-actions-total"><b>إجمالي العرض {totalLabel} ريال</b><span>{[billingCycle, paymentTerms].filter(Boolean).join(" · ")}</span></div>
         <div className="quote-actions-buttons">
           <button type="button" className="qa-btn qa-bad" disabled={Boolean(busy)} onClick={() => void answer("decline")}>رفض</button>
           <button type="button" className="qa-btn" disabled={Boolean(busy)} onClick={() => setMode(mode ? "" : "changes")}>طلب تعديل</button>

@@ -1,6 +1,8 @@
 // Quotations (عروض الأسعار): the shared rules - statuses, totals and what a service suggests. No I/O here.
 // Money is kept in halalas (1 SAR = 100) so totals never drift.
 
+import { CYCLE_MONTHS, priceForCycle } from "../billing-pricing";
+
 export const QUOTE_STATUSES = ["draft", "sent", "approved", "cancelled", "needs_changes"] as const;
 export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
 
@@ -26,8 +28,52 @@ export function planOfLines(lines: Array<Pick<QuoteLineInput, "serviceId">>): { 
 }
 export const DEFAULT_VALIDITY_DAYS = 7;
 export const DEFAULT_PAYMENT_TERMS = "سداد فوري";
-export const BILLING_CYCLES = ["شهري", "سنوي"] as const;
+/** How long a quote's subscription runs: the platform's own cycles, so approval and payment activate exactly that period. */
+export const BILLING_CYCLES = ["شهري", "ربع سنوي", "نصف سنوي", "سنوي"] as const;
 export type QuoteBillingCycle = (typeof BILLING_CYCLES)[number];
+/** How a cycle is written for people. */
+export const CYCLE_LABELS: Record<QuoteBillingCycle, string> = { "شهري": "شهري", "ربع سنوي": "3 أشهر", "نصف سنوي": "6 أشهر", "سنوي": "سنوي" };
+/** The choice of a period typed as a number of months. */
+export const CUSTOM_CYCLE = "مخصص";
+export const MAX_CUSTOM_MONTHS = 36;
+
+export function monthsLabel(months: number): string {
+  if (months === 1) return "شهر";
+  if (months === 2) return "شهرين";
+  return months <= 10 ? `${months} أشهر` : `${months} شهرًا`;
+}
+
+type Period = { billingCycle: QuoteBillingCycle; customMonths?: number };
+export function quoteMonths(quote: Period): number {
+  return quote.customMonths || CYCLE_MONTHS[quote.billingCycle];
+}
+/** "شهري", "3 أشهر", "9 أشهر"... as the client and the team read it. */
+export function quoteCycleLabel(quote: Period): string {
+  return quote.customMonths ? monthsLabel(quote.customMonths) : CYCLE_LABELS[quote.billingCycle];
+}
+export function periodText(months: number): string {
+  return months === 12 ? "سنة" : monthsLabel(months);
+}
+
+/**
+ * The stored period for a typed number of months. A number the platform already sells (1, 3, 6, 12) is that cycle; any other one
+ * is kept as months on a monthly cycle, so the subscription runs that long and then continues month by month.
+ */
+export function periodOfMonths(months: number): { billingCycle: QuoteBillingCycle; customMonths: number } {
+  const cycle = BILLING_CYCLES.find((item) => CYCLE_MONTHS[item] === months);
+  return cycle ? { billingCycle: cycle, customMonths: 0 } : { billingCycle: "شهري", customMonths: months };
+}
+
+export function isQuoteBillingCycle(value: unknown): value is QuoteBillingCycle {
+  return (BILLING_CYCLES as readonly unknown[]).includes(value);
+}
+
+/** What a plan line suggests: the monthly price for each month, except a year, which keeps its published yearly price. */
+export function planLineSuggestion(planName: string, monthlyPrice: number, months: number): { priceSar: number; description: string } {
+  const priceSar = months === 12 ? priceForCycle(monthlyPrice, "سنوي") : monthlyPrice * months;
+  const lead = months === 12 ? "اشتراك سنوي" : months === 1 ? "اشتراك شهري" : `اشتراك لمدة ${monthsLabel(months)}`;
+  return { priceSar, description: `${lead} في ${planName}` };
+}
 
 export type QuoteLineInput = {
   serviceId: string;

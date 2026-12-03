@@ -44,7 +44,7 @@ export async function provisionQuoteWorkspace(quoteId: string, actor: string): P
         ownerEmail: quote.email,
         plan: plan.name,
         status: "متوقف",
-        amount: Math.round(quote.subtotalHalalas / 100),
+        amount: subscriptionPrice(quote),
         billingCycle: quote.billingCycle,
         renewalAt: todayInRiyadh(),
         adminName: `عرض سعر ${quote.number}`
@@ -65,7 +65,7 @@ export async function provisionQuoteWorkspace(quoteId: string, actor: string): P
         // (the messages come from the quote when the payment is confirmed); later renewals use the plan's allowance as usual.
         planName: plan.name, planEmployeeLimit: plan.employeeLimit, planMessageQuota: 0, billingCycle: quote.billingCycle,
         gateway: "manual", gatewayStatus: "awaiting_transfer", initiatedBy: "quote",
-        metadataJson: JSON.stringify({ kind: "quote", quoteId: quote.id, number: quote.number })
+        metadataJson: JSON.stringify({ kind: "quote", quoteId: quote.id, number: quote.number, ...(quote.customMonths ? { months: quote.customMonths } : {}) })
       }
     });
     await prisma.$executeRaw`UPDATE quotes SET payment_id = ${paymentId}, updated_at = ${new Date().toISOString()} WHERE id = ${quote.id}`;
@@ -110,6 +110,11 @@ async function linkExistingClient(quote: NonNullable<Awaited<ReturnType<typeof g
   }
 }
 
+/** The subscription's price without tax for one of its cycles. A typed number of months continues monthly, so it is the price of a month. */
+function subscriptionPrice(quote: QuoteRecord): number {
+  return Math.round(quote.subtotalHalalas / 100 / (quote.customMonths || 1));
+}
+
 async function fail(quoteId: string, message: string, status: number): Promise<StepResult> {
   await recordQuoteEvent(quoteId, "provision_failed", "النظام", message);
   return { ok: false, error: message, status };
@@ -149,7 +154,7 @@ async function finishQuotePayment(quote: QuoteRecord, actor: string, period = ""
     return { ok: true, tenantId: quote.tenantId, creditedMessages: messages };
   }
   // The payment is the total with tax, but the subscription's price (what MRR and renewals are worked from) is the price without tax.
-  await prisma.subscription.update({ where: { tenantId: quote.tenantId }, data: { amount: Math.round(quote.subtotalHalalas / 100) } });
+  await prisma.subscription.update({ where: { tenantId: quote.tenantId }, data: { amount: subscriptionPrice(quote) } });
   await recordQuoteEvent(quote.id, "payment_confirmed", actor, period);
   // The client's message balance is exactly what the quote sold, as bought credit that renewals keep.
   if (messages > 0) {

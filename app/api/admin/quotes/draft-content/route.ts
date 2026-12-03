@@ -4,6 +4,7 @@ import { isTrustedOrigin } from "../../../../../lib/origin-guard";
 import { consumeRateLimit, requestIdentifier } from "../../../../../lib/rate-limit";
 import { draftQuoteContent } from "../../../../../lib/quotes/ai";
 import { listQuoteServices } from "../../../../../lib/quotes/store";
+import { quoteCycleLabel } from "../../../../../lib/quotes/model";
 import { parseQuoteInput } from "../../../../../lib/quotes/validate";
 import { jsonError, jsonOk } from "../../../_utils/json";
 
@@ -20,6 +21,6 @@ export async function POST(request: NextRequest) {
   // Only the services and what was asked of them matter here, so a draft without customer details is still accepted.
   const parsed = parseQuoteInput({ ...(body ?? {}), customerName: typeof body?.customerName === "string" && body.customerName.trim().length >= 2 ? body.customerName : "العميل" });
   if (!parsed.ok) return jsonError(parsed.error, 400);
-  const content = await draftQuoteContent({ customerName: parsed.input.customerName, billingCycle: parsed.input.billingCycle, lines: parsed.input.lines, services: await listQuoteServices(true) });
+  const content = await draftQuoteContent({ customerName: parsed.input.customerName, billingCycle: quoteCycleLabel(parsed.input), lines: parsed.input.lines, services: await listQuoteServices(true) });
   return jsonOk(content);
 }

@@ -4,15 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  DEFAULT_PAYMENT_TERMS, DEFAULT_QUOTE_PLAN, DEFAULT_VALIDITY_DAYS, DEFAULT_VAT_RATE, PLAN_LINE_PREFIX, QUOTE_STATUS_LABELS, defaultFieldValues, formatSar, lineFromService, messagesSold, quoteTotals, sarToHalalas, todayInRiyadh, addDays,
+  CUSTOM_CYCLE, planLineSuggestion, DEFAULT_PAYMENT_TERMS, DEFAULT_QUOTE_PLAN, DEFAULT_VALIDITY_DAYS, DEFAULT_VAT_RATE, PLAN_LINE_PREFIX, QUOTE_STATUS_LABELS, defaultFieldValues, formatSar, lineFromService, messagesSold, quoteTotals, sarToHalalas, todayInRiyadh, addDays,
   type QuoteServiceDef, type QuoteStatus
 } from "../../../lib/quotes/model";
 import type { QuoteEvent, QuoteRecord } from "../../../lib/quotes/store";
-import { priceForCycle } from "../../../lib/billing-pricing";
 import type { BankDetails } from "../../../lib/quotes/bank";
 import QuoteDocument from "../../quotes/QuoteDocument";
 import QuoteAfterApproval from "./QuoteAfterApproval";
 import BankVisibility from "./BankVisibility";
+import CycleField, { monthsOf, type CycleChoice } from "./CycleField";
 import { Badge, Button, type Tone } from "../ds/primitives";
 import { Dialog, useConfirm } from "../ds/Dialog";
 import { adminRequest } from "../ds/forms";
@@ -50,7 +50,9 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
   const [vatNumber, setVatNumber] = useState(quote?.vatNumber ?? "");
   const [address, setAddress] = useState(quote?.address ?? "");
   const [logoDataUrl, setLogoDataUrl] = useState(quote?.logoDataUrl ?? "");
-  const [billingCycle, setBillingCycle] = useState<"شهري" | "سنوي">(quote?.billingCycle ?? "سنوي");
+  const [cycle, setCycle] = useState<CycleChoice>(quote?.customMonths ? CUSTOM_CYCLE : quote?.billingCycle ?? "سنوي");
+  const [customMonths, setCustomMonths] = useState(String(quote?.customMonths || 2));
+  const months = monthsOf(cycle, customMonths);
   const [validityDays, setValidityDays] = useState(String(quote?.validityDays ?? DEFAULT_VALIDITY_DAYS));
   const [eyebrow, setEyebrow] = useState(quote?.eyebrow ?? "");
   const [headline, setHeadline] = useState(quote?.headline ?? "");
@@ -88,7 +90,21 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
     const key = `${PLAN_LINE_PREFIX}${plan.name}`;
     setLines((current) => current.some((line) => line.serviceId === key)
       ? current.filter((line) => line.serviceId !== key)
-      : [...current.filter((line) => !line.serviceId.startsWith(PLAN_LINE_PREFIX)), { key: newKey(), serviceId: key, name: `اشتراك ${plan.name}`, description: `${billingCycle === "سنوي" ? "اشتراك سنوي" : "اشتراك شهري"} في ${plan.name}`, quantity: "1", priceSar: String(priceForCycle(plan.monthlyPrice, billingCycle)), vatRate: DEFAULT_VAT_RATE, fields: {} }]);
+      : [...current.filter((line) => !line.serviceId.startsWith(PLAN_LINE_PREFIX)), { key: newKey(), serviceId: key, name: `اشتراك ${plan.name}`, description: planLineSuggestion(plan.name, plan.monthlyPrice, months).description, quantity: "1", priceSar: String(planLineSuggestion(plan.name, plan.monthlyPrice, months).priceSar), vatRate: DEFAULT_VAT_RATE, fields: {} }]);
+  }
+
+  /** A plan line follows the chosen period; a price or description typed by hand stays as typed. */
+  function changePeriod(nextCycle: CycleChoice, nextCustom: string) {
+    const next = monthsOf(nextCycle, nextCustom);
+    setLines((current) => current.map((line) => {
+      const plan = plans.find((item) => line.serviceId === `${PLAN_LINE_PREFIX}${item.name}`);
+      if (!plan) return line;
+      const before = planLineSuggestion(plan.name, plan.monthlyPrice, months);
+      const after = planLineSuggestion(plan.name, plan.monthlyPrice, next);
+      return { ...line, priceSar: numberOf(line.priceSar) === before.priceSar ? String(after.priceSar) : line.priceSar, description: line.description === before.description ? after.description : line.description };
+    }));
+    setCycle(nextCycle);
+    setCustomMonths(nextCustom);
   }
 
   /** Links the quote to a client who already has a workspace (or back to a new client); the quote's client details are filled from theirs when empty. */
@@ -138,7 +154,7 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
 
   function payload() {
     return {
-      customerName, contactName, email, phone, vatNumber, address, logoDataUrl, billingCycle, validityDays: Number(validityDays) || DEFAULT_VALIDITY_DAYS, eyebrow, headline, subtitle, terms, paymentTerms, issuedOn, existingTenantId, hideBank: !showBank,
+      customerName, contactName, email, phone, vatNumber, address, logoDataUrl, billingCycle: cycle, customMonths: Number(customMonths), validityDays: Number(validityDays) || DEFAULT_VALIDITY_DAYS, eyebrow, headline, subtitle, terms, paymentTerms, issuedOn, existingTenantId, hideBank: !showBank,
       lines: lines.map((line) => ({ serviceId: line.serviceId, name: line.name, description: line.description, quantity: Math.max(1, Math.round(numberOf(line.quantity))), unitPriceHalalas: sarToHalalas(numberOf(line.priceSar)), vatRate: line.vatRate, fields: line.fields }))
     };
   }
@@ -384,7 +400,7 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
           </section>
           <section className="ds-card ds-card-pad quote-card">
             <h3>الإعدادات</h3>
-            <label className="ds-field">دورة الدفع<select className="ds-select" disabled={!editable} value={billingCycle} onChange={(event) => setBillingCycle(event.target.value === "شهري" ? "شهري" : "سنوي")}><option value="سنوي">سنوي</option><option value="شهري">شهري</option></select></label>
+            <CycleField choice={cycle} months={customMonths} disabled={!editable} onChoice={(next) => changePeriod(next, customMonths)} onMonths={(next) => changePeriod(cycle, next)} />
             <label className="ds-field">تاريخ العرض<input className="ds-input" type="date" disabled={!editable} value={issuedOn} onChange={(event) => setIssuedOn(event.target.value)} /></label>
             <label className="ds-field">صلاحية العرض (أيام)<input className="ds-input" inputMode="numeric" disabled={!editable} value={validityDays} onChange={(event) => setValidityDays(event.target.value)} /></label>
             <label className="ds-field">شروط السداد<input className="ds-input" disabled={!editable} value={paymentTerms} onChange={(event) => setPaymentTerms(event.target.value)} /></label>

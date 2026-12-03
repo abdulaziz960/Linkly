@@ -94,6 +94,8 @@ test("an admin writes a quotation, sends it, and the client approves it from the
   await expect(client.locator(".qd")).toBeVisible();
   await expect(client.locator(".qd-total-value")).toContainText("29,325");
   await expect(client.locator(".qd-cards")).toContainText("ELECT");
+  await expect(client.locator(".quote-actions-total span")).toHaveText("سنوي · سداد فوري");
+  if (shots) await client.locator(".quote-actions").screenshot({ path: `${shots}/client-actions.png` });
   if (shots) await client.screenshot({ path: `${shots}/client-page.png`, fullPage: true });
   client.once("dialog", (dialog) => void dialog.accept());
   await client.getByRole("button", { name: "اعتماد العرض" }).click();
@@ -152,6 +154,14 @@ test("a quote for a client who already has a workspace is recorded as approved a
   await expect(page.locator(".quote-total")).toContainText("29,325");
   await expect(page.getByRole("button", { name: /باقة اختبار المتصفح/ })).toHaveCount(0); // no plan lines for an existing client
 
+  // Any number of months can be typed.
+  await page.getByLabel("مدة الاشتراك").selectOption({ label: "مخصص (أحدد عدد الأشهر)" });
+  await page.getByLabel("عدد الأشهر", { exact: true }).fill("9");
+  if (shots) await page.getByLabel("مدة الاشتراك").locator("xpath=ancestor::section[1]").screenshot({ path: `${shots}/cycle-custom.png` });
+  // The client takes the service for three months.
+  await page.getByLabel("مدة الاشتراك").selectOption({ label: "3 أشهر" });
+  if (shots) await page.getByLabel("مدة الاشتراك").locator("xpath=ancestor::section[1]").screenshot({ path: `${shots}/cycle-setting.png` });
+
   // This one quote does not show the bank details: the preview has none, and the choice is kept with the quote.
   const bankSwitch = page.getByRole("switch", { name: "إظهار البيانات البنكية" });
   await expect(bankSwitch).toBeChecked();
@@ -167,6 +177,7 @@ test("a quote for a client who already has a workspace is recorded as approved a
   await expect(page).toHaveURL(/quotes\/(?!new)[^/]+$/);
   await page.reload();
   await expect(bankSwitch).not.toBeChecked();
+  await expect(page.getByLabel("مدة الاشتراك")).toHaveValue("ربع سنوي");
 
   await page.getByRole("button", { name: /تسجيل كمعتمد/ }).click();
   await page.getByRole("dialog", { name: "تسجيل اعتماد العميل؟" }).getByRole("button", { name: "تسجيل الاعتماد" }).click();

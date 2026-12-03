@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getBankDetails } from "../../../lib/quotes/bank-store";
-import { formatSar, isExpired, quotePayPath } from "../../../lib/quotes/model";
+import { quoteCycleLabel, formatSar, isExpired, quotePayPath } from "../../../lib/quotes/model";
 import { getQuoteByToken } from "../../../lib/quotes/store";
 import QuoteDocument from "../../quotes/QuoteDocument";
 import QuoteActions from "./QuoteActions";
@@ -44,7 +44,7 @@ export default async function PublicQuotePage({ params }: { params: Promise<{ to
       {quote.status === "approved" && quote.paymentId && !quote.paidAt ? <div className="quote-page-paylink no-print"><Link href={quotePayPath(quote.token)}>ادفع الآن · {formatSar(quote.totalHalalas)} ريال</Link></div> : null}
       <QuoteDocument quote={{ ...quote, status: quote.status }} bank={quote.hideBank ? undefined : await getBankDetails()} />
       {quote.status === "sent" && !expired ? (
-        <QuoteActions token={quote.token} totalLabel={formatSar(quote.totalHalalas)} billingCycle={quote.billingCycle} paymentTerms={quote.paymentTerms} />
+        <QuoteActions token={quote.token} totalLabel={formatSar(quote.totalHalalas)} billingCycle={quoteCycleLabel(quote)} paymentTerms={quote.paymentTerms} />
       ) : null}
       <div className="quote-page-tools no-print"><PrintButton /></div>
     </main>

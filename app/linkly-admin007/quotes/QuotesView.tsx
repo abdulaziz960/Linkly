@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { QUOTE_STATUSES, QUOTE_STATUS_LABELS, formatSar, type QuoteStatus } from "../../../lib/quotes/model";
+import { quoteCycleLabel, QUOTE_STATUSES, QUOTE_STATUS_LABELS, formatSar, type QuoteStatus } from "../../../lib/quotes/model";
 import type { listQuotes } from "../../../lib/quotes/store";
 import { Badge, EmptyState, LinkButton, Section, Segmented, type Tone } from "../ds/primitives";
 import Icon from "../ds/Icon";
@@ -51,7 +51,7 @@ export default function QuotesView({ quotes }: { quotes: Row[] }) {
                   <td data-cell="main"><Link href={`/linkly-admin007/quotes/${quote.id}`}><strong dir="ltr">{quote.number}</strong></Link></td>
                   <td data-label="العميل"><div className="ds-cell-stack"><strong>{quote.customerName}</strong><small>{quote.email || "—"}</small></div></td>
                   <td data-label="الخدمات">{quote.source === "uploaded" ? <><Badge tone="info" dot={false}>مرفوع</Badge> {quote.reference}</> : quote.lineNames.join(" · ")}</td>
-                  <td data-label="الدورة">{quote.billingCycle}</td>
+                  <td data-label="الدورة">{quoteCycleLabel(quote)}</td>
                   <td data-label="الإجمالي"><strong>{formatSar(quote.totalHalalas)}</strong> ر.س</td>
                   <td data-label="الحالة"><span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><Badge tone={TONES[quote.status]}>{QUOTE_STATUS_LABELS[quote.status]}</Badge>{quote.status === "approved" ? (quote.paidAt ? <Badge tone="success" dot={false}>مدفوع</Badge> : <Badge tone="warning" dot={false}>بانتظار الدفع</Badge>) : null}</span></td>
                   <td data-label="آخر تحديث">{new Date(quote.updatedAt).toLocaleString("ar-SA-u-nu-latn", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" })}</td>

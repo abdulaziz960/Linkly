@@ -109,12 +109,14 @@ export function computeSubscriptionPeriod(input: {
   currentRenewalAt?: string;
   stagedPlanName?: string;
   billingCycle?: BillingCycle;
+  /** A period agreed as a number of months (a quotation), instead of the cycle's own length. */
+  months?: number;
 }) {
   const currentPaidThrough = input.currentRenewalAt ? new Date(input.currentRenewalAt) : null;
   const samePlan = !input.stagedPlanName || input.stagedPlanName === input.currentPlan;
   const stillPaidUp = input.currentStatus === "نشط" && currentPaidThrough !== null && Number.isFinite(currentPaidThrough.getTime()) && currentPaidThrough.getTime() > input.now.getTime();
   const periodStart = samePlan && stillPaidUp && currentPaidThrough ? currentPaidThrough : input.now;
-  const periodEnd = addMonths(periodStart, SUBSCRIPTION_PERIOD_MONTHS[input.billingCycle ?? "شهري"]);
+  const periodEnd = addMonths(periodStart, input.months || SUBSCRIPTION_PERIOD_MONTHS[input.billingCycle ?? "شهري"]);
   return { periodStart: isoDate(periodStart), periodEnd: isoDate(periodEnd), extendedFromCurrent: periodStart !== input.now };
 }
 
@@ -318,6 +320,15 @@ export async function getInvoiceForTenant(tenantId: string, invoiceId: string) {
   return null;
 }
 
+function quotedMonths(metadataJson: string | null | undefined): number {
+  try {
+    const months = Number((JSON.parse(metadataJson || "{}") as { months?: unknown }).months);
+    return Number.isInteger(months) && months > 0 ? months : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Marks a subscription payment as completed and applies its staged plan to
  * the tenant's live subscription - the ONLY place upgraded benefits
@@ -334,6 +345,10 @@ export async function applyConfirmedSubscriptionPayment(paymentId: string, detai
 
   const billingCycle: BillingCycle = isBillingCycle(payment.billingCycle) ? payment.billingCycle : "شهري";
 
+  // A quotation may agree a period of any number of months; its payment says so.
+  const agreedMonths = payment.initiatedBy === "quote" ? quotedMonths(payment.metadataJson) : 0;
+  const paidMonths = agreedMonths || CYCLE_MONTHS[billingCycle];
+
   const result = await prisma.$transaction(async (tx) => {
     const existing = await tx.subscription.findUnique({ where: { tenantId: payment.tenantId } });
     const nowDate = new Date();
@@ -344,7 +359,8 @@ export async function applyConfirmedSubscriptionPayment(paymentId: string, detai
       currentPlan: existing?.plan,
       currentRenewalAt: existing?.renewalAt,
       stagedPlanName: payment.planName,
-      billingCycle
+      billingCycle,
+      months: agreedMonths
     });
 
     const claimed = await tx.subscriptionPayment.updateMany({
@@ -448,7 +464,7 @@ export async function applyConfirmedSubscriptionPayment(paymentId: string, detai
     if (payment.planName && !isViewLockedForPlan(payment.planName, "campaigns")) {
       const creditMessages = isUnlimitedMessageQuota(payment.planMessageQuota)
         ? UNLIMITED_MESSAGE_CREDIT
-        : payment.planMessageQuota * CYCLE_MONTHS[billingCycle];
+        : payment.planMessageQuota * paidMonths;
       if (creditMessages > 0) {
         // The plan's allowance replaces what was left of the last one; credit that was bought or added by hand stays (lib/message-credit.ts).
         const bought = await boughtEver(tx, payment.tenantId, "whatsapp");
@@ -467,7 +483,7 @@ export async function applyConfirmedSubscriptionPayment(paymentId: string, detai
     }
 
     const paidPlanRow = payment.planName ? await tx.plan.findUnique({ where: { name: payment.planName }, select: { emailQuota: true } }) : null;
-    const emailCredits = payment.planName ? emailPromotionCreditsForPlan(payment.planName, paidPlanRow?.emailQuota) * CYCLE_MONTHS[billingCycle] : 0;
+    const emailCredits = payment.planName ? emailPromotionCreditsForPlan(payment.planName, paidPlanRow?.emailQuota) * paidMonths : 0;
     if (emailCredits > 0) {
       const boughtEmail = await boughtEver(tx, payment.tenantId, "email");
       await updateCredit({

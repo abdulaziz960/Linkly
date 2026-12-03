@@ -8,6 +8,7 @@ import { Button } from "../ds/primitives";
 import { adminRequest } from "../ds/forms";
 import { useToast } from "../ds/Toast";
 import BankVisibility from "./BankVisibility";
+import CycleField, { type CycleChoice } from "./CycleField";
 
 type Client = { tenantId: string; companyName: string; ownerEmail: string };
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
@@ -28,7 +29,8 @@ export default function QuoteUploadForm() {
   const [subtotal, setSubtotal] = useState("");
   const [vatRate, setVatRate] = useState("15");
   const [messages, setMessages] = useState("");
-  const [billingCycle, setBillingCycle] = useState("سنوي");
+  const [billingCycle, setBillingCycle] = useState<CycleChoice>("سنوي");
+  const [customMonths, setCustomMonths] = useState("2");
   const [showBank, setShowBank] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -63,7 +65,7 @@ export default function QuoteUploadForm() {
     if (!file) { setError("اختر ملف العرض (PDF)"); return; }
     const form = new FormData();
     form.set("file", file);
-    for (const [key, value] of Object.entries({ customerName, contactName, email, vatNumber, reference, issuedOn, subtotalSar: subtotal, vatRate, messages, billingCycle, existingTenantId, hideBank: showBank ? "" : "1" })) form.set(key, value);
+    for (const [key, value] of Object.entries({ customerName, contactName, email, vatNumber, reference, issuedOn, subtotalSar: subtotal, vatRate, messages, billingCycle, customMonths, existingTenantId, hideBank: showBank ? "" : "1" })) form.set(key, value);
     setBusy(true);
     try {
       const response = await fetch("/api/admin/quotes/upload", { method: "POST", body: form });
@@ -117,7 +119,7 @@ export default function QuoteUploadForm() {
               <label className="ds-field">المبلغ دون الضريبة (ر.س)<input className="ds-input" inputMode="decimal" value={subtotal} onChange={(event) => setSubtotal(event.target.value)} /></label>
               <label className="ds-field">الضريبة<select className="ds-select" value={vatRate} onChange={(event) => setVatRate(event.target.value)}><option value="15">15%</option><option value="0">0%</option></select></label>
               <label className="ds-field">عدد الرسائل في العرض (تُضاف لرصيده عند تأكيد الدفع)<input className="ds-input" inputMode="numeric" value={messages} onChange={(event) => setMessages(event.target.value)} /></label>
-              {existingTenantId ? null : <label className="ds-field">دورة الدفع<select className="ds-select" value={billingCycle} onChange={(event) => setBillingCycle(event.target.value)}><option value="سنوي">سنوي</option><option value="شهري">شهري</option></select></label>}
+              {existingTenantId ? null : <CycleField choice={billingCycle} months={customMonths} onChoice={setBillingCycle} onMonths={setCustomMonths} />}
             </div>
           </section>
         </div>

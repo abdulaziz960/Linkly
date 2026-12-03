@@ -2,8 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { prisma } from "../prisma";
 import {
   DEFAULT_QUOTE_SERVICES, DEFAULT_VALIDITY_DAYS, DEFAULT_VAT_RATE, QUOTE_STATUSES, addDays, adminCanMove, clientCanAnswer,
-  formatQuoteNumber, quoteTotals, statusAfterClientAnswer, todayInRiyadh,
-  type ClientAnswer, type QuoteLineInput, type QuoteServiceDef, type QuoteStatus, type ServiceField
+  formatQuoteNumber, isQuoteBillingCycle, quoteTotals, statusAfterClientAnswer, todayInRiyadh,
+  type ClientAnswer, type QuoteBillingCycle, type QuoteLineInput, type QuoteServiceDef, type QuoteStatus, type ServiceField
 } from "./model";
 
 // Quotations live in their own tables, created the first time they are used (the same way the workspaces tables are), with
@@ -30,7 +30,7 @@ export function ensureQuotesSchema(): Promise<void> {
       created_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     )`);
     // A table made before the workspace columns existed gets them; the statement fails harmlessly when they are already there.
-    for (const column of ["plan_name", "tenant_id", "linked_existing", "source", "reference", "file_name", "payment_id", "provisioned_at", "paid_at", "hide_bank"]) {
+    for (const column of ["plan_name", "tenant_id", "linked_existing", "source", "reference", "file_name", "payment_id", "provisioned_at", "paid_at", "hide_bank", "custom_months"]) {
       await prisma.$executeRawUnsafe(`ALTER TABLE quotes ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`).catch(() => undefined);
     }
     await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS quotes_number_key ON quotes(number)`);
@@ -63,7 +63,9 @@ export function ensureQuotesSchema(): Promise<void> {
 
 export type QuoteInput = {
   customerName: string; contactName: string; email: string; phone: string; vatNumber: string; address: string; logoDataUrl: string;
-  billingCycle: "شهري" | "سنوي"; validityDays: number; eyebrow: string; headline: string; subtitle: string; terms: string[];
+  billingCycle: QuoteBillingCycle;
+  /** A period typed as months (not one of the platform cycles); 0 when the cycle says it. */
+  customMonths: number; validityDays: number; eyebrow: string; headline: string; subtitle: string; terms: string[];
   paymentTerms: string; salesperson: string; planName: string;
   /** An existing client's workspace the quote is for (nothing new is made; the payment is recorded on it). */
   existingTenantId: string;
@@ -90,7 +92,7 @@ type QuoteRow = {
   id: string; number: string; status: string; token: string; customer_name: string; contact_name: string; email: string; phone: string; vat_number: string;
   address: string; logo_data_url: string; billing_cycle: string; validity_days: number; eyebrow: string; headline: string; subtitle: string; terms_json: string;
   payment_terms: string; salesperson: string; issued_on: string; valid_until: string; subtotal_halalas: number; vat_halalas: number; total_halalas: number;
-  change_note: string; sent_at: string; decided_at: string; plan_name: string; tenant_id: string; linked_existing: string; source: string; reference: string; file_name: string; payment_id: string; provisioned_at: string; paid_at: string; hide_bank: string;
+  change_note: string; sent_at: string; decided_at: string; plan_name: string; tenant_id: string; linked_existing: string; source: string; reference: string; file_name: string; payment_id: string; provisioned_at: string; paid_at: string; hide_bank: string; custom_months: string;
   created_by: string; created_at: string; updated_at: string;
 };
 type LineRow = { id: string; quote_id: string; position: number; service_id: string; name: string; description: string; quantity: number; unit_price_halalas: number; vat_rate: number; fields_json: string };
@@ -103,11 +105,11 @@ function rowToQuote(row: QuoteRow, lines: LineRow[]): QuoteRecord {
   return {
     id: row.id, number: row.number, status: (QUOTE_STATUSES as readonly string[]).includes(row.status) ? (row.status as QuoteStatus) : "draft", token: row.token,
     customerName: row.customer_name, contactName: row.contact_name, email: row.email, phone: row.phone, vatNumber: row.vat_number, address: row.address,
-    logoDataUrl: row.logo_data_url, billingCycle: row.billing_cycle === "سنوي" ? "سنوي" : "شهري", validityDays: Number(row.validity_days), eyebrow: row.eyebrow,
+    logoDataUrl: row.logo_data_url, billingCycle: isQuoteBillingCycle(row.billing_cycle) ? row.billing_cycle : "شهري", validityDays: Number(row.validity_days), eyebrow: row.eyebrow,
     headline: row.headline, subtitle: row.subtitle, terms: parseJson<string[]>(row.terms_json, []), paymentTerms: row.payment_terms, salesperson: row.salesperson,
     issuedOn: row.issued_on, validUntil: row.valid_until, subtotalHalalas: Number(row.subtotal_halalas), vatHalalas: Number(row.vat_halalas), totalHalalas: Number(row.total_halalas),
     changeNote: row.change_note, sentAt: row.sent_at, decidedAt: row.decided_at, planName: row.plan_name ?? "", tenantId: row.tenant_id ?? "", existingTenantId: row.linked_existing === "1" ? (row.tenant_id ?? "") : "", linkedExisting: row.linked_existing === "1", source: row.source === "uploaded" ? "uploaded" : "generated", reference: row.reference ?? "", fileName: row.file_name ?? "", paymentId: row.payment_id ?? "",
-    hideBank: row.hide_bank === "1", provisionedAt: row.provisioned_at ?? "", paidAt: row.paid_at ?? "", createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at,
+    hideBank: row.hide_bank === "1", customMonths: Number(row.custom_months) || 0, provisionedAt: row.provisioned_at ?? "", paidAt: row.paid_at ?? "", createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at,
     lines: lines.sort((a, b) => a.position - b.position).map((line) => ({
       serviceId: line.service_id, name: line.name, description: line.description, quantity: Number(line.quantity), unitPriceHalalas: Number(line.unit_price_halalas),
       vatRate: Number(line.vat_rate), fields: parseJson<Record<string, string>>(line.fields_json, {})
@@ -190,10 +192,10 @@ export async function createQuote(input: QuoteInput, actor: string): Promise<Quo
     try {
       const number = await nextNumber();
       await prisma.$executeRaw`INSERT INTO quotes (id, number, status, token, customer_name, contact_name, email, phone, vat_number, address, logo_data_url, billing_cycle, validity_days,
-        eyebrow, headline, subtitle, terms_json, payment_terms, salesperson, plan_name, tenant_id, linked_existing, issued_on, valid_until, subtotal_halalas, vat_halalas, total_halalas, hide_bank, created_by, created_at, updated_at)
+        eyebrow, headline, subtitle, terms_json, payment_terms, salesperson, plan_name, tenant_id, linked_existing, issued_on, valid_until, subtotal_halalas, vat_halalas, total_halalas, hide_bank, custom_months, created_by, created_at, updated_at)
         VALUES (${id}, ${number}, 'draft', '', ${input.customerName}, ${input.contactName}, ${input.email}, ${input.phone}, ${input.vatNumber}, ${input.address}, ${input.logoDataUrl}, ${input.billingCycle}, ${input.validityDays},
         ${input.eyebrow}, ${input.headline}, ${input.subtitle}, ${JSON.stringify(input.terms)}, ${input.paymentTerms}, ${input.salesperson}, ${input.planName}, ${input.existingTenantId}, ${input.existingTenantId ? "1" : ""}, ${issuedOn}, ${addDays(issuedOn, input.validityDays)},
-        ${totals.subtotalHalalas}, ${totals.vatHalalas}, ${totals.totalHalalas}, ${input.hideBank ? "1" : ""}, ${actor}, ${now}, ${now})`;
+        ${totals.subtotalHalalas}, ${totals.vatHalalas}, ${totals.totalHalalas}, ${input.hideBank ? "1" : ""}, ${input.customMonths ? String(input.customMonths) : ""}, ${actor}, ${now}, ${now})`;
       await insertLines(id, input.lines);
       await recordQuoteEvent(id, "created", actor);
       return (await getQuote(id))!;
@@ -251,7 +253,7 @@ export async function updateQuote(id: string, input: QuoteInput, actor: string):
     vat_number = ${input.vatNumber}, address = ${input.address}, logo_data_url = ${input.logoDataUrl}, billing_cycle = ${input.billingCycle}, validity_days = ${input.validityDays},
     eyebrow = ${input.eyebrow}, headline = ${input.headline}, subtitle = ${input.subtitle}, terms_json = ${JSON.stringify(input.terms)}, payment_terms = ${input.paymentTerms}, issued_on = ${issuedOn},
     salesperson = ${input.salesperson}, plan_name = ${input.planName}, tenant_id = ${input.existingTenantId}, linked_existing = ${input.existingTenantId ? "1" : ""}, valid_until = ${validUntil}, subtotal_halalas = ${totals.subtotalHalalas}, vat_halalas = ${totals.vatHalalas}, total_halalas = ${totals.totalHalalas},
-    hide_bank = ${input.hideBank ? "1" : ""}, updated_at = ${new Date().toISOString()} WHERE id = ${id}`;
+    hide_bank = ${input.hideBank ? "1" : ""}, custom_months = ${input.customMonths ? String(input.customMonths) : ""}, updated_at = ${new Date().toISOString()} WHERE id = ${id}`;
   await prisma.$executeRaw`DELETE FROM quote_lines WHERE quote_id = ${id}`;
   await insertLines(id, input.lines);
   await recordQuoteEvent(id, "edited", actor);

@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
 
   const parsed = parseQuoteInput({
     customerName: field(form, "customerName"), contactName: field(form, "contactName"), email: field(form, "email"), vatNumber: field(form, "vatNumber"),
-    billingCycle: field(form, "billingCycle"), issuedOn: field(form, "issuedOn"), paymentTerms: "", existingTenantId, hideBank: field(form, "hideBank") === "1",
+    billingCycle: field(form, "billingCycle"), customMonths: field(form, "customMonths"), issuedOn: field(form, "issuedOn"), paymentTerms: "", existingTenantId, hideBank: field(form, "hideBank") === "1",
     lines: [{
       serviceId: "", name: reference ? `عرض سعر ${reference}` : "عرض سعر مرفوع", description: "عرض جاهز (PDF)", quantity: 1, unitPriceSar: subtotalSar,
       vatRate: field(form, "vatRate") === "0" ? 0 : 15, fields: messages > 0 ? { messages: String(messages) } : {}

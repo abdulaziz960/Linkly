@@ -549,3 +549,44 @@ describe("the bank details on one quote", () => {
     expect(updated.ok && updated.quote.hideBank).toBe(false);
   });
 });
+
+describe("a quote for some months", () => {
+  it("keeps a three-month period, and a plan line suggests three months of the monthly price", async () => {
+    const { parseQuoteInput } = await import("../lib/quotes/validate");
+    const { createQuote, getQuote } = await import("../lib/quotes/store");
+    const { planLineSuggestion } = await import("../lib/quotes/model");
+    const parsed = parseQuoteInput({ customerName: "عميل ثلاثة أشهر", billingCycle: "ربع سنوي", lines: [{ name: "خدمة", quantity: 1, unitPriceSar: 100 }] });
+    if (!parsed.ok) throw new Error("input rejected");
+    const quote = await createQuote(parsed.input, "مدير");
+    expect((await getQuote(quote.id))?.billingCycle).toBe("ربع سنوي");
+    expect(planLineSuggestion("باقة", 500, 3)).toEqual({ priceSar: 1500, description: "اشتراك لمدة 3 أشهر في باقة" });
+    expect(planLineSuggestion("باقة", 500, 6).priceSar).toBe(3000);
+    expect(planLineSuggestion("باقة", 500, 1).priceSar).toBe(500);
+  });
+
+  it("takes any typed number of months, and runs the subscription that long", async () => {
+    const { parseQuoteInput } = await import("../lib/quotes/validate");
+    const { createQuote, getQuote } = await import("../lib/quotes/store");
+    const { quoteCycleLabel } = await import("../lib/quotes/model");
+    const { computeSubscriptionPeriod } = await import("../lib/subscriptions");
+    const body = { customerName: "عميل مدة مخصصة", billingCycle: "مخصص", lines: [{ name: "خدمة", quantity: 1, unitPriceSar: 900 }] };
+    const nine = parseQuoteInput({ ...body, customMonths: 9 });
+    if (!nine.ok) throw new Error(nine.error);
+    const quote = (await getQuote((await createQuote(nine.input, "مدير")).id))!;
+    expect(quote).toMatchObject({ billingCycle: "شهري", customMonths: 9 });
+    expect(quoteCycleLabel(quote)).toBe("9 أشهر");
+    expect(parseQuoteInput({ ...body, customMonths: 3 })).toMatchObject({ ok: true, input: { billingCycle: "ربع سنوي", customMonths: 0 } });
+    for (const bad of [0, 37, 2.5, "x"]) expect(parseQuoteInput({ ...body, customMonths: bad }).ok).toBe(false);
+    expect(computeSubscriptionPeriod({ now: new Date("2026-01-10T00:00:00Z"), billingCycle: "شهري", months: 9 })).toMatchObject({ periodStart: "2026-01-10", periodEnd: "2026-10-10" });
+
+    const { applyConfirmedSubscriptionPayment } = await import("../lib/subscriptions");
+    const { ensureSchema } = await import("../lib/database");
+    const { prisma } = await import("../lib/prisma");
+    await ensureSchema();
+    await prisma.subscriptionPayment.create({ data: { id: "sub-pay-nine-months", tenantId: "tenant-nine", amount: 1035, status: "قيد الانتظار", createdAt: new Date().toISOString(), billingCycle: "شهري", initiatedBy: "quote", metadataJson: JSON.stringify({ kind: "quote", months: 9 }) } });
+    const paid = await applyConfirmedSubscriptionPayment("sub-pay-nine-months", { gateway: "manual" });
+    const expected = new Date(`${paid.periodStart}T00:00:00Z`);
+    expected.setUTCMonth(expected.getUTCMonth() + 9);
+    expect(paid).toMatchObject({ activated: true, periodEnd: expected.toISOString().slice(0, 10) });
+  });
+});

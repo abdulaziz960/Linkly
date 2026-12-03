@@ -1,5 +1,5 @@
 import { isValidEmail } from "../validation";
-import { BILLING_CYCLES, DEFAULT_PAYMENT_TERMS, DEFAULT_VALIDITY_DAYS, DEFAULT_VAT_RATE, planOfLines, sarToHalalas, type QuoteLineInput } from "./model";
+import { CUSTOM_CYCLE, MAX_CUSTOM_MONTHS, isQuoteBillingCycle, periodOfMonths, DEFAULT_PAYMENT_TERMS, DEFAULT_VALIDITY_DAYS, DEFAULT_VAT_RATE, planOfLines, sarToHalalas, type QuoteLineInput } from "./model";
 import type { QuoteInput } from "./store";
 
 const MAX_LOGO_BYTES = 400_000;
@@ -21,7 +21,13 @@ export function parseQuoteInput(body: unknown, options: { forSending?: boolean }
   const logoDataUrl = typeof raw.logoDataUrl === "string" ? raw.logoDataUrl.trim() : "";
   if (logoDataUrl && (!LOGO_PATTERN.test(logoDataUrl) || logoDataUrl.length > MAX_LOGO_BYTES * 1.4)) return { ok: false, error: "شعار العميل غير صالح (PNG أو JPG أو WebP أو SVG حتى 400 كيلوبايت)" };
 
-  const billingCycle = (BILLING_CYCLES as readonly string[]).includes(String(raw.billingCycle)) ? (raw.billingCycle as "شهري" | "سنوي") : "شهري";
+  let billingCycle = isQuoteBillingCycle(raw.billingCycle) ? raw.billingCycle : "شهري";
+  let customMonths = 0;
+  if (raw.billingCycle === CUSTOM_CYCLE) {
+    const months = Number(raw.customMonths);
+    if (!Number.isInteger(months) || months < 1 || months > MAX_CUSTOM_MONTHS) return { ok: false, error: `اكتب عدد الأشهر من 1 إلى ${MAX_CUSTOM_MONTHS}` };
+    ({ billingCycle, customMonths } = periodOfMonths(months));
+  }
   const validityDays = Math.min(60, Math.max(1, Math.round(Number(raw.validityDays) || DEFAULT_VALIDITY_DAYS)));
 
   if (!Array.isArray(raw.lines) || !raw.lines.length) return { ok: false, error: "أضف خدمة واحدة على الأقل" };
@@ -53,7 +59,7 @@ export function parseQuoteInput(body: unknown, options: { forSending?: boolean }
     ok: true,
     input: {
       customerName, contactName: text(raw.contactName, 120), email, phone: text(raw.phone, 40), vatNumber: text(raw.vatNumber, 30), address: text(raw.address, 300), logoDataUrl,
-      billingCycle, validityDays, eyebrow: text(raw.eyebrow, 100), headline: text(raw.headline, 140), subtitle: text(raw.subtitle, 300), terms,
+      billingCycle, customMonths, validityDays, eyebrow: text(raw.eyebrow, 100), headline: text(raw.headline, 140), subtitle: text(raw.subtitle, 300), terms,
       paymentTerms: typeof raw.paymentTerms === "string" ? text(raw.paymentTerms, 120) : DEFAULT_PAYMENT_TERMS, salesperson: text(raw.salesperson, 80), planName: plan.planName, hideBank: raw.hideBank === true, existingTenantId: text(raw.existingTenantId, 80), issuedOn: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.issuedOn ?? "")) ? String(raw.issuedOn) : "", lines
     }
   };
