@@ -26,7 +26,10 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "الإيرادات",
-    items: [{ href: `${BASE}/payments`, label: "المدفوعات", icon: "card" }]
+    items: [
+      { href: `${BASE}/payments`, label: "المدفوعات", icon: "card" },
+      { href: `${BASE}/finance`, label: "التقارير المالية", icon: "wallet" }
+    ]
   },
   {
     label: "التشغيل",

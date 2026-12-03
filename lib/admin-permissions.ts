@@ -49,6 +49,7 @@ const PATH_RULES: [string, AdminPermission | AdminPermission[]][] = [
   [`${BASE}/usage`, ["clients", "tech"]],
   [`${BASE}/storage`, ["clients", "tech"]],
   [`${BASE}/payments`, "billing"],
+  [`${BASE}/finance`, "billing"],
   [`${BASE}/plans`, "billing"],
   [`${BASE}/discount-codes`, "billing"],
   [`${BASE}/support`, "support"],

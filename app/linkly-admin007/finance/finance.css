@@ -1,0 +1,28 @@
+.fin-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.fin-month { display: grid; gap: 4px; font-size: 13px; color: var(--ds-text-muted); }
+.fin-month select { min-width: 200px; }
+.fin-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.fin-table td { vertical-align: middle; }
+.fin-note { min-width: 220px; }
+.fin-note input { width: 100%; }
+.fin-tag { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; white-space: nowrap; background: var(--ds-surface-sunken); color: var(--ds-text-muted); }
+.fin-tag[data-kind="electronic"] { background: var(--ds-info-soft); color: var(--ds-info); }
+.fin-tag[data-kind="bank"] { background: var(--ds-success-soft); color: var(--ds-success); }
+.fin-expenses { display: grid; gap: 10px; }
+.fin-expense { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(180px, 1.6fr) 150px 40px; gap: 10px; align-items: end; padding: 12px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius); background: var(--ds-surface); }
+.fin-expense label { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--ds-text-muted); }
+.fin-expense input { width: 100%; }
+.fin-expense input[aria-invalid="true"] { border-color: var(--ds-danger); }
+.fin-remove { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-sm); background: transparent; color: var(--ds-text-muted); cursor: pointer; }
+.fin-remove:hover { color: var(--ds-danger); border-color: var(--ds-danger); }
+.fin-expenses-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
+.fin-expenses-foot p { margin: 0; } .fin-expenses-foot b { font-size: 18px; }
+.fin-textarea { width: 100%; height: auto; padding-block: 10px; resize: vertical; }
+.fin-save { position: sticky; bottom: 12px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius); background: var(--ds-surface-raised); box-shadow: var(--ds-shadow); color: var(--ds-text-muted); }
+.fin-save p { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ds-danger); font-weight: 700; }
+@media (max-width: 720px) {
+  .fin-expense { grid-template-columns: 1fr 40px; }
+  .fin-expense label { grid-column: 1 / -1; }
+  .fin-expense label:nth-of-type(3) { grid-column: 1; }
+}

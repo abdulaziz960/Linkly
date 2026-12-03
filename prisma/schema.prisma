@@ -1563,6 +1563,39 @@ model AdminHiddenClient {
   @@map("admin_hidden_clients")
 }
 
+// The platform's own monthly books (see lib/finance-store.ts). `month` is "YYYY-MM"; amounts are in halalas.
+model FinanceExpense {
+  id            String @id
+  month         String
+  vendor        String
+  usage         String @default("")
+  amountHalalas Int    @default(0) @map("amount_halalas")
+  position      Int    @default(0)
+  updatedAt     String @map("updated_at")
+  updatedBy     String @default("") @map("updated_by")
+
+  @@index([month])
+  @@map("finance_expenses")
+}
+
+model FinancePaymentNote {
+  paymentId String @id @map("payment_id")
+  note      String
+  updatedAt String @map("updated_at")
+  updatedBy String @default("") @map("updated_by")
+
+  @@map("finance_payment_notes")
+}
+
+model FinanceMonthNote {
+  month     String @id
+  note      String
+  updatedAt String @map("updated_at")
+  updatedBy String @default("") @map("updated_by")
+
+  @@map("finance_month_notes")
+}
+
 // How the platform team classifies a client (see lib/admin-client-groups.ts).
 model AdminClientGroup {
   tenantId    String @id @map("tenant_id")
