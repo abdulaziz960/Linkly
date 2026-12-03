@@ -88,13 +88,30 @@ test("an admin writes a quotation, sends it, and the client approves it from the
   await page.getByRole("dialog", { name: "تم إرسال العرض" }).getByRole("button", { name: "تمام" }).click();
   await expect(page.locator(".ds-badge", { hasText: "مُرسل" }).first()).toBeVisible();
 
+  // A sent quote can still be edited: it is saved in place and the client sees the change on the same link.
+  const stale = await browser.newPage();
+  await stale.goto(link);
+  await page.getByRole("button", { name: "تعديل العرض", exact: true }).click();
+  await page.getByLabel("مدة الاشتراك").selectOption({ label: "3 أشهر" });
+  if (shots) await page.screenshot({ path: `${shots}/sent-editing.png` });
+  await page.getByRole("button", { name: /حفظ التعديلات/ }).click();
+  await page.getByRole("dialog", { name: "حفظ التعديلات؟" }).getByRole("button", { name: "حفظ التعديلات" }).click();
+  await expect(page.getByText("عُدّل العرض بعد الإرسال")).toBeVisible();
+  await expect(page.locator(".ds-badge", { hasText: "مُرسل" }).first()).toBeVisible();
+  // A page opened before the change cannot approve what it does not show.
+  stale.once("dialog", (dialog) => void dialog.accept());
+  await stale.getByRole("button", { name: "اعتماد العرض" }).click();
+  await expect(stale.getByText(/حدّثنا هذا العرض/)).toBeVisible();
+  await expect(stale.locator(".quote-actions-total span")).toHaveText("3 أشهر · سداد فوري");
+  await stale.close();
+
   // The client, with no login at all, opens the link and approves.
   const client = await browser.newPage({ viewport: { width: 1100, height: 1000 } });
   await client.goto(link);
   await expect(client.locator(".qd")).toBeVisible();
   await expect(client.locator(".qd-total-value")).toContainText("29,325");
   await expect(client.locator(".qd-cards")).toContainText("ELECT");
-  await expect(client.locator(".quote-actions-total span")).toHaveText("سنوي · سداد فوري");
+  await expect(client.locator(".quote-actions-total span")).toHaveText("3 أشهر · سداد فوري");
   if (shots) await client.locator(".quote-actions").screenshot({ path: `${shots}/client-actions.png` });
   if (shots) await client.screenshot({ path: `${shots}/client-page.png`, fullPage: true });
   client.once("dialog", (dialog) => void dialog.accept());

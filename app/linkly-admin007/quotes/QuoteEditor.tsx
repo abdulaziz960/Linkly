@@ -21,7 +21,7 @@ import { useToast } from "../ds/Toast";
 type LineState = { key: string; serviceId: string; name: string; description: string; quantity: string; priceSar: string; vatRate: number; fields: Record<string, string> };
 
 const TONES: Record<QuoteStatus, Tone> = { draft: "neutral", sent: "info", approved: "success", cancelled: "danger", needs_changes: "warning" };
-const EVENT_LABELS: Record<string, string> = { workspace_created: "أُنشئت مساحة العميل", payment_pending: "بانتظار تأكيد الدفع", payment_link_sent: "أُرسل رابط السداد للعميل", payment_link_failed: "تعذر إرسال رابط السداد، انسخه وأرسله له", payment_confirmed: "تم تأكيد الدفع وتفعيل الاشتراك", messages_credited: "أُضيفت رسائل العرض لرصيد العميل", credit_failed: "تعذرت إضافة رسائل العرض للرصيد", provision_failed: "تعذر إنشاء المساحة", email_changed: "عُدّل بريد مالك المساحة", created: "أُنشئ العرض", approved_offline: "سُجّل اعتماد العميل خارج المنصة", edited: "عُدّل العرض", sent: "أُرسل للعميل", approved: "اعتمد العميل العرض", declined: "رفض العميل العرض", changes_requested: "طلب العميل تعديلًا", cancelled: "أُلغي العرض" };
+const EVENT_LABELS: Record<string, string> = { workspace_created: "أُنشئت مساحة العميل", payment_pending: "بانتظار تأكيد الدفع", payment_link_sent: "أُرسل رابط السداد للعميل", payment_link_failed: "تعذر إرسال رابط السداد، انسخه وأرسله له", payment_confirmed: "تم تأكيد الدفع وتفعيل الاشتراك", messages_credited: "أُضيفت رسائل العرض لرصيد العميل", credit_failed: "تعذرت إضافة رسائل العرض للرصيد", provision_failed: "تعذر إنشاء المساحة", email_changed: "عُدّل بريد مالك المساحة", created: "أُنشئ العرض", approved_offline: "سُجّل اعتماد العميل خارج المنصة", edited: "عُدّل العرض", sent: "أُرسل للعميل", approved: "اعتمد العميل العرض", declined: "رفض العميل العرض", changes_requested: "طلب العميل تعديلًا", cancelled: "أُلغي العرض", edited_sent: "عُدّل العرض بعد الإرسال" };
 const MAX_LOGO_BYTES = 400_000;
 
 let counter = 0;
@@ -41,7 +41,9 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
   const toast = useToast();
   const confirm = useConfirm();
   const status: QuoteStatus = quote?.status ?? "draft";
-  const editable = !quote || status === "draft" || status === "needs_changes";
+  // A sent quote is locked until the team asks to edit it; saving then changes what the client sees on the same link.
+  const [editingSent, setEditingSent] = useState(false);
+  const editable = !quote || status === "draft" || status === "needs_changes" || (status === "sent" && editingSent);
 
   const [customerName, setCustomerName] = useState(quote?.customerName ?? "");
   const [contactName, setContactName] = useState(quote?.contactName ?? "");
@@ -64,7 +66,7 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
   const [showBank, setShowBank] = useState(!quote?.hideBank);
   const [clients, setClients] = useState<Array<{ tenantId: string; companyName: string; ownerEmail: string }>>([]);
   const [lines, setLines] = useState<LineState[]>(() => (quote?.lines ?? []).map(toLineState));
-  const [busy, setBusy] = useState<"" | "save" | "send" | "ai" | "ai-full" | "cancel" | "approve">("");
+  const [busy, setBusy] = useState<"" | "save" | "send" | "ai" | "ai-full" | "cancel" | "approve" | "update">("");
   const [busyLine, setBusyLine] = useState("");
   const [error, setError] = useState("");
   const [sentInfo, setSentInfo] = useState<{ url: string; emailSent: boolean; id: string } | null>(null);
@@ -213,8 +215,21 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
     else router.refresh();
   }
 
+  async function onSaveSent() {
+    if (!quote) return;
+    if (!(await confirm({ title: "حفظ التعديلات؟", description: `يشوف ${quote.customerName} العرض الجديد على نفس الرابط، والإجمالي ${formatSar(totals.totalHalalas)} ر.س. لا يُرسل له إيميل جديد.`, confirmLabel: "حفظ التعديلات" }))) return;
+    setBusy("update");
+    setError("");
+    const result = await adminRequest<QuoteRecord>(`/api/admin/quotes/${quote.id}`, { method: "PUT", body: { ...payload(), editSent: true } });
+    setBusy("");
+    if (!result.ok) { setError(result.error); return; }
+    setEditingSent(false);
+    toast("success", "حُفظت التعديلات", "تظهر للعميل على نفس الرابط");
+    router.refresh();
+  }
+
   async function onSend() {
-    if (!(await confirm({ title: "إرسال العرض للعميل؟", description: `سيصل رابط العرض إلى ${email || "بريد العميل"}، ولن تقدر تعدّله بعد الإرسال إلا إذا طلب العميل تعديلًا.`, confirmLabel: "إرسال" }))) return;
+    if (!(await confirm({ title: "إرسال العرض للعميل؟", description: `سيصل رابط العرض إلى ${email || "بريد العميل"}، وتقدر تعدّله بعدها ما دام العميل لم يرد.`, confirmLabel: "إرسال" }))) return;
     setBusy("send");
     const id = await save();
     if (!id) { setBusy(""); return; }
@@ -282,7 +297,8 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
       {status === "needs_changes" && quote?.changeNote ? <div className="quote-note quote-note-warn" role="status"><b>طلب العميل تعديلًا:</b> {quote.changeNote}</div> : null}
       {status === "approved" ? <div className="quote-note quote-note-ok" role="status">اعتمد العميل هذا العرض.</div> : null}
       {error ? <div className="quote-note quote-note-bad" role="alert">{error}</div> : null}
-      {!editable ? <div className="quote-note">هذا العرض {status === "sent" ? "أُرسل للعميل" : status === "approved" ? "اعتُمد" : "أُلغي"}، فلا يمكن تعديله.</div> : null}
+      {!editable ? <div className="quote-note">{status === "sent" ? "هذا العرض أُرسل للعميل. لتغييره اضغط «تعديل العرض»." : `هذا العرض ${status === "approved" ? "اعتُمد" : "أُلغي"}، فلا يمكن تعديله.`}</div> : null}
+      {editingSent && status === "sent" ? <div className="quote-note quote-note-warn" role="status">تعدّل عرضًا عند العميل: بعد الحفظ يشوف الجديد على نفس الرابط.</div> : null}
 
       <div className="quote-layout">
         <div className="quote-main">
@@ -410,8 +426,11 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
           <section className="ds-card ds-card-pad quote-card quote-actions-card">
             {editable ? <Button variant="primary" className="quote-ai-btn" loading={busy === "ai-full"} disabled={!lines.length} onClick={() => void writeWithAi(true)}>✦ صياغة العرض كاملًا بالذكاء الاصطناعي</Button> : null}
             <Button variant="outline" onClick={() => setShowPreview(true)}>معاينة العرض</Button>
-            {editable ? <Button variant="outline" loading={busy === "save"} onClick={() => void onSave()}>حفظ كمسودة</Button> : null}
-            {editable ? <Button variant="primary" loading={busy === "send"} disabled={!lines.length || !customerName.trim() || !email.trim()} onClick={() => void onSend()}>{status === "needs_changes" ? "إرسال العرض المحدّث" : "إرسال للعميل بالإيميل"}</Button> : null}
+            {editable && status !== "sent" ? <Button variant="outline" loading={busy === "save"} onClick={() => void onSave()}>حفظ كمسودة</Button> : null}
+            {editable && status !== "sent" ? <Button variant="primary" loading={busy === "send"} disabled={!lines.length || !customerName.trim() || !email.trim()} onClick={() => void onSend()}>{status === "needs_changes" ? "إرسال العرض المحدّث" : "إرسال للعميل بالإيميل"}</Button> : null}
+            {quote && status === "sent" && !editingSent ? <Button variant="primary" onClick={() => setEditingSent(true)}>تعديل العرض</Button> : null}
+            {editingSent && status === "sent" ? <Button variant="primary" loading={busy === "update"} disabled={!lines.length || !customerName.trim() || !email.trim()} onClick={() => void onSaveSent()}>حفظ التعديلات (تظهر للعميل)</Button> : null}
+            {editingSent && status === "sent" ? <Button variant="outline" onClick={() => window.location.reload()}>تراجع عن التعديل</Button> : null}
             {quote && status === "draft" ? <Button variant="outline" loading={busy === "approve"} onClick={() => void onApproveOffline()}>تسجيل كمعتمد (اعتمده العميل خارج المنصة)</Button> : null}
             {quote && status === "sent" ? <a className="ds-btn" data-variant="outline" href={`/q/${quote.token}`} target="_blank" rel="noreferrer">فتح العرض كما يراه العميل</a> : null}
             {quote && (status === "draft" || status === "sent" || status === "needs_changes") ? <Button variant="danger" loading={busy === "cancel"} onClick={() => void onCancel()}>إلغاء العرض</Button> : null}

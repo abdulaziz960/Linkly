@@ -6,7 +6,7 @@ import { useState } from "react";
 type Answer = "approve" | "request_changes" | "decline";
 
 /** What the client can do with the quotation that reached them. */
-export default function QuoteActions({ token, totalLabel, billingCycle, paymentTerms }: { token: string; totalLabel: string; billingCycle: string; paymentTerms: string }) {
+export default function QuoteActions({ token, revision, totalLabel, billingCycle, paymentTerms }: { token: string; revision: string; totalLabel: string; billingCycle: string; paymentTerms: string }) {
   const router = useRouter();
   const [mode, setMode] = useState<"" | "changes">("");
   const [note, setNote] = useState("");
@@ -19,9 +19,14 @@ export default function QuoteActions({ token, totalLabel, billingCycle, paymentT
     setBusy(value);
     setError("");
     try {
-      const response = await fetch(`/api/quotes/answer/${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer: value, note }) });
+      const response = await fetch(`/api/quotes/answer/${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer: value, note, revision }) });
       const payload = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
-      if (!response.ok || !payload?.ok) { setError(payload?.error || "تعذر إرسال ردكم، حاولوا مرة أخرى"); return; }
+      if (!response.ok || !payload?.ok) {
+        setError(payload?.error || "تعذر إرسال ردكم، حاولوا مرة أخرى");
+        // The quote changed under them: bring the latest one in.
+        if (response.status === 409) router.refresh();
+        return;
+      }
       router.refresh();
     } catch {
       setError("تعذر الاتصال، حاولوا مرة أخرى");

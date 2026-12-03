@@ -44,7 +44,7 @@ export default async function PublicQuotePage({ params }: { params: Promise<{ to
       {quote.status === "approved" && quote.paymentId && !quote.paidAt ? <div className="quote-page-paylink no-print"><Link href={quotePayPath(quote.token)}>ادفع الآن · {formatSar(quote.totalHalalas)} ريال</Link></div> : null}
       <QuoteDocument quote={{ ...quote, status: quote.status }} bank={quote.hideBank ? undefined : await getBankDetails()} />
       {quote.status === "sent" && !expired ? (
-        <QuoteActions token={quote.token} totalLabel={formatSar(quote.totalHalalas)} billingCycle={quoteCycleLabel(quote)} paymentTerms={quote.paymentTerms} />
+        <QuoteActions token={quote.token} revision={quote.revisedAt} totalLabel={formatSar(quote.totalHalalas)} billingCycle={quoteCycleLabel(quote)} paymentTerms={quote.paymentTerms} />
       ) : null}
       <div className="quote-page-tools no-print"><PrintButton /></div>
     </main>

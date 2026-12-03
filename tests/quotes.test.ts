@@ -590,3 +590,27 @@ describe("a quote for some months", () => {
     expect(paid).toMatchObject({ activated: true, periodEnd: expected.toISOString().slice(0, 10) });
   });
 });
+
+describe("editing a quote the client already has", () => {
+  it("keeps the link, refuses an answer about the old version, and stops once they answered", async () => {
+    const { parseQuoteInput } = await import("../lib/quotes/validate");
+    const { answerQuote, createQuote, markQuoteSent, updateQuote } = await import("../lib/quotes/store");
+    const input = (price: number) => {
+      const parsed = parseQuoteInput({ customerName: "عميل التعديل", email: "edit@example.com", billingCycle: "ربع سنوي", lines: [{ name: "خدمة", quantity: 1, unitPriceSar: price }] });
+      if (!parsed.ok) throw new Error(parsed.error);
+      return parsed.input;
+    };
+    const draft = await createQuote(input(100), "مدير");
+    expect((await updateQuote(draft.id, input(200), "مدير", { sent: true })).ok).toBe(false);
+    const sent = await markQuoteSent(draft.id, "مدير");
+    if (!sent.ok) throw new Error(sent.error);
+    expect((await updateQuote(draft.id, input(200), "مدير")).ok).toBe(false);
+    const edited = await updateQuote(draft.id, input(200), "مدير", { sent: true });
+    if (!edited.ok) throw new Error(edited.error);
+    expect(edited.quote).toMatchObject({ status: "sent", token: sent.quote.token, totalHalalas: 23_000, billingCycle: "ربع سنوي" });
+    expect(edited.quote.revisedAt).not.toBe("");
+    expect((await answerQuote(sent.quote.token, "approve", "")).ok).toBe(false);
+    expect((await answerQuote(sent.quote.token, "approve", "", edited.quote.revisedAt)).ok).toBe(true);
+    expect((await updateQuote(draft.id, input(300), "مدير", { sent: true })).ok).toBe(false);
+  });
+});
