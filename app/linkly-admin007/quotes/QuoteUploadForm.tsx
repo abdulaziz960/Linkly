@@ -7,6 +7,7 @@ import { formatSar, quoteTotals, sarToHalalas, todayInRiyadh } from "../../../li
 import { Button } from "../ds/primitives";
 import { adminRequest } from "../ds/forms";
 import { useToast } from "../ds/Toast";
+import BankVisibility from "./BankVisibility";
 
 type Client = { tenantId: string; companyName: string; ownerEmail: string };
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
@@ -28,6 +29,7 @@ export default function QuoteUploadForm() {
   const [vatRate, setVatRate] = useState("15");
   const [messages, setMessages] = useState("");
   const [billingCycle, setBillingCycle] = useState("سنوي");
+  const [showBank, setShowBank] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -61,7 +63,7 @@ export default function QuoteUploadForm() {
     if (!file) { setError("اختر ملف العرض (PDF)"); return; }
     const form = new FormData();
     form.set("file", file);
-    for (const [key, value] of Object.entries({ customerName, contactName, email, vatNumber, reference, issuedOn, subtotalSar: subtotal, vatRate, messages, billingCycle, existingTenantId })) form.set(key, value);
+    for (const [key, value] of Object.entries({ customerName, contactName, email, vatNumber, reference, issuedOn, subtotalSar: subtotal, vatRate, messages, billingCycle, existingTenantId, hideBank: showBank ? "" : "1" })) form.set(key, value);
     setBusy(true);
     try {
       const response = await fetch("/api/admin/quotes/upload", { method: "POST", body: form });
@@ -128,6 +130,9 @@ export default function QuoteUploadForm() {
               <div><dt>ضريبة القيمة المضافة</dt><dd>{formatSar(totals.vatHalalas)}</dd></div>
               <div className="quote-total"><dt>الإجمالي</dt><dd>{formatSar(totals.totalHalalas)} ر.س</dd></div>
             </dl>
+          </section>
+          <section className="ds-card ds-card-pad quote-card">
+            <BankVisibility checked={showBank} onChange={setShowBank} />
           </section>
           <section className="ds-card ds-card-pad quote-card quote-actions-card">
             <Button variant="primary" loading={busy} disabled={!file || !customerName.trim() || !subtotal.trim()} onClick={() => void submit()}>رفع العرض وربطه بالعميل</Button>

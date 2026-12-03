@@ -533,3 +533,19 @@ describe("the amount a quote adds to the payments", () => {
     expect((await check.campaignPayment.findUnique({ where: { id: "cpay-fix-done" } }))?.amount).toBe(25500);
   });
 });
+
+describe("the bank details on one quote", () => {
+  it("keeps each quote's own choice of showing the bank details, shown unless it was turned off", async () => {
+    const { parseQuoteInput } = await import("../lib/quotes/validate");
+    const { createQuote, getQuote, updateQuote } = await import("../lib/quotes/store");
+    const body = { customerName: "عميل البنك", lines: [{ name: "خدمة", quantity: 1, unitPriceSar: 100 }] };
+    const shown = parseQuoteInput(body);
+    const hidden = parseQuoteInput({ ...body, hideBank: true });
+    if (!shown.ok || !hidden.ok) throw new Error("input rejected");
+    expect(shown.input.hideBank).toBe(false);
+    const quote = await createQuote(hidden.input, "مدير");
+    expect((await getQuote(quote.id))?.hideBank).toBe(true);
+    const updated = await updateQuote(quote.id, shown.input, "مدير");
+    expect(updated.ok && updated.quote.hideBank).toBe(false);
+  });
+});

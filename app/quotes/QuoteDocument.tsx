@@ -18,6 +18,7 @@ export type QuoteDocumentData = {
   totalHalalas: number;
   terms: string[];
   paymentTerms: string;
+  hideBank?: boolean;
   status?: "draft" | "sent" | "approved" | "cancelled" | "needs_changes";
 };
 
@@ -90,7 +91,7 @@ export default function QuoteDocument({ quote, bank }: { quote: QuoteDocumentDat
             {quote.terms.map((term, index) => <li key={index}>{term}</li>)}
           </ul>
         </section>
-        {hasBank(bank) && quote.status !== "cancelled" ? <BankTransferBlock bank={bank} number={quote.number} /> : null}
+        {!quote.hideBank && hasBank(bank) && quote.status !== "cancelled" ? <BankTransferBlock bank={bank} number={quote.number} /> : null}
       </div>
 
       <footer className="qd-foot"><span>حلول تواصل تجمعك بعملائك</span><b>linklysa.io</b></footer>

@@ -104,6 +104,7 @@ export default function UploadedQuoteView({ quote, events }: { quote: QuoteRecor
             </dl>
             {messages > 0 ? <p className="quote-hint" style={{ marginTop: 10 }}>رصيد الرسائل عند تأكيد الدفع: {messages.toLocaleString("en-US")}</p> : null}
             <p className="quote-hint" style={{ marginTop: 10 }}>تاريخ العرض: {quote.issuedOn}</p>
+            <p className="quote-hint" style={{ marginTop: 10 }}>البيانات البنكية في صفحة السداد: {quote.hideBank ? "مخفية" : "ظاهرة"}</p>
           </section>
           {quote.status === "draft" ? (
             <section className="ds-card ds-card-pad quote-card quote-actions-card">

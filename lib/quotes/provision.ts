@@ -125,7 +125,7 @@ async function emailPaymentLink(quoteId: string) {
     const bank = await getBankDetails();
     const sent = await sendQuotePaymentEmail({
       to: quote.email, greeting: quote.contactName || quote.customerName, number: quote.number, totalLabel: formatSar(quote.totalHalalas),
-      url: `${origin.replace(/\/$/, "")}${quotePayPath(token)}`, bank: hasBank(bank) ? bank : null, quoteId: quote.id
+      url: `${origin.replace(/\/$/, "")}${quotePayPath(token)}`, bank: !quote.hideBank && hasBank(bank) ? bank : null, quoteId: quote.id
     });
     await recordQuoteEvent(quote.id, sent ? "payment_link_sent" : "payment_link_failed", "النظام", quote.email);
   } catch (error) {

@@ -12,6 +12,7 @@ import { priceForCycle } from "../../../lib/billing-pricing";
 import type { BankDetails } from "../../../lib/quotes/bank";
 import QuoteDocument from "../../quotes/QuoteDocument";
 import QuoteAfterApproval from "./QuoteAfterApproval";
+import BankVisibility from "./BankVisibility";
 import { Badge, Button, type Tone } from "../ds/primitives";
 import { Dialog, useConfirm } from "../ds/Dialog";
 import { adminRequest } from "../ds/forms";
@@ -58,6 +59,7 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
   const [paymentTerms, setPaymentTerms] = useState(quote?.paymentTerms ?? DEFAULT_PAYMENT_TERMS);
   const [issuedOn, setIssuedOn] = useState(quote?.issuedOn ?? todayInRiyadh());
   const [existingTenantId, setExistingTenantId] = useState(quote?.existingTenantId ?? "");
+  const [showBank, setShowBank] = useState(!quote?.hideBank);
   const [clients, setClients] = useState<Array<{ tenantId: string; companyName: string; ownerEmail: string }>>([]);
   const [lines, setLines] = useState<LineState[]>(() => (quote?.lines ?? []).map(toLineState));
   const [busy, setBusy] = useState<"" | "save" | "send" | "ai" | "ai-full" | "cancel" | "approve">("");
@@ -136,7 +138,7 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
 
   function payload() {
     return {
-      customerName, contactName, email, phone, vatNumber, address, logoDataUrl, billingCycle, validityDays: Number(validityDays) || DEFAULT_VALIDITY_DAYS, eyebrow, headline, subtitle, terms, paymentTerms, issuedOn, existingTenantId,
+      customerName, contactName, email, phone, vatNumber, address, logoDataUrl, billingCycle, validityDays: Number(validityDays) || DEFAULT_VALIDITY_DAYS, eyebrow, headline, subtitle, terms, paymentTerms, issuedOn, existingTenantId, hideBank: !showBank,
       lines: lines.map((line) => ({ serviceId: line.serviceId, name: line.name, description: line.description, quantity: Math.max(1, Math.round(numberOf(line.quantity))), unitPriceHalalas: sarToHalalas(numberOf(line.priceSar)), vatRate: line.vatRate, fields: line.fields }))
     };
   }
@@ -249,7 +251,7 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
   const previewData = {
     number: quote?.number ?? "Q-00000", customerName: customerName || "اسم العميل", logoDataUrl, eyebrow, headline, subtitle, issuedOn, validityDays: Number(validityDays) || DEFAULT_VALIDITY_DAYS,
     lines: lines.map((line) => ({ name: line.name || "بند", description: line.description, quantity: Math.max(1, Math.round(numberOf(line.quantity))), unitPriceHalalas: sarToHalalas(numberOf(line.priceSar)), vatRate: line.vatRate })),
-    subtotalHalalas: totals.subtotalHalalas, vatHalalas: totals.vatHalalas, totalHalalas: totals.totalHalalas, terms, paymentTerms, status: quote?.status
+    subtotalHalalas: totals.subtotalHalalas, vatHalalas: totals.vatHalalas, totalHalalas: totals.totalHalalas, terms, paymentTerms, hideBank: !showBank, status: quote?.status
   };
 
   return (
@@ -386,6 +388,7 @@ export default function QuoteEditor({ services, plans, quote, events, bank }: { 
             <label className="ds-field">تاريخ العرض<input className="ds-input" type="date" disabled={!editable} value={issuedOn} onChange={(event) => setIssuedOn(event.target.value)} /></label>
             <label className="ds-field">صلاحية العرض (أيام)<input className="ds-input" inputMode="numeric" disabled={!editable} value={validityDays} onChange={(event) => setValidityDays(event.target.value)} /></label>
             <label className="ds-field">شروط السداد<input className="ds-input" disabled={!editable} value={paymentTerms} onChange={(event) => setPaymentTerms(event.target.value)} /></label>
+            <BankVisibility checked={showBank} onChange={setShowBank} disabled={!editable} />
             {existingTenantId ? <div className="ds-field"><span>مساحة العميل</span><b>مساحته الحالية</b><small>لا تتغير باقته ولا تجديده من هذا العرض.</small></div> : <div className="ds-field"><span>باقة مساحة العميل</span><b>{workspacePlan}</b><small>{planLine ? "من بند الباقة في العرض." : "تلقائيًا. أضف بند باقة أخرى من «الخدمات المطلوبة» لتغييرها."}</small></div>}
           </section>
           <section className="ds-card ds-card-pad quote-card quote-actions-card">

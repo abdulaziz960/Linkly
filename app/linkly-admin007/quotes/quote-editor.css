@@ -52,3 +52,6 @@
 .quote-facts > div { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; border-bottom: 1px solid #edf3f2; }
 .quote-facts dt, .quote-facts dd { margin: 0; }
 .quote-facts dt { color: var(--ds-text-muted, #5a706c); }
+.quote-bank-toggle { display: grid; gap: 4px; margin: 4px 0 14px; padding: 10px 0; border-block: 1px solid #edf3f2; }
+.quote-bank-toggle > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.quote-bank-toggle small { color: var(--ds-text-muted, #5a706c); font-size: 12px; }

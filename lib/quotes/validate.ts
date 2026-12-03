@@ -54,7 +54,7 @@ export function parseQuoteInput(body: unknown, options: { forSending?: boolean }
     input: {
       customerName, contactName: text(raw.contactName, 120), email, phone: text(raw.phone, 40), vatNumber: text(raw.vatNumber, 30), address: text(raw.address, 300), logoDataUrl,
       billingCycle, validityDays, eyebrow: text(raw.eyebrow, 100), headline: text(raw.headline, 140), subtitle: text(raw.subtitle, 300), terms,
-      paymentTerms: typeof raw.paymentTerms === "string" ? text(raw.paymentTerms, 120) : DEFAULT_PAYMENT_TERMS, salesperson: text(raw.salesperson, 80), planName: plan.planName, existingTenantId: text(raw.existingTenantId, 80), issuedOn: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.issuedOn ?? "")) ? String(raw.issuedOn) : "", lines
+      paymentTerms: typeof raw.paymentTerms === "string" ? text(raw.paymentTerms, 120) : DEFAULT_PAYMENT_TERMS, salesperson: text(raw.salesperson, 80), planName: plan.planName, hideBank: raw.hideBank === true, existingTenantId: text(raw.existingTenantId, 80), issuedOn: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.issuedOn ?? "")) ? String(raw.issuedOn) : "", lines
     }
   };
 }

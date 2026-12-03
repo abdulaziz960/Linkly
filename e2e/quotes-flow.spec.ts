@@ -151,13 +151,37 @@ test("a quote for a client who already has a workspace is recorded as approved a
   await page.getByRole("button", { name: /التوثيق التجاري/ }).click();
   await expect(page.locator(".quote-total")).toContainText("29,325");
   await expect(page.getByRole("button", { name: /باقة اختبار المتصفح/ })).toHaveCount(0); // no plan lines for an existing client
+
+  // This one quote does not show the bank details: the preview has none, and the choice is kept with the quote.
+  const bankSwitch = page.getByRole("switch", { name: "إظهار البيانات البنكية" });
+  await expect(bankSwitch).toBeChecked();
+  await bankSwitch.click();
+  await expect(bankSwitch).not.toBeChecked();
+  if (shots) await page.screenshot({ path: `${shots}/bank-switch-off.png` });
+  await page.getByRole("button", { name: "معاينة العرض" }).click();
+  const preview = page.getByRole("dialog", { name: "معاينة عرض السعر" });
+  await expect(preview.locator(".qd")).toBeVisible();
+  await expect(preview.locator(".qd-bank")).toHaveCount(0);
+  await preview.getByRole("button", { name: "إغلاق", exact: true }).last().click();
   await page.getByRole("button", { name: "حفظ كمسودة" }).click();
-  await expect(page).toHaveURL(/quotes\/[^/]+$/);
+  await expect(page).toHaveURL(/quotes\/(?!new)[^/]+$/);
+  await page.reload();
+  await expect(bankSwitch).not.toBeChecked();
 
   await page.getByRole("button", { name: /تسجيل كمعتمد/ }).click();
   await page.getByRole("dialog", { name: "تسجيل اعتماد العميل؟" }).getByRole("button", { name: "تسجيل الاعتماد" }).click();
   await expect(page.locator(".quote-after")).toContainText("مساحة العميل الحالية، لا يتغير اشتراكه");
   if (shots) await page.screenshot({ path: `${shots}/existing-client.png`, fullPage: true });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.locator(".quote-after").getByRole("button", { name: "نسخ رابط السداد" }).click();
+  const payLink = await page.evaluate(() => navigator.clipboard.readText());
+  const payer = await page.context().newPage();
+  await payer.goto(new URL(payLink).pathname);
+  await expect(payer.locator(".quote-pay-total")).toContainText("29,325");
+  await expect(payer.locator(".qd-bank")).toHaveCount(0);
+  expect(await payer.content()).not.toContain("SA03");
+  if (shots) await payer.screenshot({ path: `${shots}/pay-page-hidden.png`, fullPage: true });
+  await payer.close();
   await page.getByRole("button", { name: "تم استلام الدفع" }).first().click();
   await page.getByRole("dialog", { name: "تأكيد استلام الدفع؟" }).getByRole("button", { name: "تم استلام الدفع" }).click();
   await expect(page.locator(".quote-after")).toContainText("وأُضيفت رسائل العرض لرصيده");

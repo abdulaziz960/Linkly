@@ -6,7 +6,7 @@ import { isMoyasarConfigured, paymentStatementDescriptor } from "../../../../lib
 import { PAYMENT_STATUS } from "../../../../lib/payment-status";
 import { prisma } from "../../../../lib/prisma";
 import { expectedHalalas } from "../../../../lib/subscriptions";
-import { hasBank } from "../../../../lib/quotes/bank";
+import { EMPTY_BANK, hasBank } from "../../../../lib/quotes/bank";
 import { getBankDetails } from "../../../../lib/quotes/bank-store";
 import { formatSar } from "../../../../lib/quotes/model";
 import { getQuoteByToken } from "../../../../lib/quotes/store";
@@ -29,7 +29,7 @@ export default async function QuotePayPage({ params, searchParams }: { params: P
   const where = { id: quote.paymentId };
   const payment = !quote.paymentId ? null : quote.linkedExisting ? await prisma.campaignPayment.findUnique({ where }) : await prisma.subscriptionPayment.findUnique({ where });
   const paid = Boolean(quote.paidAt) || payment?.status === PAYMENT_STATUS.completed;
-  const bank = await getBankDetails();
+  const bank = quote.hideBank ? EMPTY_BANK : await getBankDetails();
   const publishableKey = getMoyasarPublishableKey();
   const card = Boolean(publishableKey) && isMoyasarConfigured() && payment?.status === PAYMENT_STATUS.pending;
 
