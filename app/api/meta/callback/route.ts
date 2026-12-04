@@ -2,6 +2,7 @@ import { subscribeInstagramWebhooks } from "../../../../lib/instagram-webhooks";
 import { channelUsedByOtherProject } from "../../../../lib/workspaces/channels";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureWhatsAppNumberRegistered } from "../../../../lib/whatsapp-registration";
+import { findBusinessAppPhone, forgetBusinessAppConnection, startBusinessAppConnection } from "../../../../lib/whatsapp-coexistence";
 import { getIntegrationSettings } from "../../../../lib/database";
 import { getCurrentUser } from "../../../../lib/auth";
 import { userHasViewPermission } from "../../../../lib/permissions-server";
@@ -427,7 +428,16 @@ export async function GET(request: NextRequest) {
     const exchangeResult = code ? await exchangeWhatsAppCodeForToken(appId, appSecret, code) : { token: settings.accessToken, error: "" };
     const accessToken = exchangeResult.token;
     const effectiveWabaId = wabaId || settings.wabaId;
-    const effectivePhoneNumberId = phoneNumberId || settings.phoneNumberId;
+    // A number kept in the WhatsApp Business app: Meta only reports the account, so the number is looked up on it -
+    // never taken from an earlier connection.
+    const businessApp = searchParams.get("business_app") === "1";
+    const businessAppPhone = businessApp && accessToken && wabaId ? await findBusinessAppPhone(wabaId, accessToken) : null;
+    if (businessApp && !businessAppPhone) {
+      const message = "تم الدخول إلى Meta لكن تعذر العثور على رقم تطبيق واتساب للأعمال. أعد المحاولة بعد دقائق.";
+      if (wantsJson) return NextResponse.json({ ok: false, error: message }, { status: 502 });
+      return closePopupAndRedirect(getAppOrigin(request), "/dashboard?meta=business-app-no-number&view=settings");
+    }
+    const effectivePhoneNumberId = businessAppPhone?.id || phoneNumberId || settings.phoneNumberId;
     // One channel belongs to one project of a multi-project account.
     const usedBy = await channelUsedByOtherProject(user.tenantId, { phoneNumberId: effectivePhoneNumberId, wabaId: effectiveWabaId });
     if (usedBy) {
@@ -442,7 +452,9 @@ export async function GET(request: NextRequest) {
     }
 
     // Moves the number from Pending to Connected right away (the connect flow must not depend on it succeeding).
-    if (accessToken && effectivePhoneNumberId) {
+    // A Business app number is already set up and must not be registered.
+    if (!businessApp && accessToken && effectivePhoneNumberId) {
+      if (phoneNumberId) await forgetBusinessAppConnection(phoneNumberId);
       await ensureWhatsAppNumberRegistered({ tenantId: user.tenantId, phoneNumberId: effectivePhoneNumberId, accessToken });
     }
 
@@ -477,6 +489,12 @@ export async function GET(request: NextRequest) {
         }).format(new Date())
       }
     });
+
+    if (businessApp && accessToken && effectiveWabaId && effectivePhoneNumberId) {
+      // After the number is saved, so the contacts and chats Meta sends back find their workspace.
+      await startBusinessAppConnection({ tenantId: user.tenantId, phoneNumberId: effectivePhoneNumberId, wabaId: effectiveWabaId, accessToken })
+        .catch((error) => console.error("Starting the Business app sync failed", error));
+    }
 
     if (accessToken && effectiveWabaId) {
       // Pulls in any templates already approved on the WABA (including

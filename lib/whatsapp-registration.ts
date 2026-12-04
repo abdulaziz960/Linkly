@@ -1,5 +1,6 @@
 import { randomInt } from "crypto";
 import { prisma } from "./prisma";
+import { isBusinessAppNumber } from "./whatsapp-coexistence";
 import { decryptSecret, encryptSecret } from "./secret-storage";
 
 /**
@@ -117,6 +118,11 @@ export async function ensureWhatsAppNumberRegistered(input: { tenantId: string; 
   if (!phoneNumberId || !accessToken) return done("unknown", 0, "لم يكتمل ربط الرقم بعد.");
 
   try {
+    // A number that also lives in the WhatsApp Business app is already set up; registering it would take it off the phone.
+    if (await isBusinessAppNumber(phoneNumberId, accessToken)) {
+      await writeRow({ phoneNumberId, tenantId, status: "registered", code: 0, message: "الرقم مربوط مع تطبيق واتساب للأعمال." });
+      return done("registered", 0, "الرقم مربوط مع تطبيق واتساب للأعمال.");
+    }
     if ((await fetchPhoneStatus(phoneNumberId, accessToken)) === "CONNECTED") {
       await writeRow({ phoneNumberId, tenantId, status: "registered", code: 0, message: "الرقم مسجل ومتصل لدى Meta." });
       return done("registered", 0, "الرقم مسجل ومتصل لدى Meta.");
@@ -165,6 +171,7 @@ export async function reRegisterWhatsAppNumber(input: { tenantId: string; phoneN
   const done = (status: RegistrationStatus, code: number, message: string): RegistrationState => ({ status, code, message, updatedAt: new Date().toISOString() });
   if (!phoneNumberId || !accessToken) return done("unknown", 0, "لم يكتمل ربط الرقم بعد.");
   try {
+    if (await isBusinessAppNumber(phoneNumberId, accessToken)) return done("failed", 0, "هذا الرقم مربوط مع تطبيق واتساب للأعمال، وتغيير الاسم يتم من التطبيق نفسه.");
     const existing = await readRow(phoneNumberId);
     let storedPin = "";
     try {

@@ -1536,6 +1536,9 @@ export async function deleteTenant(tenantId: string) {
     prisma.userAccount.deleteMany({ where: { tenantId } }),
     prisma.subscription.delete({ where: { tenantId } })
   ]);
+  // Contacts copied from a phone's WhatsApp Business app are personal data of the workspace.
+  const { deleteBusinessAppData } = await import("./whatsapp-coexistence");
+  await deleteBusinessAppData(tenantId).catch((error) => console.error("Deleting WhatsApp Business app data failed", error));
   invalidateUserCache();
   invalidateTenantSubscriptionRow(tenantId);
 

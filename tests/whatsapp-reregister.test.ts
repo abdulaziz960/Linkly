@@ -46,6 +46,8 @@ describe("applying an approved display name", () => {
     const { reRegisterWhatsAppNumber } = await import("../lib/whatsapp-registration");
     const pins: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      // The check for a number that also lives in the WhatsApp Business app (a read, with no PIN).
+      if (init?.method !== "POST") return json({});
       const pin = JSON.parse(String(init?.body ?? "{}")).pin as string;
       pins.push(pin);
       return pin === "123456" ? json({ success: true }) : json({ error: { code: 133005, message: "Two step verification PIN Mismatch" } }, 400);

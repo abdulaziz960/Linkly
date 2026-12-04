@@ -12,6 +12,7 @@ import { runWhatsAppBot, runChannelBot, startTemplateCatalog } from "../../../..
 import { captureAdSource } from "../../../../lib/ad-source";
 import { isCatalogTemplateButton } from "../../../../lib/catalog-template";
 import { attachWhatsAppMedia, storeWhatsAppMessage } from "../../../../lib/whatsapp-inbox";
+import { BUSINESS_APP_AUTHOR, HISTORY_MEDIA_TEXT, handleBusinessAppContacts, handleBusinessAppHistory, handleBusinessAppRemoved } from "../../../../lib/whatsapp-coexistence";
 import { handleMarketingOptOutKeyword } from "../../../../lib/marketing-optout";
 import { handleMetaLeadgenEvent } from "../../../../lib/meta-leads";
 import { prisma } from "../../../../lib/prisma";
@@ -276,6 +277,46 @@ async function getIncomingAttachment(message: Record<string, any>, accessToken: 
   };
 }
 
+/** Fills in the file of an imported old message. True when `message` is such a file (so it is nothing new). */
+async function attachHistoryMedia(account: MetaAccount, message: Record<string, any>) {
+  if (!message.id || !(message.audio || message.image || message.video || message.sticker || message.document)) return false;
+  const old = await prisma.message.findFirst({ where: { id: `wa-${message.id}`, text: HISTORY_MEDIA_TEXT, conversation: { tenantId: account.tenantId } }, select: { conversationId: true, attachmentUrl: true } });
+  if (!old) return false;
+  if (!old.attachmentUrl) {
+    const attachment = await getIncomingAttachment(message, account.accessToken).catch((error) => {
+      console.error("Old media download failed", error);
+      return undefined;
+    });
+    if (attachment) await attachWhatsAppMedia({ tenantId: account.tenantId, conversationId: old.conversationId, messageId: `wa-${message.id}`, attachment });
+  }
+  return true;
+}
+
+/** A message the business wrote in the WhatsApp Business app: shown as an answer, with no bot or automations. */
+async function storeBusinessAppEcho(account: MetaAccount, echo: Record<string, any>) {
+  if (!echo.id || !echo.to || echo.type === "revoke" || echo.type === "edit") return false;
+  // Sent from Linkly itself: already saved.
+  if (await prisma.message.findFirst({ where: { id: { in: [`wa-${echo.id}`, `wa-out-${echo.id}`] } }, select: { id: true } })) return false;
+  const stored = await storeWhatsAppMessage({
+    phone: String(echo.to),
+    text: getMessageText(echo),
+    direction: "out",
+    tenantId: account.tenantId,
+    messageId: echo.id,
+    author: BUSINESS_APP_AUTHOR,
+    fromBusinessApp: true,
+    receivedAt: echo.timestamp ? new Date(Number(echo.timestamp) * 1000) : undefined,
+    replyToMessageId: echo.context?.id
+  });
+  if (!stored.isNew) return false;
+  const attachment = await getIncomingAttachment(echo, account.accessToken).catch((error) => {
+    console.error("Business app media download failed", error);
+    return undefined;
+  });
+  if (attachment) await attachWhatsAppMedia({ tenantId: account.tenantId, conversationId: stored.conversationId, messageId: stored.message.id, attachment });
+  return true;
+}
+
 export async function POST(request: NextRequest) {
   const rawBody = await request.text();
   if (!verifyMetaSignature(rawBody, request.headers.get("x-hub-signature-256"))) {
@@ -424,6 +465,12 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // The business removed Linkly from its WhatsApp Business app (this notice names the account, not a number).
+      if (change.field === "account_update") {
+        if (await handleBusinessAppRemoved(value)) savedMessages.push("business-app-removed");
+        continue;
+      }
+
       const contacts = Array.isArray(value.contacts) ? value.contacts : [];
       const messages = Array.isArray(value.messages) ? value.messages : [];
       const statuses = Array.isArray(value.statuses) ? value.statuses : [];
@@ -431,6 +478,24 @@ export async function POST(request: NextRequest) {
       const whatsappAccount = phoneNumberId ? await lookupWhatsAppAccount(phoneNumberId) : null;
 
       if (!whatsappAccount) continue;
+
+      // Numbers also used in the WhatsApp Business app: its contacts, its old chats, and what is written on the phone now.
+      if (change.field === "smb_app_state_sync") {
+        if (await handleBusinessAppContacts(whatsappAccount.tenantId, value)) savedMessages.push("business-app-contacts");
+        continue;
+      }
+      if (change.field === "history") {
+        if (await handleBusinessAppHistory(whatsappAccount.tenantId, phoneNumberId, value)) savedMessages.push("business-app-history");
+        // The files of old media messages follow on the same field.
+        for (const message of messages) await attachHistoryMedia(whatsappAccount, message);
+        continue;
+      }
+      if (change.field === "smb_message_echoes") {
+        for (const echo of Array.isArray(value.message_echoes) ? value.message_echoes : []) {
+          if (await storeBusinessAppEcho(whatsappAccount, echo)) savedMessages.push(echo.id);
+        }
+        continue;
+      }
 
       for (const status of statuses) {
         if (status.status === "failed" || status.errors?.length) {
@@ -526,6 +591,8 @@ export async function POST(request: NextRequest) {
 
       for (const message of messages) {
         if (!message.from) continue;
+        // The file of an old (imported) message is not a new message from the customer.
+        if (await attachHistoryMedia(whatsappAccount, message)) continue;
         // A customer's message counts as a reply to the campaigns sent to them in the last 7 days.
         markCampaignReply(whatsappAccount.tenantId, String(message.from)).catch((error) => console.error("Campaign reply stamp failed", error));
 

@@ -24,6 +24,8 @@ type StoreWhatsAppMessageInput = {
     metaMediaId?: string;
   };
   replyToMessageId?: string;
+  /** Written by the business on its phone (WhatsApp Business app): it counts as an answer, but does not open Meta's 24-hour window. */
+  fromBusinessApp?: boolean;
   // Explicit attribution for conversations created with no inbound customer
   // text to extract a [REF:id] marker from - e.g. a lead-ads webhook, where
   // the "click" was filling out a form inside Meta/TikTok/Snap rather than
@@ -127,12 +129,8 @@ export async function storeWhatsAppMessage(input: StoreWhatsAppMessageInput) {
 
     await tx.customer.upsert({
       where: { id: customerId },
-      update: {
-        name,
-        phone,
-        initial: getCustomerInitial(name, phone),
-        tenantId
-      },
+      // Without a name of its own (a message the business sent) the customer keeps the one already known.
+      update: input.name?.trim() ? { name, phone, initial: getCustomerInitial(name, phone), tenantId } : { phone, tenantId },
       create: {
         id: customerId,
         name,
@@ -221,8 +219,10 @@ export async function storeWhatsAppMessage(input: StoreWhatsAppMessageInput) {
       where: { id: conversationId },
       data: {
         lastMessage: cleanText,
-        unread: input.direction === "in" ? { increment: 1 } : undefined,
-        windowExpired: 0,
+        unread: input.direction === "in" ? { increment: 1 } : input.fromBusinessApp ? 0 : undefined,
+        windowExpired: input.fromBusinessApp ? undefined : 0,
+        // Someone answered from the phone: the bot stops waiting for the customer's choice.
+        botWaitingNodeId: input.fromBusinessApp ? "" : undefined,
         lastActivityAt: activityAt
       }
     });

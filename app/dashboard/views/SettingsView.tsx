@@ -16,6 +16,7 @@ import WhatsAppGrowthGuide from "../components/WhatsAppGrowthGuide";
 import { isValidChannelKey, type ChannelKey } from "../../../lib/channel-catalog";
 import { channelNames } from "../../channel-names";
 import InstagramCommentSync from "../components/InstagramCommentSync";
+import { WhatsAppBusinessAppIntro, WhatsAppBusinessAppStatus } from "../components/WhatsAppBusinessApp";
 
 type MetaSignupData = {
   business_id?: string;
@@ -457,6 +458,9 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
     window.history.replaceState(null, "", url.toString());
   }, []);
   const metaSignupDataRef = useRef<MetaSignupData>({});
+  // Set when Meta reports that a number kept in the WhatsApp Business app was connected (it then only names the account).
+  const businessAppWabaRef = useRef("");
+  const signupFinishedRef = useRef(false);
   const hasSelectedChannelRef = useRef(false);
   const isInstagram = selectedChannel === "instagram";
   const isFacebook = selectedChannel === "facebook";
@@ -873,7 +877,18 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
 
       console.log("[Linkly debug] meta postMessage received", { origin: event.origin, raw: event.data, parsed: payload, selectedChannel });
 
-      if (selectedChannel !== "whatsapp" || payload?.type !== "WA_EMBEDDED_SIGNUP" || payload.event !== "FINISH") return;
+      if (selectedChannel !== "whatsapp" || payload?.type !== "WA_EMBEDDED_SIGNUP") return;
+      if (payload.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING") {
+        // The number itself is looked up by the server; saving here would pair the new account with an old number.
+        businessAppWabaRef.current = payload.data?.waba_id || "";
+        signupFinishedRef.current = true;
+        setConnectingViaMeta(true);
+        setSaveFeedback({ type: "success", text: t("تم ربط تطبيق واتساب للأعمال، جاري إكمال الإعداد.", "The WhatsApp Business app is linked — finishing the setup.") });
+        setWizardStep(4);
+        return;
+      }
+      if (payload.event !== "FINISH") return;
+      signupFinishedRef.current = true;
 
       setConnectingViaMeta(true);
       const metaData = payload.data ?? {};
@@ -1246,19 +1261,28 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
         return false;
       }
 
+      businessAppWabaRef.current = "";
+      signupFinishedRef.current = false;
+      // The SDK refuses an async function here, so the work is started from a plain one.
+      const finishSignup = async (code: string) => {
+        // Meta's "finished" message normally arrives first; give it a moment when it has not.
+        for (let attempt = 0; attempt < 10 && !signupFinishedRef.current; attempt += 1) await new Promise((resolve) => window.setTimeout(resolve, 300));
+        const businessApp = businessAppWabaRef.current ? `&business_app=1&waba_id=${encodeURIComponent(businessAppWabaRef.current)}` : "";
+        try {
+          const response = await fetch(`/api/meta/callback?channel=whatsapp&code=${encodeURIComponent(code)}&state=${encodeURIComponent(signupState)}${businessApp}`, {
+            headers: { Accept: "application/json" }
+          });
+          const result = await response.json().catch(() => null) as { error?: string } | null;
+          if (!response.ok && result?.error) notify(result.error, "error");
+        } finally {
+          window.postMessage({ type: "audiencew:meta-connected" }, window.location.origin);
+        }
+      };
+
       w.FB.login(
         (response: { authResponse?: { code?: string } }) => {
           const code = response?.authResponse?.code;
-          if (!code) return;
-
-          fetch(`/api/meta/callback?channel=whatsapp&code=${encodeURIComponent(code)}&state=${encodeURIComponent(signupState)}`, {
-            headers: { Accept: "application/json" }
-          })
-            .then((res) => res.json())
-            .then(() => undefined)
-            .finally(() => {
-              window.postMessage({ type: "audiencew:meta-connected" }, window.location.origin);
-            });
+          if (code) void finishSignup(code);
         },
         {
           config_id: configId,
@@ -1266,7 +1290,8 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
           override_default_response_type: true,
           extras: {
             sessionInfoVersion: "3",
-            version: "v3",
+            version: "v4",
+            setup: {},
             featureType: "whatsapp_business_app_onboarding",
             is_hosted_es: true
           }
@@ -1449,6 +1474,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
               </button>
             ) : null}
           </div>
+          {isWhatsApp ? <WhatsAppBusinessAppStatus connected={isConnected} /> : null}
           {isInstagram ? <InstagramCommentSync /> : null}
           {botSupportedChannels.includes(selectedChannel) ? (
             <div className="channel-bot-picker">
@@ -1752,6 +1778,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
               <li>{t("مصادقة آمنة عبر OAuth", "Secure OAuth based authentication")}</li>
               <li>{isInstagram ? t("الرسائل والتعليقات ستستخدم ويبهوك Meta", "Messages and comments will use the Meta webhook") : isFacebook ? t("رسائل Messenger ستستخدم ويبهوك Meta", "Messenger messages will use the Meta webhook") : t("إعداد تلقائي للويبهوك ورقم الهاتف", "Automatic webhook and phone number configuration")}</li>
             </ul>
+            {!isInstagram && !isFacebook ? <><WhatsAppBusinessAppStatus connected={isConnected} /><WhatsAppBusinessAppIntro /></> : null}
             <button className={!isInstagram && !isFacebook ? "facebook-login-button" : undefined} type="button" onClick={() => openMetaWindow()}>
               {isInstagram ? t("ربط Instagram", "Connect Instagram") : isFacebook ? t("ربط Facebook", "Connect Facebook") : t("تسجيل الدخول عبر Facebook", "Login with Facebook")}
             </button>

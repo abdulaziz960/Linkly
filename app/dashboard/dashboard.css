@@ -14499,3 +14499,29 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .segment-locked { display: grid; gap: 4px; padding: 12px; border: 1px dashed #cfe0dc; border-radius: 12px; background: #f6fbfa; }
 .segment-locked b { color: #17332f; font-size: 13.5px; }
 .segment-locked small { color: #5d716d; font-size: 12.5px; line-height: 1.7; }
+
+/* A WhatsApp number that stays in the Business app on the phone (channel settings). */
+.wa-bizapp { display: grid; gap: 8px; width: 100%; box-sizing: border-box; margin: 4px 0; padding: 14px 16px; border: 1px solid #d8e8e4; border-radius: 14px; background: #f6fbfa; color: #17332f; text-align: start; }
+.dashboard-shell .wa-bizapp h4 { margin: 0; color: #0f5f58; font-size: 14px; font-weight: 800; }
+.dashboard-shell .wa-bizapp p { margin: 0; color: #17332f; font-size: 13px; line-height: 1.8; }
+.dashboard-shell .wa-bizapp ul { display: grid; gap: 4px; margin: 0; padding-inline-start: 18px; color: #17332f; font-size: 12.5px; line-height: 1.8; }
+.dashboard-shell .wa-bizapp ul.yes { list-style: none; padding-inline-start: 0; }
+.wa-bizapp ul.yes li::before { content: "✅ "; }
+.wa-bizapp summary { cursor: pointer; color: #0f766e; font-size: 12.5px; font-weight: 800; }
+.wa-bizapp details[open] summary { margin-bottom: 6px; }
+.dashboard-shell .wa-bizapp small { color: #4f6561; font-size: 11.5px; line-height: 1.7; }
+.wa-bizapp dl { display: grid; gap: 6px; margin: 0; }
+.wa-bizapp dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: 10px; background: #fff; font-size: 12.5px; }
+.wa-bizapp dt { color: #4f6561; font-weight: 700; }
+.wa-bizapp dd { margin: 0; color: #17332f; font-weight: 800; }
+.wa-bizapp progress { width: 100%; height: 8px; accent-color: #0f766e; }
+.dashboard-shell .wa-bizapp button.wa-bizapp-retry { justify-self: start; width: auto; min-height: 32px; padding: 0 14px; border: 1px solid #0f766e; border-radius: 99px; background: #fff; color: #0f766e; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+.wa-bizapp.removed { border-color: #f1c7c3; background: #fdeceb; }
+.dashboard-shell .wa-bizapp.removed h4 { color: #8f1d18; }
+/* The signup card ticks its own list; the Business app box keeps plain bullets. */
+.dashboard-shell .wa-bizapp ul li { justify-content: flex-start; color: #17332f; font-weight: 500; text-align: start; }
+.dashboard-shell .wa-bizapp ul li::after, .dashboard-shell .wa-bizapp details li::before { content: none; }
+.dashboard-shell .wa-bizapp ul.yes li::before { content: "✅ "; }
+.dashboard-shell .wa-bizapp details ul { list-style: disc; }
+.dashboard-shell .wa-bizapp details li { display: list-item; }
+.dashboard-shell .wa-bizapp p { font-weight: 500; text-align: start; }
