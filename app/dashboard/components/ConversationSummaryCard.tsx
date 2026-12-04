@@ -8,7 +8,7 @@ type Loaded = { summary: ConversationSummary | null; available: boolean };
 
 /**
  * The AI summary of the open conversation, above the composer (mounted afresh for each conversation). It is written only when asked (each time is one AI
- * request); a saved one is shown as soon as the conversation opens.
+ * request); a saved one is shown as soon as the conversation opens, and can be rewritten only once newer messages have arrived.
  */
 export function ConversationSummaryCard({ conversationId, lastMessageId }: { conversationId: string; lastMessageId: string }) {
   const { t, language } = useLanguage();
@@ -53,7 +53,7 @@ export function ConversationSummaryCard({ conversationId, lastMessageId }: { con
         <div>
           <em className="topic">{summary.topic}</em>
           <em className={summary.sentiment}>{SENTIMENT_LABELS[summary.sentiment][language === "en" ? "en" : "ar"]}</em>
-          {data.available ? <button type="button" className="ai-summary-refresh" disabled={busy} onClick={() => void summarize()}>{busy ? t("جارٍ…", "Working…") : summary.stale ? t("تحديث: وصلت رسائل جديدة", "Update: new messages") : t("تحديث", "Update")}</button> : null}
+          {data.available && summary.stale ? <button type="button" className="ai-summary-refresh" disabled={busy} onClick={() => void summarize()}>{busy ? t("جارٍ…", "Working…") : t("تحديث: وصلت رسائل جديدة", "Update: new messages")}</button> : null}
         </div>
       </header>
       {folded ? null : <p>{summary.summary}</p>}
