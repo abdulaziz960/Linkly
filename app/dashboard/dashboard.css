@@ -14525,3 +14525,65 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .dashboard-shell .wa-bizapp details ul { list-style: disc; }
 .dashboard-shell .wa-bizapp details li { display: list-item; }
 .dashboard-shell .wa-bizapp p { font-weight: 500; text-align: start; }
+
+/* ===== Inbox in the familiar messenger look: patterned paper, tailed bubbles, quiet bars, round avatars ===== */
+.dashboard-shell .inbox-page { --chat-paper: #efeae2; --chat-bar: #f0f2f5; --chat-in: #ffffff; --chat-out: #d9fdd3; --chat-ink: #111b21; --chat-soft: #54656f; --chat-line: #e9edef; --chat-accent: #008069; --chat-bubble-shadow: 0 1px .5px rgba(11, 20, 26, .13); }
+
+/* The paper: our own small line drawings, repeated */
+.dashboard-shell .dashboard-main .inbox-page .chat-column .messages { background-color: var(--chat-paper); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' fill='none' stroke='%23857a66' stroke-opacity='.13' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 22h30a6 6 0 0 1 6 6v14a6 6 0 0 1-6 6H32l-10 9v-9h-4a6 6 0 0 1-6-6V28a6 6 0 0 1 6-6z'/%3E%3Ccircle cx='108' cy='34' r='13'/%3E%3Cpath d='M102 38q6 6 12 0M103 29h.5M113 29h.5'/%3E%3Cpath d='M170 24l38 12-38 14 7-13zM177 37h14'/%3E%3Cpath d='M40 102c-9-12-27 2-15 14l15 13 15-13c12-12-6-26-15-14z'/%3E%3Crect x='96' y='96' width='34' height='26' rx='5'/%3E%3Ccircle cx='113' cy='109' r='7'/%3E%3Cpath d='M104 96l4-6h10l4 6'/%3E%3Cpath d='M184 92l5 12 13 1-10 9 3 13-11-7-11 7 3-13-10-9 13-1z'/%3E%3Cpath d='M22 178h26v18a13 13 0 0 1-26 0zM48 182h5a6 6 0 0 1 0 12h-5M28 170q4-5 0-10M39 170q4-5 0-10'/%3E%3Cpath d='M104 168v30a7 7 0 1 1-6-7M104 168l24-6v30a7 7 0 1 1-6-7'/%3E%3Cpath d='M178 172h30l-4 32h-22zM185 172a8 8 0 0 1 16 0'/%3E%3Cpath d='M74 68l8 8M82 68l-8 8M150 138h14M157 131v14M70 218q8-10 16 0t16 0M214 146h.5M140 62h.5M62 148h.5M150 214h.5'/%3E%3C/svg%3E"); background-repeat: repeat; gap: 8px; padding-inline: clamp(12px, 5%, 56px); }
+
+/* Bubbles */
+.dashboard-shell .dashboard-main .inbox-page .message-bubble { min-width: 112px; padding: 6px 9px 4px; border: 0; border-radius: 8px; box-shadow: var(--chat-bubble-shadow); color: var(--chat-ink); font-size: 14.5px; line-height: 1.65; }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble.in { background: var(--chat-in); }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble.out { background: var(--chat-out); border: 0; color: var(--chat-ink); }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble.note { background: #fff3c4; }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble.grouped { margin-top: -5px; }
+/* The tail: only on the first bubble of a run. Our side is the end side, the customer's the start side. */
+.dashboard-shell .dashboard-main .inbox-page .message-bubble:is(.in, .out):not(.grouped)::before { content: ""; position: absolute; top: 0; width: 9px; height: 13px; border: 0; border-radius: 0; background: inherit; }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble.in:not(.grouped) { border-start-start-radius: 0; }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble.out:not(.grouped) { border-start-end-radius: 0; }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble.in:not(.grouped)::before { inset-inline-start: -8px; inset-inline-end: auto; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble.out:not(.grouped)::before { inset-inline-end: -8px; inset-inline-start: auto; clip-path: polygon(0 0, 100% 0, 0 100%); }
+[dir="rtl"] .dashboard-shell .dashboard-main .inbox-page .message-bubble.in:not(.grouped)::before, .dashboard-shell[dir="rtl"] .dashboard-main .inbox-page .message-bubble.in:not(.grouped)::before { clip-path: polygon(0 0, 100% 0, 0 100%); }
+[dir="rtl"] .dashboard-shell .dashboard-main .inbox-page .message-bubble.out:not(.grouped)::before, .dashboard-shell[dir="rtl"] .dashboard-main .inbox-page .message-bubble.out:not(.grouped)::before { clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble :is(.message-channel-mark > span) { color: var(--chat-accent); font-weight: 800; }
+
+/* Time and ticks sit small in the far corner; the actions take the near one, so neither covers the other or the text */
+.dashboard-shell .dashboard-main .inbox-page .message-bubble small.message-meta { justify-content: flex-end; min-height: 18px; margin: 0; color: var(--chat-soft); font-size: 11px; }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble .message-actions { inset-inline-end: auto; inset-inline-start: 4px; bottom: 1px; }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble .message-ticks { padding: 0; color: #667781; }
+.dashboard-shell .dashboard-main .inbox-page .message-bubble.out .message-ticks.read { background: transparent; color: #027eb5; }
+
+/* Day chips and system lines float on the paper */
+.dashboard-shell .dashboard-main .inbox-page .message-day-chip span { background: #fff; border: 0; border-radius: 8px; box-shadow: var(--chat-bubble-shadow); color: var(--chat-soft); }
+.dashboard-shell .dashboard-main .inbox-page .message-system-line span { background: #fff5d6; border: 0; border-radius: 8px; box-shadow: var(--chat-bubble-shadow); color: #54503a; }
+
+/* Header and writing bar */
+.dashboard-shell .dashboard-main .inbox-page .chat-column .chat-head { background: var(--chat-bar); border-bottom: 1px solid var(--chat-line); }
+.dashboard-shell .dashboard-main .inbox-page .chat-column :is(.chat-head .avatar) { border-radius: 50%; }
+.dashboard-shell .dashboard-main .inbox-page .chat-column .composer-modes { background: var(--chat-bar); margin: 0; padding-top: 6px; }
+.dashboard-shell .dashboard-main .inbox-page .chat-column form.composer { background: var(--chat-bar); border: 0; border-radius: 0; box-shadow: none; margin: 0; padding: 8px 10px; }
+.dashboard-shell .dashboard-main .inbox-page .chat-column form.composer textarea { background: #fff; border: 1px solid transparent; border-radius: 22px; }
+.dashboard-shell .dashboard-main .inbox-page .chat-column form.composer textarea:focus-visible { border-color: var(--chat-accent); }
+.dashboard-shell .dashboard-main .inbox-page .chat-column form.composer .plus-btn { background: transparent; border: 0; border-radius: 50%; color: var(--chat-soft); }
+/* Send is a round button with a paper plane; its word stays in the page for screen readers. */
+.dashboard-shell .dashboard-main .inbox-page .chat-column form.composer > button[type="submit"] { flex: 0 0 44px; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--chat-accent) !important; font-size: 0; position: relative; }
+.dashboard-shell .dashboard-main .inbox-page .chat-column form.composer > button[type="submit"]::after { content: ""; position: absolute; inset: 11px; background: #fff; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.5 20.5 22 12 2.5 3.5 2.5 10l13 2-13 2z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.5 20.5 22 12 2.5 3.5 2.5 10l13 2-13 2z'/%3E%3C/svg%3E") center / contain no-repeat; }
+[dir="rtl"] .dashboard-shell .dashboard-main .inbox-page .chat-column form.composer > button[type="submit"]::after, .dashboard-shell[dir="rtl"] .dashboard-main .inbox-page .chat-column form.composer > button[type="submit"]::after { transform: scaleX(-1); }
+.dashboard-shell .dashboard-main .inbox-page .chat-column form.composer > button[type="submit"][aria-busy="true"]::after { opacity: .45; }
+
+/* The list: round avatars, hairline rows, a flat tint on the open one */
+.dashboard-shell .dashboard-main .inbox-page .conversation-list .conversation-card { border-radius: 0; border-width: 0 0 1px; border-style: solid; border-color: var(--chat-line); box-shadow: none; background: #fff; }
+.dashboard-shell .dashboard-main .inbox-page .conversation-list .conversation-card:hover { background: #f5f6f6; }
+.dashboard-shell .dashboard-main .inbox-page .conversation-list .conversation-card.active { background: var(--chat-bar); }
+.dashboard-shell .dashboard-main .inbox-page .conversation-list .conversation-card .avatar { border-radius: 50%; }
+.dashboard-shell .dashboard-main .inbox-page .conversation-list .conversation-card .conversation-meta strong { background: var(--chat-accent); border-radius: 999px; }
+.dashboard-shell .dashboard-main .inbox-page .conversation-list .conversation-card.unread .conversation-last-time { color: var(--chat-accent); font-weight: 800; }
+
+/* The two ways to connect WhatsApp, side by side where there is room. */
+.wa-connect-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; width: 100%; align-items: stretch; }
+.dashboard-shell .wa-connect-choice .wa-bizapp { align-content: start; grid-template-rows: auto; margin: 0; }
+.dashboard-shell .wa-connect-choice button.wa-connect-btn { width: 100%; min-height: 44px; margin: 4px 0 0; padding: 8px 14px; border: 0; border-radius: 10px; background: #1877f2; color: #fff; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.dashboard-shell .wa-connect-choice .wa-bizapp.locked { background: #f6f7f7; border-color: #dde3e2; }
+.dashboard-shell .wa-connect-choice .wa-bizapp.locked button.wa-connect-btn { background: #fff; color: #4f6561; border: 1px solid #b9c7c4; }
+.wa-connect-compact { display: flex; flex-wrap: wrap; gap: 8px; }

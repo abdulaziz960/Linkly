@@ -17,7 +17,7 @@ import type { BusinessActivity } from "./business-activity";
 export type PlanLimitKind = "teams" | "products" | "branches" | "kbEntries" | "doctors" | "clinicBranches" | "projects" | "cars";
 
 /** Parts of a section a package can include or not, apart from the section itself (the catalog's extras, the leads page's ad links and statistics). */
-export type CatalogExtra = "loyalty" | "dailyClosing" | "leadStats";
+export type CatalogExtra = "loyalty" | "dailyClosing" | "leadStats" | "whatsappApiNumber";
 const ANY_SIZE = { doctors: null, clinicBranches: null, projects: null, cars: null } as const;
 
 /** Ad platforms Linkly can send conversion events to. */
@@ -212,7 +212,7 @@ export const GRANT_BOT_STEPS: Partial<Record<ViewKey, string[]>> = {
 // switch, a channel, or an "unlimited" for a capped thing. Stored as strings: a page key as-is,
 // the rest prefixed ("feature:", "channel:", "limit:").
 
-export const GRANT_FEATURES = ["recurringCampaigns", "advancedSegments", "fullReports", "reportsExcel", "escalation", "unlimitedBot", "adEvents", "storeIntegrations"] as const;
+export const GRANT_FEATURES = ["recurringCampaigns", "advancedSegments", "fullReports", "reportsExcel", "escalation", "unlimitedBot", "adEvents", "storeIntegrations", "whatsappApiNumber"] as const;
 export type GrantFeature = typeof GRANT_FEATURES[number];
 
 export const GRANT_FEATURE_LABELS: Record<GrantFeature, { ar: string; en: string }> = {
@@ -223,7 +223,8 @@ export const GRANT_FEATURE_LABELS: Record<GrantFeature, { ar: string; en: string
   escalation: { ar: "تصعيد المحادثات المتأخرة", en: "Escalation of late conversations" },
   unlimitedBot: { ar: "رد آلي بلا حد خطوات وبكل أنواع الخطوات", en: "Unlimited bot steps and all step types" },
   adEvents: { ar: "إرسال الأحداث لمنصات الإعلانات (ميتا وسناب وتيك توك)", en: "Ad-platform conversion events (Meta, Snapchat, TikTok)" },
-  storeIntegrations: { ar: "ربط المتاجر (سلة وزد وشوبيفاي)", en: "Store integrations (Salla and Zid, plus Shopify)" }
+  storeIntegrations: { ar: "ربط المتاجر (سلة وزد وشوبيفاي)", en: "Store integrations (Salla and Zid, plus Shopify)" },
+  whatsappApiNumber: { ar: "ربط واتساب برقم جديد على API", en: "Connect WhatsApp with a new API number" }
 };
 
 export const LIMIT_KIND_LABELS: Record<PlanLimitKind, string> = { teams: "عدد الفرق", products: "عدد المنتجات", branches: "عدد الفروع", kbEntries: "مدخلات قاعدة المعرفة", doctors: "عدد الأطباء", clinicBranches: "عدد فروع العيادة", projects: "عدد المشاريع العقارية", cars: "عدد سيارات نموذج الطلب" };
@@ -311,6 +312,8 @@ export function grantableForPlan(planName: string | null | undefined, allowedCha
     if (feature === "escalation") return !restriction.escalation;
     if (feature === "adEvents") return restriction.adEvents.length < 3;
     if (feature === "storeIntegrations") return !restriction.storeIntegrations;
+    // Only a first package can be without it (lib/business-activity.ts: Individuals, or Regular for some businesses).
+    if (feature === "whatsappApiNumber") return planName === INDIVIDUALS_PLAN || planName === REGULAR_PLAN;
     return restriction.botNodeTypes !== "*" || restriction.botMaxSteps !== null;
   });
   return {
@@ -370,6 +373,16 @@ export function isAdEventsAllowed(planName: string | null | undefined, platform:
 
 export type StoreName = "salla" | "zid" | "shopify";
 
+/**
+ * Connecting WhatsApp with a plain API number (the second way; connecting a number that stays in the WhatsApp Business
+ * app is in every package). Not in a business's first package; a workspace with no recorded business starts at Individuals.
+ */
+export function isWhatsAppApiNumberAllowed(planName: string | null | undefined, grants: Grants = NO_GRANTS): boolean {
+  if (grants.features.includes("whatsappApiNumber")) return true;
+  if (grants.activity) return !grants.blocked?.includes("whatsappApiNumber");
+  return planName !== INDIVIDUALS_PLAN;
+}
+
 /** Salla can be linked on every plan; Zid and Shopify only where the plan includes store integrations. */
 export function isStoreIntegrationAllowed(planName: string | null | undefined, grants: Grants = NO_GRANTS, store: StoreName = "zid"): boolean {
   if (store === "salla") return true;
@@ -427,6 +440,8 @@ export type PlanAccessData = {
   stores: StoreName[];
   /** Catalog parts this package does not include. */
   blockedExtras: CatalogExtra[];
+  /** May connect WhatsApp with a plain API number (a Business app number is open to every package). */
+  whatsappApiNumber: boolean;
   recurringCampaigns: boolean;
   advancedSegments: boolean;
   activity?: BusinessActivity;
@@ -474,6 +489,7 @@ export function buildPlanAccess(planName: string | null | undefined, allowedChan
     adPlatforms,
     stores,
     blockedExtras: grants.blocked ?? [],
+    whatsappApiNumber: isWhatsAppApiNumberAllowed(planName, grants),
     activity: grants.activity,
     recurringCampaigns: isRecurringCampaignAllowed(planName, grants),
     advancedSegments: isAdvancedSegmentAllowed(planName, grants)

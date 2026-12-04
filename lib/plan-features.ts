@@ -17,7 +17,7 @@
 import { parseAllowedChannels, channelLabel } from "./channel-catalog";
 import { isHiddenChannel } from "./product-availability";
 import { isUnlimitedMessageQuota, messageQuotaLabel } from "./message-quota";
-import { isViewLockedForPlan } from "./plan-access";
+import { INDIVIDUALS_PLAN, REGULAR_PLAN, isViewLockedForPlan } from "./plan-access";
 import { emailPromotionCreditsForPlan, emailPromotionCreditLabel } from "./plan-email-promotions";
 
 /** How a quote-based plan's limits read everywhere (plan card and comparison table alike). */
@@ -126,6 +126,10 @@ function fallbackTailItems(lang: "ar" | "en"): string[] {
   return lang === "ar" ? ["صندوق وارد موحّد", "أتمتة وتقارير", "دعم فني"] : ["Shared inbox", "Automation and reports", "Technical support"];
 }
 
+/** The two ways of connecting WhatsApp, as a package line: a first package connects through the Business app only. */
+export const WHATSAPP_ONE_WAY = { ar: "ربط رقمك من تطبيق واتساب للأعمال", en: "Connect your WhatsApp Business app number" } as const;
+export const WHATSAPP_TWO_WAYS = { ar: "ربط واتساب بطريقتين: من تطبيق واتساب للأعمال، أو برقم جديد على API", en: "Two ways to connect WhatsApp: from the Business app, or with a new API number" } as const;
+
 /** Full bullet list for a plan card: live numbers first, then the static descriptive copy (or a generic fallback for an unrecognized plan name). */
 function parseCustomFeatureItems(value?: string | null): string[] {
   return (value || "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
@@ -137,7 +141,9 @@ export function getPlanDisplayItems(plan: PlanNumbers & { name: string }, lang: 
   if (own?.custom) return customItems.length ? customItems : own.items[lang];
   const dynamic = buildPlanDynamicItems(plan, lang, { skipQuota: isViewLockedForPlan(plan.name, "campaigns") });
   const tail = customItems.length ? customItems : (planFeatures[plan.name]?.items[lang] ?? fallbackTailItems(lang));
-  return [...dynamic, ...tail];
+  // Said on the first package and on the one that adds the second way; the packages above include it.
+  const whatsapp = plan.name === INDIVIDUALS_PLAN ? [WHATSAPP_ONE_WAY[lang]] : plan.name === REGULAR_PLAN ? [WHATSAPP_TWO_WAYS[lang]] : [];
+  return [...dynamic, ...whatsapp, ...tail];
 }
 
 /** A plan's name for the UI language: the stored plan rows carry Arabic names, so English shows the English short name. */

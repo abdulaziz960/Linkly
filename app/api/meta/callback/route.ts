@@ -1,6 +1,7 @@
 import { subscribeInstagramWebhooks } from "../../../../lib/instagram-webhooks";
 import { channelUsedByOtherProject } from "../../../../lib/workspaces/channels";
 import { NextRequest, NextResponse } from "next/server";
+import { whatsappApiNumberBlockedMessage } from "../../../../lib/plan-access-server";
 import { ensureWhatsAppNumberRegistered } from "../../../../lib/whatsapp-registration";
 import { findBusinessAppPhone, forgetBusinessAppConnection, startBusinessAppConnection } from "../../../../lib/whatsapp-coexistence";
 import { getIntegrationSettings } from "../../../../lib/database";
@@ -431,6 +432,13 @@ export async function GET(request: NextRequest) {
     // A number kept in the WhatsApp Business app: Meta only reports the account, so the number is looked up on it -
     // never taken from an earlier connection.
     const businessApp = searchParams.get("business_app") === "1";
+    // A number already connected may sign in again whatever the package; only a new API connection is judged.
+    const reconnecting = settings.status === "connected" && Boolean(settings.phoneNumberId) && (!phoneNumberId || phoneNumberId === settings.phoneNumberId);
+    const planBlock = !businessApp && (code || phoneNumberId) && !reconnecting ? await whatsappApiNumberBlockedMessage(user.tenantId) : null;
+    if (planBlock) {
+      if (wantsJson) return NextResponse.json({ ok: false, error: planBlock }, { status: 403 });
+      return closePopupAndRedirect(getAppOrigin(request), "/dashboard?meta=api-number-plan&view=settings");
+    }
     const businessAppPhone = businessApp && accessToken && wabaId ? await findBusinessAppPhone(wabaId, accessToken) : null;
     if (businessApp && !businessAppPhone) {
       const message = "تم الدخول إلى Meta لكن تعذر العثور على رقم تطبيق واتساب للأعمال. أعد المحاولة بعد دقائق.";

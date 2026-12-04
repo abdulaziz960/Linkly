@@ -4,9 +4,9 @@
 
 import { INDIVIDUALS_PLAN, LARGE_ORG_PLAN, PLAN_ORDER, REGULAR_PLAN, SMALL_ORG_PLAN, isViewLockedForPlan } from "./plan-access";
 import { ACTIVITY_START_PLAN, type BusinessActivity } from "./business-activity";
-import { BY_AGREEMENT, buildPlanDynamicItems, getPlanDisplayItems, planFeatures, type PlanNumbers } from "./plan-features";
+import { BY_AGREEMENT, WHATSAPP_ONE_WAY, WHATSAPP_TWO_WAYS, buildPlanDynamicItems, getPlanDisplayItems, planFeatures, type PlanNumbers } from "./plan-features";
 import { EMPTY_DISPLAY, itemsKey, shownActivity, shownPlanName, type PricingDisplay } from "./pricing-display";
-import { COMPARISON_ROWS, type ComparisonCell, type ComparisonRow } from "./plan-comparison";
+import { COMPARISON_ROWS, WHATSAPP_API_ROW, type ComparisonCell, type ComparisonRow } from "./plan-comparison";
 
 type Text = { ar: string; en: string };
 const t = (ar: string, en: string): Text => ({ ar, en });
@@ -90,6 +90,8 @@ type CardParts = {
   users: string[];
   /** "Everything in the package before, plus". */
   before: string[];
+  /** How WhatsApp connects: said on the first package and the one after it, whatever text the platform team wrote. */
+  whatsapp: string[];
   own: string[];
   /** Channels and message allowances, from the live plan. */
   numbers: string[];
@@ -97,7 +99,7 @@ type CardParts = {
 };
 
 function cardParts(activity: BusinessActivity, plan: PlanNumbers & { name: string }, lang: "ar" | "en", display: PricingDisplay): CardParts {
-  const none: CardParts = { users: [], before: [], own: [], numbers: [], common: [] };
+  const none: CardParts = { users: [], before: [], whatsapp: [], own: [], numbers: [], common: [] };
   const features = planFeatures[plan.name];
   if (features?.custom) {
     const written = (lang === "ar" ? plan.featureItemsAr : plan.featureItemsEn)?.trim();
@@ -117,6 +119,7 @@ function cardParts(activity: BusinessActivity, plan: PlanNumbers & { name: strin
   return {
     users: [users!],
     before: previous ? [lang === "ar" ? `كل ما في ${previous}، ومعه:` : `Everything in ${previous}, plus:`] : [],
+    whatsapp: tier <= start ? [WHATSAPP_ONE_WAY[lang]] : tier === start + 1 ? [WHATSAPP_TWO_WAYS[lang]] : [],
     own: (OWN[activity][plan.name] ?? []).map((item) => item[lang]),
     numbers,
     common: (first && tier > 0 ? FIRST_COMMON : COMMON[plan.name] ?? []).map((item) => item[lang])
@@ -131,10 +134,12 @@ export function defaultCardText(activity: BusinessActivity, plan: PlanNumbers & 
 
 /** The bullets of one package card for one kind of business. */
 export function activityPlanItems(activity: BusinessActivity, plan: PlanNumbers & { name: string }, lang: "ar" | "en", display: PricingDisplay = EMPTY_DISPLAY): string[] {
-  const { users, before, own, numbers, common } = cardParts(activity, plan, lang, display);
+  const { users, before, whatsapp, own, numbers, common } = cardParts(activity, plan, lang, display);
+  // On a business's first card the way WhatsApp connects is read before the folded list; later it follows the new features.
+  const [early, late] = before.length ? [[], whatsapp] : [whatsapp, []];
   const written = display.items[itemsKey(activity, plan.name)]?.[lang];
-  if (written?.length) return [...users, ...before, ...written, ...numbers];
-  return [...users, ...before, ...own, ...numbers, ...common];
+  if (written?.length) return [...users, ...early, ...before, ...written, ...late, ...numbers];
+  return [...users, ...early, ...before, ...own, ...late, ...numbers, ...common];
 }
 
 // ---- Comparison table
@@ -197,7 +202,8 @@ export function activityComparisonRows(activity: BusinessActivity, display: Pric
     if (inStores && activity !== "store") continue;
     if (row.view === "catalog") continue;
     if (row.view === "branches" && (activity === "store" || activity === "online" || activity === "clinic")) continue;
-    if (row.en.startsWith("Ad-platform integrations")) rows.push(AD_ROW);
+    if (row.ar === WHATSAPP_API_ROW.ar) rows.push({ ...row, cells: PLAN_ORDER.map((_, index) => index > PLAN_ORDER.indexOf(ACTIVITY_START_PLAN[activity])) });
+    else if (row.en.startsWith("Ad-platform integrations")) rows.push(AD_ROW);
     else if (activity === "store" && row.en.startsWith("Zid integration")) rows.push({ ...row, cells: PLAN_ORDER.map(() => ENABLED_WHEN_LINKED) });
     else rows.push(row);
   }

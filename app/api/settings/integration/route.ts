@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { whatsappApiNumberBlockedMessage } from "../../../../lib/plan-access-server";
+import { isBusinessAppNumber } from "../../../../lib/whatsapp-coexistence";
 import { channelUsedByOtherProject } from "../../../../lib/workspaces/channels";
 import { getIntegrationSettings, getTenantIntegrationId } from "../../../../lib/database";
 import { getCurrentUser } from "../../../../lib/auth";
@@ -518,6 +520,13 @@ export async function PATCH(request: NextRequest) {
   // to the same per-plan restriction as the dedicated OAuth connect routes.
   if (body.reset !== true && isValidChannelKey(channel) && !(await isChannelAllowedForTenant(user.tenantId, channel))) {
     return NextResponse.json({ message: upgradeNeededMessage(channel) }, { status: 403 });
+  }
+  // A first package connects WhatsApp through the Business app only: a different number typed or sent here is judged too.
+  const newNumber = channel === "whatsapp" && body.reset !== true && typeof body.phoneNumberId === "string" ? body.phoneNumberId.trim() : "";
+  if (newNumber && newNumber !== existingSettings.phoneNumberId) {
+    const blocked = await whatsappApiNumberBlockedMessage(user.tenantId);
+    const token = typeof body.accessToken === "string" && body.accessToken !== SECRET_MASK && body.accessToken.trim() ? body.accessToken.trim() : existingSettings.accessToken;
+    if (blocked && !(await isBusinessAppNumber(newNumber, token))) return NextResponse.json({ message: blocked }, { status: 403 });
   }
   const data: Partial<Record<IntegrationField, string>> = {};
 

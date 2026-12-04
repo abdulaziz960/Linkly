@@ -6,6 +6,7 @@ import {
   type CatalogExtra,
   isAdEventsAllowed,
   isStoreIntegrationAllowed,
+  isWhatsAppApiNumberAllowed,
   type StoreName,
   isViewLockedForPlan,
   limitReachedMessage,
@@ -17,7 +18,7 @@ import {
   type PlanLimitKind
 } from "./plan-access";
 import { getTenantGrants } from "./plan-grants";
-import { activityUpgradeTarget } from "./business-activity";
+import { activityUpgradeTarget, whatsappApiNumberPlan } from "./business-activity";
 import { getTenantSubscriptionRow } from "./tenant-subscription-row";
 import type { ViewKey } from "../app/dashboard/types";
 
@@ -84,7 +85,7 @@ export async function planLimitBlockedMessage(tenantId: string, kind: PlanLimitK
   }
 }
 
-const EXTRA_LABELS: Record<CatalogExtra, string> = { loyalty: "برنامج الولاء", dailyClosing: "إقفال اليوم وورديات الكاشير", leadStats: "إحصائيات العملاء المحتملين والمواعيد" };
+const EXTRA_LABELS: Record<CatalogExtra, string> = { loyalty: "برنامج الولاء", dailyClosing: "إقفال اليوم وورديات الكاشير", leadStats: "إحصائيات العملاء المحتملين والمواعيد", whatsappApiNumber: "ربط واتساب برقم على API" };
 
 /** An upgrade message when the package does not include this part of a section, else null. */
 export async function catalogExtraBlockedMessage(tenantId: string, extra: CatalogExtra): Promise<string | null> {
@@ -106,4 +107,11 @@ export async function adEventsBlockedMessage(tenantId: string, platform: AdEvent
 export async function storeIntegrationBlockedMessage(tenantId: string, store: StoreName = "zid"): Promise<string | null> {
   const allowed = isStoreIntegrationAllowed(await getTenantPlanName(tenantId), await getTenantGrants(tenantId), store);
   return allowed ? null : upgradeMessageForStoreIntegration();
+}
+
+/** An upgrade message when the package connects WhatsApp through the Business app only, else null. */
+export async function whatsappApiNumberBlockedMessage(tenantId: string): Promise<string | null> {
+  const [grants, planName] = await Promise.all([getTenantGrants(tenantId), getTenantPlanName(tenantId)]);
+  if (isWhatsAppApiNumberAllowed(planName, grants)) return null;
+  return `ربط رقم جديد على API متاح بدءًا من ${whatsappApiNumberPlan(grants.activity)}. رقِّ باقتك، أو اربط رقمك من تطبيق واتساب للأعمال.`;
 }

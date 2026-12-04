@@ -30,6 +30,9 @@ test("phone chat keeps messages and reply controls accessible", async ({ page, r
   await page.getByRole("button", { name: /^عميل تجربة الجوال،/ }).click();
   for (const [width, height] of [[1280,520], [1280,584], [1366,620], [1440,640], [320,568], [360,800], [390,844], [430,932], [720,900], [768,1024], [1024,768], [1280,800], [1440,900], [1920,1080], [430,932]]) {
     await page.setViewportSize({ width, height });
+    // Going from a desktop width to a phone one, the side menu slides away over the composer's corner: clicking before
+    // it has gone lands on the menu (and opens Settings).
+    await page.waitForFunction(() => !document.querySelector(".dashboard-sidebar")?.getAnimations().length);
     await expect(page.locator(".composer textarea")).toBeVisible();
     if (width >= 1280) await expect(page.locator(".inbox-side")).toBeVisible();
     else await expect(page.locator(".inbox-side")).toHaveCount(0);

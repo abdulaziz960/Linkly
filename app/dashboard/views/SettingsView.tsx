@@ -16,7 +16,7 @@ import WhatsAppGrowthGuide from "../components/WhatsAppGrowthGuide";
 import { isValidChannelKey, type ChannelKey } from "../../../lib/channel-catalog";
 import { channelNames } from "../../channel-names";
 import InstagramCommentSync from "../components/InstagramCommentSync";
-import { WhatsAppBusinessAppIntro, WhatsAppBusinessAppStatus } from "../components/WhatsAppBusinessApp";
+import { WhatsAppConnectChoice, WhatsAppBusinessAppStatus } from "../components/WhatsAppBusinessApp";
 
 type MetaSignupData = {
   business_id?: string;
@@ -1219,7 +1219,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
     }
   }
 
-  async function openMetaWindow(channelOverride?: SelectableChannelId) {
+  async function openMetaWindow(channelOverride?: SelectableChannelId, whatsappMode: "api" | "business_app" = "api") {
     if (typeof window === "undefined") return false;
     const channel = channelOverride ?? selectedChannel;
 
@@ -1292,7 +1292,8 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
             sessionInfoVersion: "3",
             version: "v4",
             setup: {},
-            featureType: "whatsapp_business_app_onboarding",
+            // Asking for this is what lets Meta offer the Business app number; a plain API number is connected without it.
+            ...(whatsappMode === "business_app" ? { featureType: "whatsapp_business_app_onboarding" } : {}),
             is_hosted_es: true
           }
         }
@@ -1469,7 +1470,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
                   : t("يمكنك تعديل البيانات أو مسح الربط من قسم بيانات الربط والويبهوك بالأسفل.", "You can edit the data or clear the connection from the connection and webhook section below.")}
             </span>
             {!isEmail && !isGoogleMaps && !isYoutube && !isLinkedin && !isSnapchat && !isX && !isTelegram && !isWebsite && !isSms ? (
-              <button type="button" onClick={() => isTikTok ? connectTikTokAccount() : openMetaWindow()}>
+              isWhatsApp ? <WhatsAppConnectChoice compact onConnect={(mode) => void openMetaWindow(undefined, mode)} /> : <button type="button" onClick={() => isTikTok ? connectTikTokAccount() : openMetaWindow()}>
                 {isTikTok ? t("ربط حساب TikTok آخر", "Connect another TikTok account") : isFacebook ? t("ربط صفحة Facebook", "Connect a Facebook page") : isInstagram ? t("ربط Instagram", "Connect Instagram") : t("ربط واتساب جديد", "Connect a new WhatsApp number")}
               </button>
             ) : null}
@@ -1771,17 +1772,23 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
                 ? t("سجّل الدخول بحساب Instagram احترافي وامنح صلاحية إدارة التعليقات، لتظهر الرسائل والتعليقات في صندوق المحادثات وترد عليها من لنكلي.", "Sign in with a professional Instagram account and grant comment-management access to view messages and comments in the inbox and reply from Linkly.")
                 : isFacebook
                   ? t("اربط صفحة Facebook حتى تظهر رسائل Messenger داخل صندوق المحادثات وتقدر ترد عليها من المنصة.", "Connect your Facebook page so Messenger messages appear in the inbox and you can reply to them from the platform.")
-                : t("استخدم رحلة WhatsApp Embedded Signup لربط أرقام جديدة بسرعة. سيتم تحويلك إلى Meta لتسجيل الدخول إلى حساب WhatsApp Business الخاص بك. توفر صلاحية المسؤول (Admin) يجعل الإعداد أسهل وأسرع.", "Use the WhatsApp Embedded Signup flow to quickly connect new numbers. You will be redirected to Meta to log into your WhatsApp Business account. Having admin access will help make the setup smooth and easy.")}
+                : t("اختر الطريقة التي تناسب رقمك. في الحالتين تُفتح نافذة Meta لتسجيل الدخول بحساب فيسبوك الذي تدير به نشاطك.", "Pick the way that fits your number. Either one opens a Meta window where you log in with the Facebook account that manages your business.")}
             </p>
             <ul>
               <li>{isInstagram ? t("يتطلب حساب Instagram احترافي (Professional)", "Instagram professional account required") : isFacebook ? t("يتطلب صلاحية مسؤول على صفحة Facebook", "Facebook Page admin access required") : t("لا حاجة لأي إعداد يدوي", "No manual configuration required")}</li>
               <li>{t("مصادقة آمنة عبر OAuth", "Secure OAuth based authentication")}</li>
               <li>{isInstagram ? t("الرسائل والتعليقات ستستخدم ويبهوك Meta", "Messages and comments will use the Meta webhook") : isFacebook ? t("رسائل Messenger ستستخدم ويبهوك Meta", "Messenger messages will use the Meta webhook") : t("إعداد تلقائي للويبهوك ورقم الهاتف", "Automatic webhook and phone number configuration")}</li>
             </ul>
-            {!isInstagram && !isFacebook ? <><WhatsAppBusinessAppStatus connected={isConnected} /><WhatsAppBusinessAppIntro /></> : null}
-            <button className={!isInstagram && !isFacebook ? "facebook-login-button" : undefined} type="button" onClick={() => openMetaWindow()}>
-              {isInstagram ? t("ربط Instagram", "Connect Instagram") : isFacebook ? t("ربط Facebook", "Connect Facebook") : t("تسجيل الدخول عبر Facebook", "Login with Facebook")}
-            </button>
+            {!isInstagram && !isFacebook ? (
+              <>
+                <WhatsAppBusinessAppStatus connected={isConnected} />
+                <WhatsAppConnectChoice onConnect={(mode) => void openMetaWindow(undefined, mode)} />
+              </>
+            ) : (
+              <button type="button" onClick={() => openMetaWindow()}>
+                {isInstagram ? t("ربط Instagram", "Connect Instagram") : t("ربط Facebook", "Connect Facebook")}
+              </button>
+            )}
           </div>
         </div>
       );

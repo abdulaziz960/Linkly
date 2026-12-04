@@ -32,6 +32,9 @@ const yes = true;
 const no = false;
 const note = (ar: string, en: string): ComparisonCell => ({ ar, en });
 
+/** The second way of connecting WhatsApp; each business's table starts it after that business's first package. */
+export const WHATSAPP_API_ROW: ComparisonRow = { ar: "ربط واتساب برقم جديد على API", en: "Connect WhatsApp with a new API number", cells: [false, true, true, true, true] };
+
 /**
  * What each channel actually does in Linkly, shown under its name in the
  * table, so "Instagram ✓" never reads as more (or less) than it is. Keep in
@@ -73,6 +76,9 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
   { ar: "الوسوم", en: "Tags", view: "tags", cells: [yes, yes, yes, yes, yes] },
   { ar: "الردود السريعة", en: "Quick replies", view: "quickReplies", cells: [yes, yes, yes, yes, yes] },
   { ar: "قالب واتساب معتمد لمتابعة العميل بعد انتهاء نافذة الخدمة (24 ساعة)", en: "Approved WhatsApp template to follow up after the 24-hour service window", cells: [yes, yes, yes, yes, yes] },
+
+  { ar: "ربط رقم تطبيق واتساب للأعمال", en: "Connect your WhatsApp Business app number", cells: [yes, yes, yes, yes, yes] },
+  WHATSAPP_API_ROW,
 
   { ar: "القنوات", en: "Channels", heading: true },
   ...CHANNEL_ROWS,

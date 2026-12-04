@@ -55,6 +55,11 @@ export const ACTIVITY_START_PLAN: Record<BusinessActivity, string> = {
   store: INDIVIDUALS_PLAN, other: INDIVIDUALS_PLAN, food: REGULAR_PLAN, online: REGULAR_PLAN, clinic: REGULAR_PLAN, realestate: REGULAR_PLAN, cars: REGULAR_PLAN
 };
 
+/** The cheapest package that connects a plain API number: the one after the business's first. */
+export function whatsappApiNumberPlan(activity: BusinessActivity | null | undefined): string {
+  return PLAN_ORDER[PLAN_ORDER.indexOf(activity ? ACTIVITY_START_PLAN[activity] : INDIVIDUALS_PLAN) + 1]!;
+}
+
 /** Whether a package is offered to this activity. A plan outside the standard tiers (custom, admin-made) is always offered. */
 export function isPlanOpenForActivity(planName: string, activity: BusinessActivity | null | undefined): boolean {
   if (!activity) return true;
@@ -104,6 +109,9 @@ export function applyActivity(manual: Grants, activity: BusinessActivity | null 
   const blocked: CatalogExtra[] = sellsFromCatalog && planName === REGULAR_PLAN && !manual.views.includes("catalog") ? ["loyalty", "dailyClosing"] : [];
   // The leads page's statistics come from the small-enterprises package.
   if (planName === INDIVIDUALS_PLAN || planName === REGULAR_PLAN) blocked.push("leadStats");
+  // A business's first package connects WhatsApp through the Business app only.
+  const tier = planName ? PLAN_ORDER.indexOf(planName) : -1;
+  if (tier !== -1 && tier <= PLAN_ORDER.indexOf(ACTIVITY_START_PLAN[activity])) blocked.push("whatsappApiNumber");
   const stores: StoreName[] = activity === "store" ? ["zid"] : [];
   return {
     ...manual,

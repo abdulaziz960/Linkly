@@ -2,31 +2,66 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { CoexistenceState } from "../../../lib/whatsapp-coexistence";
+import { whatsappApiNumberPlan } from "../../../lib/business-activity";
 import { useLanguage } from "../i18n";
+import { usePlanAccess } from "../plan-access-context";
 
-/** Shown before connecting: what happens to a number that is used in the WhatsApp Business app on a phone. */
-export function WhatsAppBusinessAppIntro() {
+/**
+ * The two ways to connect WhatsApp, kept apart: a plain API number, or a number that stays in the WhatsApp Business app
+ * on the phone. `compact` is the pair of buttons shown on an already-connected channel.
+ */
+export function WhatsAppConnectChoice({ onConnect, compact = false }: { onConnect: (mode: "api" | "business_app") => void; compact?: boolean }) {
   const { t } = useLanguage();
+  const { access, requestUpgrade } = usePlanAccess();
+  const locked = !access.whatsappApiNumber;
+  const connectApi = () => {
+    if (!locked) return onConnect("api");
+    requestUpgrade({
+      title: t("هذه الطريقة غير متاحة في باقتك", "This way of connecting isn't in your plan"),
+      description: t("ربط رقم جديد على API غير متاح في باقتك الحالية. الربط من تطبيق واتساب للأعمال متاح لك.", "Connecting a new API number isn't in your current plan. You can connect from the WhatsApp Business app."),
+      targetPlan: whatsappApiNumberPlan(access.activity)
+    });
+  };
+  if (compact) {
+    return (
+      <div className="wa-connect-compact">
+        <button type="button" onClick={() => onConnect("business_app")}>{t("ربط من تطبيق واتساب للأعمال", "Connect from the Business app")}</button>
+        <button type="button" onClick={connectApi}>{locked ? "🔒 " : ""}{t("ربط رقم جديد (API)", "Connect a new API number")}</button>
+      </div>
+    );
+  }
   return (
-    <div className="wa-bizapp intro">
-      <h4>📱 {t("عندك الرقم في تطبيق واتساب للأعمال؟", "Is the number in your WhatsApp Business app?")}</h4>
-      <p>{t("اربطه ويبقى شغالًا في جوالك. اختر داخل نافذة Meta ربط تطبيق واتساب للأعمال الحالي، ثم أكّد من الجوال.", "Connect it and keep using it on your phone. In the Meta window choose to connect your existing WhatsApp Business app, then confirm on the phone.")}</p>
-      <ul className="yes">
-        <li>{t("ترد من الجوال أو من لنكلي، وكل الردود تظهر في المحادثة", "Reply from the phone or from Linkly; every reply shows in the conversation")}</li>
-        <li>{t("تنسخ جهات الاتصال ومحادثات آخر 6 أشهر (إذا وافقت من الجوال)", "Contacts and the last 6 months of chats are copied (if you agree on the phone)")}</li>
-      </ul>
-      <details>
-        <summary>{t("قبل الربط: وش يتغير في الجوال؟", "Before connecting: what changes on the phone?")}</summary>
-        <ul>
-          <li>{t("يلزم تحديث تطبيق واتساب للأعمال (2.24.17 أو أحدث)", "The WhatsApp Business app must be up to date (2.24.17 or later)")}</li>
-          <li>{t("القروبات لا تنتقل إلى لنكلي", "Group chats are not brought into Linkly")}</li>
-          <li>{t("قوائم البث تتعطل وتبقى القديمة للقراءة فقط", "Broadcast lists are turned off; existing ones become read-only")}</li>
-          <li>{t("تنقفل الرسائل المختفية، والعرض لمرة واحدة، والموقع المباشر", "Disappearing messages, view once and live location are turned off")}</li>
-          <li>{t("الأجهزة المرتبطة تنفصل وقت الربط، وبعضها (ويندوز والساعة) غير مدعوم", "Linked devices are unlinked during setup; some (Windows, watches) are not supported")}</li>
-          <li>{t("رسائلك من الجوال مجانية، ولا تفتح نافذة الـ24 ساعة في لنكلي", "Messages from the phone are free and do not open the 24-hour window in Linkly")}</li>
+    <div className="wa-connect-choice">
+      <section className="wa-bizapp" aria-label={t("رقم تطبيق واتساب للأعمال", "A WhatsApp Business app number")}>
+        <h4>📱 {t("رقمي شغال في واتساب للأعمال بالجوال", "My number is in the WhatsApp Business app")}</h4>
+        <p>{t("اربطه ويبقى شغالًا في جوالك، ثم أكّد الربط من الجوال.", "Connect it, keep using it on your phone, and confirm on the phone.")}</p>
+        <ul className="yes">
+          <li>{t("ترد من الجوال أو من لنكلي، وكل الردود تظهر في المحادثة", "Reply from the phone or from Linkly; every reply shows in the conversation")}</li>
+          <li>{t("تنسخ جهات الاتصال ومحادثات آخر 6 أشهر (إذا وافقت من الجوال)", "Contacts and the last 6 months of chats are copied (if you agree on the phone)")}</li>
         </ul>
-      </details>
-      <small>{t("واتساب الشخصي العادي لا يمكن ربطه: حوّله أولًا إلى تطبيق واتساب للأعمال.", "A personal WhatsApp account cannot be connected: move it to the WhatsApp Business app first.")}</small>
+        <details>
+          <summary>{t("قبل الربط: وش يتغير في الجوال؟", "Before connecting: what changes on the phone?")}</summary>
+          <ul>
+            <li>{t("يلزم تحديث تطبيق واتساب للأعمال (2.24.17 أو أحدث)", "The WhatsApp Business app must be up to date (2.24.17 or later)")}</li>
+            <li>{t("القروبات لا تنتقل إلى لنكلي", "Group chats are not brought into Linkly")}</li>
+            <li>{t("قوائم البث تتعطل وتبقى القديمة للقراءة فقط", "Broadcast lists are turned off; existing ones become read-only")}</li>
+            <li>{t("تنقفل الرسائل المختفية، والعرض لمرة واحدة، والموقع المباشر", "Disappearing messages, view once and live location are turned off")}</li>
+            <li>{t("الأجهزة المرتبطة تنفصل وقت الربط، وبعضها (ويندوز والساعة) غير مدعوم", "Linked devices are unlinked during setup; some (Windows, watches) are not supported")}</li>
+            <li>{t("رسائلك من الجوال مجانية، ولا تفتح نافذة الـ24 ساعة في لنكلي", "Messages from the phone are free and do not open the 24-hour window in Linkly")}</li>
+          </ul>
+        </details>
+        <button type="button" className="wa-connect-btn" onClick={() => onConnect("business_app")}>{t("ربط تطبيق واتساب للأعمال", "Connect the Business app")}</button>
+        <small>{t("واتساب الشخصي العادي لا يمكن ربطه: حوّله أولًا إلى تطبيق واتساب للأعمال.", "A personal WhatsApp account cannot be connected: move it to the WhatsApp Business app first.")}</small>
+      </section>
+      <section className={`wa-bizapp${locked ? " locked" : ""}`} aria-label={t("رقم جديد على API", "A new API number")}>
+        <h4>🆕 {t("رقم جديد (API فقط)", "A new number (API only)")}</h4>
+        <p>{t("لرقم غير مستخدم في أي تطبيق واتساب. يشتغل من لنكلي فقط.", "For a number not used in any WhatsApp app. It works from Linkly only.")}</p>
+        <ul className="yes">
+          <li>{t("محادثات وقوالب وحملات ورد آلي", "Conversations, templates, campaigns and auto-reply")}</li>
+          <li>{t("سرعة إرسال أعلى للحملات", "Faster sending for campaigns")}</li>
+        </ul>
+        <button type="button" className="wa-connect-btn" onClick={connectApi}>{locked ? t(`🔒 متاح من ${whatsappApiNumberPlan(access.activity)}`, `🔒 From ${whatsappApiNumberPlan(access.activity)}`) : t("ربط رقم جديد", "Connect a new number")}</button>
+      </section>
     </div>
   );
 }

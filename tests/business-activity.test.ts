@@ -66,7 +66,7 @@ describe("where each business's packages start", () => {
 describe("what a package includes for a business", () => {
   it("sells the catalog to restaurants from 349, without loyalty and daily closing until 599", () => {
     expect(access(P349, "food").lockedViews).not.toContain("catalog");
-    expect(access(P349, "food").blockedExtras).toEqual(["loyalty", "dailyClosing", "leadStats"]);
+    expect(access(P349, "food").blockedExtras).toEqual(["loyalty", "dailyClosing", "leadStats", "whatsappApiNumber"]);
     expect(access(P599, "food").blockedExtras).toEqual([]);
     expect([P349, P599, P899].map((plan) => limit(plan, "food", "products"))).toEqual([100, 200, 300]);
     expect([P349, P599, P899].map((plan) => limit(plan, "food", "branches"))).toEqual([30, 65, 100]);
@@ -121,7 +121,7 @@ describe("what a package includes for a business", () => {
     const manual = parseGrantKeys(["catalog", "limit:doctors=20"]);
     expect(planLimit(P349, "doctors", applyActivity(manual, "clinic", P349))).toBe(20);
     expect(access(P349, "clinic", manual).hiddenViews).not.toContain("catalog");
-    expect(access(P349, "food", manual).blockedExtras).toEqual(["leadStats"]);
+    expect(access(P349, "food", manual).blockedExtras).toEqual(["leadStats", "whatsappApiNumber"]);
   });
 });
 
