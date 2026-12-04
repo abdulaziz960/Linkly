@@ -25,6 +25,7 @@ export function WhatsAppConnectChoice({ onConnect, compact = false }: { onConnec
   if (compact) {
     return (
       <div className="wa-connect-compact">
+        <p className="wa-connect-rule">{t("يُربط هنا رقم واتساب واحد بإحدى الطريقتين، وأي ربط جديد يحل محل الحالي.", "One WhatsApp number is connected here, in one of the two ways. A new connection replaces the current one.")}</p>
         <button type="button" onClick={() => onConnect("business_app")}>{t("ربط من تطبيق واتساب للأعمال", "Connect from the Business app")}</button>
         <button type="button" onClick={connectApi}>{locked ? "🔒 " : ""}{t("ربط رقم جديد (API)", "Connect a new API number")}</button>
       </div>
@@ -32,6 +33,7 @@ export function WhatsAppConnectChoice({ onConnect, compact = false }: { onConnec
   }
   return (
     <div className="wa-connect-choice">
+      <p className="wa-connect-rule">{t("اختر طريقة واحدة: يُربط هنا رقم واتساب واحد.", "Choose one way: one WhatsApp number is connected here.")}</p>
       <section className="wa-bizapp" aria-label={t("رقم تطبيق واتساب للأعمال", "A WhatsApp Business app number")}>
         <h4>📱 {t("رقمي شغال في واتساب للأعمال بالجوال", "My number is in the WhatsApp Business app")}</h4>
         <p>{t("اربطه ويبقى شغالًا في جوالك، ثم أكّد الربط من الجوال.", "Connect it, keep using it on your phone, and confirm on the phone.")}</p>

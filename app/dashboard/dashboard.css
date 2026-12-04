@@ -14587,3 +14587,4 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .dashboard-shell .wa-connect-choice .wa-bizapp.locked { background: #f6f7f7; border-color: #dde3e2; }
 .dashboard-shell .wa-connect-choice .wa-bizapp.locked button.wa-connect-btn { background: #fff; color: #4f6561; border: 1px solid #b9c7c4; }
 .wa-connect-compact { display: flex; flex-wrap: wrap; gap: 8px; }
+.dashboard-shell .wa-connect-rule { grid-column: 1 / -1; flex-basis: 100%; margin: 0; font-size: 13.5px; font-weight: 800; line-height: 1.7; color: #17423d; text-align: center; }
