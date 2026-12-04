@@ -37,7 +37,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (isGoogleAiExcludedChannel(conversation.channel)) return jsonError("الذكاء الاصطناعي غير متاح لمحادثات Google", 403);
 
   const body = (await request.json().catch(() => null)) as { language?: "ar" | "en"; operation?: AiOperation; draft?: string } | null;
-  if (body?.operation !== undefined && !aiOperations.includes(body.operation)) return jsonError("عملية غير معروفة", 400);
+  if (body?.operation !== undefined && (body.operation === "analyze" || !aiOperations.includes(body.operation))) return jsonError("عملية غير معروفة", 400);
   if (body?.draft !== undefined && (typeof body.draft !== "string" || body.draft.length > 8000)) return jsonError("المسودة طويلة أو غير صالحة", 400);
   if (["rewrite", "correct", "translate"].includes(body?.operation || "") && !body?.draft?.trim()) return jsonError("اكتب مسودة أولاً", 400);
 

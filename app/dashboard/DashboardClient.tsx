@@ -222,7 +222,7 @@ const VIEWS_WITHOUT_OWN_H1 = new Set<ViewKey>(["inbox", "templates"]);
 // The phone top bar has room for a word or two; the page below it carries the full name.
 const SHORT_VIEW_TITLES: Partial<Record<ViewKey, readonly [string, string]>> = {
   contacts: ["العملاء", "Customers"], tags: ["العملاء", "Customers"], pipeline: ["العملاء", "Customers"],
-  reports: ["التقارير", "Reports"], operations: ["التقارير", "Reports"],
+  reports: ["التقارير", "Reports"], operations: ["التقارير", "Reports"], analytics: ["التحليلات", "Analytics"],
   ai: ["المساعد الذكي", "AI assistant"], knowledgeBase: ["المساعد الذكي", "AI assistant"],
   teams: ["الفريق", "Team"], employees: ["الفريق", "Team"], workHours: ["الفريق", "Team"],
   catalog: ["الكتالوج", "Catalog"], branches: ["الكتالوج", "Catalog"],
@@ -972,17 +972,21 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
   // instead of a separate notifications table; conversations here are
   // already server-scoped to what this user may see, same as the tabs above.
   const notifications = useMemo(() => {
-    if (inboxTabsMode === "employee") return [];
+    // The owner and supervisors hear about escalations; an employee hears about a reminder sent to them.
+    const employee = inboxTabsMode === "employee";
     const items: { id: string; conversationId: string; customer: string; text: string; createdAt: string }[] = [];
     for (const conversation of conversations) {
       for (const message of conversation.messages) {
-        if (message.source?.type === "system_escalation" && message.createdAt) {
+        const wanted = employee ? message.source?.type === "system_nudge" && conversation.assignee === initialUser.name : message.source?.type === "system_escalation";
+        if (wanted && message.createdAt) {
           items.push({ id: message.id, conversationId: conversation.id, customer: conversation.customer, text: message.text, createdAt: message.createdAt });
         }
       }
     }
     return items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 20);
-  }, [conversations, inboxTabsMode]);
+  }, [conversations, inboxTabsMode, initialUser.name]);
+
+  const showBell = inboxTabsMode !== "employee" || notifications.length > 0;
 
   const visibleConversations = useMemo(() => {
     const query = deferredConversationSearch.trim().toLowerCase();
@@ -1187,6 +1191,20 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
     const response = await fetch("/api/conversations/escalation", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: conversationIds }) }).catch(() => null);
     if (!response?.ok) notify(response ? await readApiError(response, language) : t("تعذر الاتصال بالخادم", "Could not reach the server"), "error");
     else notify(conversationIds.length > 1 ? t("أُزيلت المحادثات من التصعيد", "Removed from the escalated list") : t("أُزيلت من التصعيد", "Removed from the escalated list"), "success");
+    await loadDashboardData();
+  }
+
+  async function handleNudgeAssignee(conversationId: string) {
+    const response = await fetch("/api/conversations/escalation/nudge", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: conversationId }) }).catch(() => null);
+    if (!response?.ok) {
+      notify(response ? await readApiError(response, language) : t("تعذر الاتصال بالخادم", "Could not reach the server"), "error");
+      return;
+    }
+    const result = await response.json().catch(() => null) as { data?: { employee: string; devices: number } } | null;
+    const employee = result?.data?.employee || "";
+    notify(result?.data?.devices
+      ? t(`أُرسل التنبيه إلى ${employee}`, `Reminder sent to ${employee}`)
+      : t(`سُجّل التنبيه داخل المحادثة، لكن ${employee} لم يفعّل إشعارات التطبيق على أي جهاز.`, `The reminder is in the conversation, but ${employee} has not enabled app notifications on any device.`));
     await loadDashboardData();
   }
 
@@ -1740,7 +1758,7 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
       <DashboardTopActions
         containerRef={topLinksRef}
         language={language}
-        showNotifications={inboxTabsMode !== "employee"}
+        showNotifications={showBell}
         notifications={notifications}
         onOpenNotification={handleOpenNotification}
         profileLogo={profileLogo}
@@ -1788,8 +1806,8 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
           menuOpen={menuOpen}
           onToggleMenu={() => setMenuOpen((value) => !value)}
           onOpenProfile={openProfile}
-          notifications={inboxTabsMode !== "employee" ? notifications : undefined}
-          onOpenNotification={inboxTabsMode !== "employee" ? handleOpenNotification : undefined}
+          notifications={showBell ? notifications : undefined}
+          onOpenNotification={showBell ? handleOpenNotification : undefined}
         />
         <PwaInstallCoachmark />
 
@@ -1824,6 +1842,7 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
             visibleConversations={visibleConversations}
             onChangeAssignee={handleAssigneeChange}
             onDismissEscalation={initialUser.role === "مالك الحساب" || currentEmployee.role === "مشرف" ? handleDismissEscalation : undefined}
+            onNudgeAssignee={initialUser.role === "مالك الحساب" || currentEmployee.role === "مشرف" ? handleNudgeAssignee : undefined}
             onBulkAction={handleBulkAction}
             onChangeChatPanel={setChatPanel}
             onChangeComposerMode={setComposerMode}

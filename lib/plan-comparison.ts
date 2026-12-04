@@ -88,6 +88,7 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
   { ar: "تصعيد المحادثات غير المجاب عليها", en: "Escalation of unanswered chats", cells: [no, note("30 دقيقة ثابتة", "Fixed 30 min"), note("مدة قابلة للتعديل", "Adjustable"), note("مدة قابلة للتعديل", "Adjustable"), note("مدة قابلة للتعديل", "Adjustable")] },
   { ar: "الأتمتة وقواعد التحويل", en: "Automation and routing rules", view: "automations", cells: [no, no, yes, yes, yes] },
   { ar: "مركز العمليات", en: "Operations center", view: "operations", cells: [no, no, yes, yes, yes] },
+  { ar: "تحليلات المحادثات بالذكاء (للمالك والمشرف)", en: "AI conversation analytics (owner and supervisors)", view: "analytics", cells: [no, no, yes, yes, yes] },
   { ar: "التقارير", en: "Reports", view: "reports", cells: [note("أساسي", "Basic"), note("أساسي", "Basic"), note("كامل (موظفون وفرق وSLA)", "Full (agents, teams, SLA)"), note("كامل + تصدير Excel", "Full + Excel export"), note("كامل + تصدير Excel", "Full + Excel export")] },
 
   { ar: "التسويق والمبيعات", en: "Marketing and sales", heading: true },

@@ -12,6 +12,7 @@ import Image from "next/image";
 import type { Campaign, MessageTemplate, Segment } from "../types";
 import { useLanguage } from "../i18n";
 import NumbersReport, { type NumbersReportData } from "../components/NumbersReport";
+import UnreachableNumbers, { type UnreachableData } from "../components/UnreachableNumbers";
 import { analyzePastedNumbers } from "../../../lib/phone-validation";
 import CustomSelect from "../../components/CustomSelect";
 import { formatDateTime, formatFullDateTime, formatRelativeTime, parseStoredDate } from "../../../lib/time";
@@ -315,6 +316,9 @@ export default function CampaignsView({
   const [recipientPreview, setRecipientPreview] = useState<number | null>(null);
   const [numbersReport, setNumbersReport] = useState<NumbersReportData | null>(null);
   const [pastedText, setPastedText] = useState("");
+  const [unreachable, setUnreachable] = useState<UnreachableData | null>(null);
+  const [excludeUnreachable, setExcludeUnreachable] = useState(true);
+  const latestAudience = useRef(0);
   const [recipientPreviewLoading, setRecipientPreviewLoading] = useState(false);
   const [recipientPreviewError, setRecipientPreviewError] = useState("");
   const [formError, setFormError] = useState("");
@@ -513,9 +517,14 @@ export default function CampaignsView({
     setDateTo(iso(now));
   }
 
+  const leftOut = excludeUnreachable && form.audienceMode !== "segment" ? unreachable?.count ?? 0 : 0;
+  const sendCount = recipientPreview === null ? null : Math.max(0, recipientPreview - leftOut);
+
   async function handleCampaignFileChange(file: File | null) {
     setCampaignFile(file);
     setNumbersReport(null);
+    setUnreachable(null);
+    latestAudience.current += 1;
     setRecipientPreview(null);
     setRecipientPreviewError("");
     if (!file) return;
@@ -533,14 +542,31 @@ export default function CampaignsView({
     }
     setRecipientPreview(payload.data?.count ?? 0);
     setNumbersReport({ count: payload.data?.count ?? 0, totalRows: payload.data?.totalRows ?? 0, duplicates: payload.data?.duplicates ?? 0, rejected: payload.data?.rejected ?? [], rejectedCount: payload.data?.rejectedCount ?? 0 });
+    setUnreachable(payload.data?.unreachableCount ? { count: payload.data.unreachableCount, numbers: payload.data.unreachable ?? [] } : null);
   }
 
   function handlePastedChange(text: string) {
     setPastedText(text);
+    checkPastedHistory(text);
     if (!text.trim()) { setNumbersReport(null); setRecipientPreview(null); return; }
     const analysis = analyzePastedNumbers(text);
     setNumbersReport({ count: analysis.valid.length, totalRows: analysis.totalRows, duplicates: analysis.duplicates, rejected: analysis.rejected.slice(0, 300), rejectedCount: analysis.rejected.length });
     setRecipientPreview(analysis.valid.length);
+  }
+
+  /** Once typing pauses, asks which of the pasted numbers earlier campaigns found not to be on WhatsApp. */
+  function checkPastedHistory(text: string) {
+    const turn = ++latestAudience.current;
+    setUnreachable(null);
+    if (!text.trim()) return;
+    window.setTimeout(async () => {
+      if (latestAudience.current !== turn) return;
+      const body = new FormData();
+      body.set("pastedNumbers", text);
+      const payload = await fetch("/api/campaigns/preview-recipients", { method: "POST", body }).then((response) => response.json()).catch(() => null);
+      if (latestAudience.current !== turn || !payload?.data?.unreachableCount) return;
+      setUnreachable({ count: payload.data.unreachableCount, numbers: payload.data.unreachable ?? [] });
+    }, 600);
   }
 
   function openForm(campaign?: Campaign) {
@@ -548,6 +574,9 @@ export default function CampaignsView({
     setCampaignFile(null);
     setPastedText("");
     setNumbersReport(null);
+    setUnreachable(null);
+    setExcludeUnreachable(true);
+    latestAudience.current += 1;
     setHeaderMediaFile(null);
     setRecipientPreview(campaign?.total ?? null);
     setRecipientPreviewError("");
@@ -584,6 +613,12 @@ export default function CampaignsView({
   }
 
   function setAudienceMode(mode: "file" | "segment" | "paste") {
+    // The history shown belongs to the source being left; the one being entered is checked again.
+    if (mode !== form.audienceMode) {
+      if (mode === "paste") checkPastedHistory(pastedText);
+      else if (mode === "file" && campaignFile) void handleCampaignFileChange(campaignFile);
+      else { latestAudience.current += 1; setUnreachable(null); }
+    }
     setForm((current) => ({ ...current, audienceMode: mode, segmentId: mode === "segment" ? current.segmentId : "" }));
     setRecipientPreviewError("");
     if (mode === "paste") {
@@ -657,6 +692,7 @@ export default function CampaignsView({
     body.set("recurrenceIntervalDays", String(form.recurrenceIntervalDays));
     body.set("recurrenceEndAt", form.recurrenceEndAt);
     body.set("audienceMode", form.audienceMode);
+    if (!excludeUnreachable) body.set("includeUnreachable", "true");
     if (form.audienceMode === "segment") {
       body.set("segmentId", form.segmentId);
     } else if (form.audienceMode === "paste") {
@@ -682,6 +718,7 @@ export default function CampaignsView({
     if (form.recurring) await loadRecurrences();
     setSaving(false);
     setFormOpen(false);
+    if (payload?.data?.excludedNotOnWhatsApp) notify(t(`استثنينا ${payload.data.excludedNotOnWhatsApp} رقم سبق أن فشل لأنه غالبًا ما عليه واتساب.`, `Left out ${payload.data.excludedNotOnWhatsApp} numbers that failed before as not on WhatsApp.`), "info");
     if (payload?.data?.balanceWarning) notify(String(payload.data.balanceWarning), "info");
   }
 
@@ -1272,6 +1309,7 @@ export default function CampaignsView({
                       ) : null}
                     </label>
                   ) : null}
+                  {form.audienceMode !== "segment" && unreachable ? <UnreachableNumbers data={unreachable} exclude={excludeUnreachable} onExcludeChange={setExcludeUnreachable} /> : null}
                   {form.audienceMode === "segment" ? (
                     <label>
                       <span>{t("تقسيم العملاء", "Segment")}</span>
@@ -1363,16 +1401,16 @@ export default function CampaignsView({
             <aside className="campaign-live-preview" aria-label={t("معاينة الحملة", "Campaign preview")}>
               <div className="campaign-preview-title"><span>{t("معاينة مباشرة", "Live preview")}</span><small>{t("شكل تقريبي للرسالة", "Approximate message appearance")}</small></div>
               <div className="campaign-phone"><div className="campaign-phone-bar"><span>{brandName}</span><i>•••</i></div><div className="campaign-phone-notice">{t("محادثة أعمال موثقة وآمنة", "Verified and secure business chat")}</div><div className="campaign-message-preview"><b>{form.name || t("اسم الحملة", "Campaign name")}</b><p>{approvedTemplates.find((template) => template.name === form.templateName)?.message || t("اختر قالباً معتمداً لتظهر معاينة نص الرسالة هنا.", "Choose an approved template to preview its message here.")}</p><time>3:34 PM</time></div></div>
-              <dl><div><dt>{t("الجمهور", "Audience")}</dt><dd>{recipientPreview === null ? "—" : formatNumber(recipientPreview)}</dd></div><div><dt>{t("طريقة الإرسال", "Delivery")}</dt><dd>{form.scheduled ? t("مجدولة", "Scheduled") : t("فوري", "Immediate")}</dd></div>{form.recurring ? <div><dt>{t("التكرار", "Repeats")}</dt><dd>{t(recurrenceIntervalOptions.find((option) => option.days === form.recurrenceIntervalDays)?.ar || "", recurrenceIntervalOptions.find((option) => option.days === form.recurrenceIntervalDays)?.en || "")}</dd></div> : null}</dl>
+              <dl><div><dt>{t("الجمهور", "Audience")}</dt><dd>{sendCount === null ? "—" : formatNumber(sendCount)}</dd></div><div><dt>{t("طريقة الإرسال", "Delivery")}</dt><dd>{form.scheduled ? t("مجدولة", "Scheduled") : t("فوري", "Immediate")}</dd></div>{form.recurring ? <div><dt>{t("التكرار", "Repeats")}</dt><dd>{t(recurrenceIntervalOptions.find((option) => option.days === form.recurrenceIntervalDays)?.ar || "", recurrenceIntervalOptions.find((option) => option.days === form.recurrenceIntervalDays)?.en || "")}</dd></div> : null}</dl>
             </aside>
-            {!form.id && recipientPreview ? (
-              <div className={`campaign-cost-estimate${!balanceLoading && !balanceLoadError && balance < recipientPreview ? " is-short" : ""}`} role={!balanceLoading && !balanceLoadError && balance < recipientPreview ? "alert" : "status"}>
+            {!form.id && sendCount ? (
+              <div className={`campaign-cost-estimate${!balanceLoading && !balanceLoadError && balance < sendCount ? " is-short" : ""}`} role={!balanceLoading && !balanceLoadError && balance < sendCount ? "alert" : "status"}>
                 <div>
-                  <strong>{t(`تحتاج ${formatNumber(recipientPreview)} رسالة`, `This needs ${formatNumber(recipientPreview)} messages`)}</strong>
+                  <strong>{t(`تحتاج ${formatNumber(sendCount)} رسالة`, `This needs ${formatNumber(sendCount)} messages`)}</strong>
                   <small>{balanceLoading ? t("جارٍ قراءة الرصيد…", "Reading your balance…") : balanceLoadError ? t("تعذر قراءة الرصيد", "Could not read your balance") : t(`رصيدك ${formatNumber(balance)} رسالة`, `your balance is ${formatNumber(balance)} messages`)}</small>
-                  {!balanceLoading && !balanceLoadError && balance < recipientPreview ? <p>{t(`رصيدك لا يكفي. ينقصك ${(recipientPreview - balance).toLocaleString("en-US")} رسالة، وسيتوقف الإرسال عند نفاد الرصيد.`, `Your balance is not enough: you are short by ${(recipientPreview - balance).toLocaleString("en-US")} messages and sending stops when it runs out.`)}</p> : null}
+                  {!balanceLoading && !balanceLoadError && balance < sendCount ? <p>{t(`رصيدك لا يكفي. ينقصك ${(sendCount - balance).toLocaleString("en-US")} رسالة، وسيتوقف الإرسال عند نفاد الرصيد.`, `Your balance is not enough: you are short by ${(sendCount - balance).toLocaleString("en-US")} messages and sending stops when it runs out.`)}</p> : null}
                 </div>
-                {!balanceLoading && !balanceLoadError && balance < recipientPreview ? <button className="btn primary" type="button" onClick={() => { setFormOpen(false); setActiveTab("balance"); openTopUp(recipientPreview - balance); }}>{t("شحن الرصيد", "Top up balance")}</button> : null}
+                {!balanceLoading && !balanceLoadError && balance < sendCount ? <button className="btn primary" type="button" onClick={() => { setFormOpen(false); setActiveTab("balance"); openTopUp(sendCount - balance); }}>{t("شحن الرصيد", "Top up balance")}</button> : null}
               </div>
             ) : null}
             <footer className="modal-foot"><button className="btn soft" type="button" onClick={() => void requestCloseForm()}>{t("إلغاء", "Cancel")}</button><button className="btn primary" type="submit" disabled={saving || (!form.id && (!approvedTemplates.length || (form.audienceMode === "file" ? !campaignFile : form.audienceMode === "paste" ? false : !form.segmentId) || !recipientPreview || (needsHeaderMedia && !templateHasSavedMedia && !headerMediaFile)))}>{saving ? t("جاري الحفظ", "Saving") : form.id ? t("حفظ", "Save") : form.recurring ? t("جدولة حملة متكررة", "Schedule recurring campaign") : form.scheduled ? t("جدولة الحملة", "Schedule campaign") : t("إرسال الحملة", "Send campaign")}</button></footer>

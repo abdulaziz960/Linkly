@@ -26,13 +26,14 @@ test("a template can be sent from the conversation while the 24-hour window is s
   await expect(page.locator(".window-notice")).toHaveCount(0);
   await page.getByRole("button", { name: /إضافة: إيموجي/ }).click();
   await page.getByRole("button", { name: "إرسال قالب معتمد", exact: true }).click();
-  const panel = page.locator(".window-notice");
-  await expect(panel).toContainText("إرسال قالب معتمد");
-  await expect(panel).toContainText("حتى لو كانت نافذة الرد مفتوحة");
-  await expect(panel.getByRole("button", { name: "إرسال القالب" })).toBeVisible();
-  if (shots) await panel.screenshot({ path: `${shots}/send-template-panel.png` });
-
-  await panel.getByRole("button", { name: "رجوع للكتابة" }).click();
+  const picker = page.getByRole("dialog", { name: "إرسال قالب معتمد" });
+  await expect(picker).toContainText("حتى لو كانت نافذة الرد مفتوحة");
+  await expect(picker.getByRole("button", { name: "إرسال القالب" })).toBeVisible();
+  // The composer stays where it is: the templates have a window of their own.
   await expect(page.locator(".window-notice")).toHaveCount(0);
+  if (shots) await page.screenshot({ path: `${shots}/send-template-panel.png` });
+
+  await picker.getByRole("button", { name: "إلغاء" }).click();
+  await expect(picker).toHaveCount(0);
   await expect(page.locator("form.composer")).toBeVisible();
 });

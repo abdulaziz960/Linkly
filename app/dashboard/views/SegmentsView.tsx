@@ -563,7 +563,12 @@ export default function SegmentsView({ tags, channel = "whatsapp", section = "re
                     { value: "unsubscribed", label: t("ألغى الاشتراك", "Unsubscribed") }
                   ]}
                 />
-              </label> : null}
+              </label> : (
+                <div className="segment-locked">
+                  <b>🔒 {t("استهداف حسب تفاعل الحملات", "Target by campaign engagement")}</b>
+                  <small>{t("لم يستلم، لم يفتح، فتح بدون تفاعل، تفاعل، ألغى الاشتراك، مع تحديد الحملة والفترة. متاح من باقة المؤسسات الصغيرة.", "Didn't receive, didn't open, opened without interaction, interacted, unsubscribed, with campaign and dates. Available from the Small Enterprises plan.")}</small>
+                </div>
+              )}
               {form.engagementBucket ? (
                 <>
                   <label>

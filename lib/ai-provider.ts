@@ -128,6 +128,7 @@ function instruction(context: AiContext) {
     sentiment: "Describe the customer's sentiment briefly, cite supporting wording, and express uncertainty where needed.",
     next_step: "Suggest the next practical action for the employee based only on the conversation. Do not execute it.",
     transcribe: "Transcribe the supplied audio content verbatim.",
+    analyze: `Analyze the whole conversation for the team's supervisor. Reply with ONLY one JSON object, no markdown and no other text: {"summary": string, "topic": string, "sentiment": "positive" | "neutral" | "negative"}. summary: one to three short sentences in the output language, third person, saying what the customer wanted, what happened and what is still open; say plainly when the customer cancelled, changed their mind or complained, and why if they said. topic: a label of two to four words in the output language for the customer's main request, suited to this kind of business. The draft field is a JSON object with the business type and the topic labels already in use: reuse one of those labels when it fits. sentiment: how the customer feels about the experience now.`,
     classify: "The draft field holds a JSON array of allowed labels. Pick the one label that best fits the customer's latest request and return exactly that label, or NONE if none fits clearly. Output nothing else."
   };
   return [
@@ -169,7 +170,7 @@ export async function generateAiText(connection: AiConnection, context: AiContex
   if (!isAiConnectionConfigured(connection) || (!context.messages.length && !context.draft)) return null;
   const transcript = JSON.stringify({
     customer: connection.economy ? "" : context.customerName,
-    messages: context.messages.filter((message) => message.direction !== "note").slice(connection.economy ? -6 : -30).map((message) => ({ ...message, text: connection.economy ? clipUtf8(message.text, 700) : message.text.slice(0, 2000) })),
+    messages: context.messages.filter((message) => message.direction !== "note").slice(connection.economy ? (context.operation === "analyze" ? (connection.provider === "deepseek" ? -30 : -14) : -6) : -30).map((message) => ({ ...message, text: connection.economy ? clipUtf8(message.text, context.operation === "analyze" ? 450 : 700) : message.text.slice(0, 2000) })),
     draft: context.draft?.slice(0, 8000) || ""
   });
   const system = instruction(connection.economy ? { ...context, prompt: clipUtf8(context.prompt || "", 1000) } : context);

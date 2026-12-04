@@ -22,6 +22,10 @@ export const VIEW_BLURBS: Partial<Record<ViewKey, FeatureBlurb>> = {
     ar: { text: "مساعد ذكي يقترح على موظفيك الردود ويلخّص المحادثات، وقد يرد بنفسه على عملائك.", points: ["اقتراح ردود بنبرة نشاطك", "تلخيص المحادثات وتفريغ الرسائل الصوتية", "خطوة رد آلي بالذكاء الاصطناعي"] },
     en: { text: "A smart assistant that suggests replies to your agents, summarizes chats and can even answer customers itself.", points: ["Reply suggestions in your business's tone", "Chat summaries and voice-note transcription", "An AI auto-reply step"] }
   },
+  analytics: {
+    ar: { text: "الذكاء الاصطناعي يلخّص محادثاتك ويصنّفها حسب موضوعها، ويوضح للمالك والمشرف أي المواضيع يحتاج تدخلًا.", points: ["مواضيع مقسّمة: تحتاج انتباهك، راقبها، مستقرة", "ملخص لكل محادثة وفتحها في الوارد", "رضا العملاء من محتوى المحادثة نفسها"] },
+    en: { text: "AI summarizes your conversations, files them under topics and shows the owner and supervisors what needs them.", points: ["Topics grouped: needs attention, watch, doing well", "A summary per conversation, opened in the inbox", "Customer satisfaction read from the conversation itself"] }
+  },
   knowledgeBase: {
     ar: { text: "أضف أسئلتك الشائعة وإجاباتها ليرد بها الرد الآلي والمساعد بدقة وبدون موظف.", points: ["رد تلقائي من إجاباتك أنت", "يجعل ردود الذكاء الاصطناعي أدق", "تعديل الإجابات في أي وقت"] },
     en: { text: "Add your common questions and answers so the auto-reply and the assistant answer accurately without an agent.", points: ["Automatic answers from your own content", "Makes AI replies more accurate", "Edit answers anytime"] }

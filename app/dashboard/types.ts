@@ -2,6 +2,7 @@ import type { CampaignStats } from "../../lib/campaign-metrics";
 export type ViewKey =
   | "inbox"
   | "operations"
+  | "analytics"
   | "contacts"
   | "tags"
   | "bot"

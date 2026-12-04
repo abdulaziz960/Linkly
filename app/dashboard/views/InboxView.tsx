@@ -35,6 +35,9 @@ import type {
 import { statusLabel } from "../utils/conversation";
 import { ChannelIcon } from "./SettingsView";
 import ConversationExportDialog from "../components/ConversationExportDialog";
+import { ConversationSummaryCard } from "../components/ConversationSummaryCard";
+import { EscalationNudge } from "../components/EscalationNudge";
+import { TemplatePickerDialog } from "../components/TemplatePickerDialog";
 import { isDeletedMessageText, useLanguage } from "../i18n";
 import { getChannelName } from "../../channel-names";
 import { aiOperations, type AiOperation } from "../../../lib/ai-types";
@@ -88,6 +91,8 @@ type InboxViewProps = {
   onChangeAssignee: (assignee: string) => void;
   /** Removes conversations from the escalated list without replying; only given to the owner and supervisors. */
   onDismissEscalation?: (conversationIds: string[]) => Promise<void>;
+  /** Reminds the assigned employee to answer an escalated conversation; only given to the owner and supervisors. */
+  onNudgeAssignee?: (conversationId: string) => Promise<void>;
   /** Applies an action to the selected conversations; only given to people who may assign. */
   onBulkAction?: (conversationIds: string[], action: { type: "assign"; assignee: string } | { type: "close" } | { type: "reopen" } | { type: "delete" }) => Promise<void>;
   onChangeChatPanel: (panel: ChatPanel) => void;
@@ -344,6 +349,7 @@ export default function InboxView({
   onChangeAssignee,
   onBulkAction,
   onDismissEscalation,
+  onNudgeAssignee,
   onChangeChatPanel,
   onChangeComposerMode,
   onChangeFilter,
@@ -469,6 +475,7 @@ export default function InboxView({
     correct: { ar: "تصحيح المسودة", en: "Correct draft" },
     translate: { ar: "ترجمة المسودة للإنجليزية", en: "Translate draft to Arabic" },
     classify: { ar: "تصنيف المحادثة", en: "Classify conversation" },
+    analyze: { ar: "", en: "" },
     summarize: { ar: "تلخيص المحادثة", en: "Summarize conversation" },
     sentiment: { ar: "تحليل المشاعر", en: "Analyze sentiment" },
     next_step: { ar: "الخطوة التالية", en: "Next step" },
@@ -477,7 +484,7 @@ export default function InboxView({
     transcribe: { ar: "", en: "" }
   };
   const aiOperationOptions = useMemo(
-    () => aiOperations.filter((operation) => operation !== "transcribe" && operation !== "classify").map((operation) => ({ value: operation, label: t(aiOperationLabels[operation].ar, aiOperationLabels[operation].en) })),
+    () => aiOperations.filter((operation) => operation !== "transcribe" && operation !== "classify" && operation !== "analyze").map((operation) => ({ value: operation, label: t(aiOperationLabels[operation].ar, aiOperationLabels[operation].en) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [language]
   );
@@ -1634,6 +1641,15 @@ export default function InboxView({
         {chatPanel === "chat" || wide ? (
           <div className="chat-panel">
             <AdSourceBanner conversationId={activeConversation.id} />
+            {activeConversation.isEscalated && onNudgeAssignee ? (
+              <EscalationNudge
+                key={activeConversation.id}
+                assignee={activeConversation.assignee}
+                currentUserName={currentUserName}
+                onNudge={() => onNudgeAssignee(activeConversation.id)}
+                onDismiss={onDismissEscalation ? () => onDismissEscalation([activeConversation.id]) : undefined}
+              />
+            ) : null}
             <div className="messages" ref={messagesContainerRef} onScroll={chatScroll.onScroll} onLoadCapture={chatScroll.followLatest}>
               {viewerIndex !== null && viewerItems.length ? <MediaViewer items={viewerItems} startIndex={viewerIndex} language={language === "en" ? "en" : "ar"} onClose={() => setViewerIndex(null)} /> : null}
               {activeConversation.messages.map((item, index, all) => (
@@ -1646,8 +1662,8 @@ export default function InboxView({
                   if (before && !Number.isNaN(before.getTime()) && riyadhDayKey(before) === riyadhDayKey(when)) return null;
                   return <div className="message-day-chip"><span>{messageDayLabel(when, language === "en" ? "en" : "ar")}</span></div>;
                 })()}
-                {item.source?.type === "system_assignment" || item.source?.type === "system_escalation" || item.source?.type === "system_escalation_dismissed" ? (
-                  <div className="message-system-line" key={item.id}>
+                {item.source?.type === "system_assignment" || item.source?.type === "system_escalation" || item.source?.type === "system_escalation_dismissed" || item.source?.type === "system_nudge" ? (
+                  <div className={`message-system-line${item.source.type === "system_nudge" ? " nudge" : ""}`} key={item.id}>
                     <span>{item.text}</span>
                   </div>
                 ) : (
@@ -1889,72 +1905,34 @@ export default function InboxView({
                   : t("مرّت أكثر من 7 أيام على آخر رسالة من العميل، ولن يقبل انستقرام الرد حتى يراسلك من جديد.", "More than 7 days have passed since the customer's last message. Instagram won't accept a reply until they message you again.")}
               </p>
             ) : null}
-            {(activeConversation.windowExpired || templatePanelOpen) && composerMode !== "note" ? (() => {
-              const activeTemplate = reopenTemplates.some((template) => template.name === selectedTemplate) ? selectedTemplate : reopenTemplates[0]?.name || "";
-              const sendBlocked = !reopenTemplates.length || Boolean(latestFailedMessage?.source?.type === "whatsapp_template" && latestFailedMessage.source.label === activeTemplate);
-              return (
+            {hasActiveConversation && !googleAiDisabled ? <ConversationSummaryCard key={activeConversation.id} conversationId={activeConversation.id} lastMessageId={activeConversation.messages[activeConversation.messages.length - 1]?.id || ""} /> : null}
+            {templatePanelOpen && composerMode !== "note" ? (
+              <TemplatePickerDialog
+                templates={reopenTemplates}
+                selected={selectedTemplate}
+                failed={latestFailedMessage?.source?.type === "whatsapp_template" ? { template: latestFailedMessage.source.label || "", error: latestFailedMessage.deliveryError || t("رفضت القناة الرسالة", "The channel rejected it") } : null}
+                openerPending={openerPending}
+                windowExpired={Boolean(activeConversation.windowExpired)}
+                quickReplies={activeConversation.windowExpired ? quickReplies.slice(0, 6).map((reply) => ({ reply, template: templateForQuickReply(reply) })) : []}
+                labelOf={reopenTemplateLabel}
+                onSelect={onChangeSelectedTemplate}
+                onSend={onSendTemplate}
+                onClose={() => setTemplatePanelOpen(false)}
+              />
+            ) : null}
+            {activeConversation.windowExpired && composerMode !== "note" ? (
               <div className="window-notice wn">
                 <div className="wn-head">
-                  <b>{activeConversation.windowExpired ? <><span aria-hidden="true">⏱</span> {t("انتهت نافذة الرد (24 ساعة)", "Reply window ended (24 hours)")}</> : t("إرسال قالب معتمد", "Send an approved template")}</b>
-                  {activeConversation.windowExpired && replyWindowAgeHours !== null ? <em className="wn-age">{t(`مرّت ${replyWindowAgeHours} ساعة`, `${replyWindowAgeHours} h ago`)}</em> : null}
+                  <b><span aria-hidden="true">⏱</span> {t("انتهت نافذة الرد (24 ساعة)", "Reply window ended (24 hours)")}</b>
+                  {replyWindowAgeHours !== null ? <em className="wn-age">{t(`مرّت ${replyWindowAgeHours} ساعة`, `${replyWindowAgeHours} h ago`)}</em> : null}
                 </div>
-<p className="wn-text">{activeConversation.windowExpired ? t("لا يمكن إرسال رد عادي الآن. اختر قالب WhatsApp معتمدًا لإعادة فتح المحادثة.", "A regular reply can't be sent now. Choose an approved WhatsApp template to reopen the conversation.") : t("اختر قالب WhatsApp معتمدًا لإرساله للعميل الآن، حتى لو كانت نافذة الرد مفتوحة.", "Choose an approved WhatsApp template to send to the customer now, even while the reply window is open.")}</p>
-                {latestFailedMessage ? (
-                  <p className="form-error" role="alert">
-                    {t(`تعذر تسليم آخر قالب: ${latestFailedMessage.deliveryError || "رفضت القناة الرسالة"}. غيّر القالب أو راجع إعدادات القناة قبل المحاولة مرة أخرى.`, `The last template could not be delivered: ${latestFailedMessage.deliveryError || "the channel rejected the message"}. Choose another template or review the channel settings before trying again.`)}
-                  </p>
-                ) : null}
-                <div className="wn-templates" role="radiogroup" aria-label={t("قالب إعادة فتح المحادثة", "Template to reopen the conversation")}>
-                  {reopenTemplates.length ? reopenTemplates.map((template) => (
-                    <button
-                      key={template.name}
-                      type="button"
-                      role="radio"
-                      aria-checked={activeTemplate === template.name}
-                      className={`wn-template ${activeTemplate === template.name ? "on" : ""}`}
-                      onClick={() => onChangeSelectedTemplate(template.name)}
-                    >
-                      <span className="wn-radio" aria-hidden="true" />
-                      <span className="wn-template-name">{reopenTemplateLabel(template.name)}</span>
-                    </button>
-                  )) : <p className="wn-empty">{openerPending ? t("رسالة فتح المحادثة قيد مراجعة واتساب", "The chat-opening message is under WhatsApp review") : t("لا توجد قوالب تسويقية معتمدة", "No approved marketing templates")}</p>}
-                </div>
+                {latestFailedMessage ? <p className="form-error" role="alert">{t(`تعذر تسليم آخر رسالة: ${latestFailedMessage.deliveryError || "رفضت القناة الرسالة"}.`, `The last message wasn't delivered: ${latestFailedMessage.deliveryError || "the channel rejected it"}.`)}</p> : null}
                 <div className="wn-actions">
-                  <button className="btn primary" type="button" disabled={sendBlocked} onClick={async () => { await onSendTemplate(activeTemplate); setTemplatePanelOpen(false); }}>
-                    {t("إرسال القالب", "Send template")}
-                  </button>
-                  <button type="button" className="btn soft window-notice-note-switch" onClick={() => onChangeComposerMode("note")}>
-                    {t("ملاحظة خاصة", "Private note")}
-                  </button>
-                  {!activeConversation.windowExpired ? (
-                    <button type="button" className="btn soft" onClick={() => setTemplatePanelOpen(false)}>{t("رجوع للكتابة", "Back to writing")}</button>
-                  ) : null}
+                  <button className="btn primary" type="button" onClick={() => setTemplatePanelOpen(true)}>{t("إرسال قالب", "Send a template")}</button>
+                  <button type="button" className="btn soft window-notice-note-switch" onClick={() => onChangeComposerMode("note")}>{t("ملاحظة خاصة", "Private note")}</button>
                 </div>
-                {quickReplies.length ? (
-                  <details className="wn-quick" aria-label={t("ردود سريعة عبر القالب", "Quick replies via template")}>
-                    <summary>{t("ردود الفريق السريعة (تُرسل كقالب معتمد)", "Team quick replies (sent as an approved template)")}</summary>
-                    <div className="wn-quick-list">
-                      {quickReplies.slice(0, 6).map((reply) => {
-                        const mappedTemplate = templateForQuickReply(reply);
-                        return (
-                          <button
-                            className="btn soft"
-                            type="button"
-                            key={reply.id}
-                            disabled={!mappedTemplate}
-                            title={mappedTemplate ? t(`سيُرسل قالب ${mappedTemplate.name}`, `Sends the ${mappedTemplate.name} template`) : t("لا يوجد قالب معتمد", "No approved template available")}
-                            onClick={() => mappedTemplate && onSendTemplate(mappedTemplate.name)}
-                          >
-                            {reply.shortcut}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </details>
-                ) : null}
               </div>
-              );
-            })() : (
+            ) : (
               <>
                 <div className="composer-modes">
                   <button className={composerMode === "reply" ? "active" : ""} type="button" onClick={() => onChangeComposerMode("reply")}>

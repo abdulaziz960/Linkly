@@ -13965,27 +13965,34 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .bulk-bar .bulk-cancel { flex: 0 0 auto; width: 38px; padding: 0; font-size: 20px; line-height: 1; }
 .conversation-list.has-pick .conversation-card { padding-inline-start: 40px; }
 
-/* Reply-window notice: small and tidy, templates as a list. */
+/* Reply-window notice: one small box; the templates open in their own window. */
 .window-notice.wn { margin: 8px 12px; padding: 12px 14px; gap: 8px; text-align: start; border-radius: 14px; }
 .window-notice.wn > div, .window-notice.wn .wn-head, .window-notice.wn .wn-actions { display: flex; }
 .window-notice.wn .wn-head { align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .window-notice.wn .wn-head b { font-size: 15px; }
 .window-notice.wn .wn-age { font-style: normal; font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 99px; background: rgba(255, 255, 255, .7); }
-.window-notice.wn .wn-text { margin: 0; font-size: 13px; line-height: 1.7; }
-.window-notice.wn .wn-templates { display: grid; gap: 4px; max-height: 148px; overflow-y: auto; padding: 4px; border: 1px solid #f4d2a8; border-radius: 12px; background: #fff; }
-.window-notice.wn .wn-template { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 9px; background: transparent; color: #17332f; font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
-.window-notice.wn .wn-template:hover { background: #f4f8f7; }
-.window-notice.wn .wn-template.on { background: #e6f4f1; font-weight: 800; }
-.window-notice.wn .wn-radio { flex: 0 0 auto; width: 16px; height: 16px; border: 2px solid #9db7b2; border-radius: 50%; background: #fff; }
-.window-notice.wn .wn-template.on .wn-radio { border-color: #0f766e; background: radial-gradient(circle, #0f766e 0 45%, #fff 50%); }
-.window-notice.wn .wn-template-name { min-width: 0; overflow-wrap: anywhere; direction: ltr; text-align: start; unicode-bidi: plaintext; }
-.window-notice.wn .wn-empty { margin: 0; padding: 8px; font-size: 13px; color: #8a5a00; }
 .window-notice.wn .wn-actions { gap: 8px; flex-wrap: wrap; justify-content: flex-start; }
-.window-notice.wn .wn-actions .btn { min-height: 36px; padding: 0 16px; font-size: 13px; }
-.window-notice.wn .wn-quick { font-size: 12px; }
-.window-notice.wn .wn-quick summary { cursor: pointer; font-weight: 800; color: #8a5a00; padding: 2px 0; }
-.window-notice.wn .wn-quick-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; justify-content: flex-start; }
-.window-notice.wn .wn-quick-list .btn { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.window-notice.wn .wn-actions .btn { min-height: 34px; padding: 0 16px; font-size: 13px; }
+.window-notice.wn .form-error { margin: 0; font-size: 12px; }
+
+/* The template picker window. */
+.tpl-modal { position: fixed; inset: 0; z-index: 130; display: grid; place-items: center; background: rgba(10, 31, 29, .5); padding: 16px; }
+.tpl-card { width: min(480px, 100%); max-height: 88vh; display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: 18px; background: #fff; color: #17332f; box-shadow: 0 30px 70px rgba(0, 0, 0, .35); }
+.tpl-card header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tpl-card h2 { margin: 0; font-size: 18px; }
+.tpl-card .tpl-close { width: 32px; height: 32px; border: 0; border-radius: 9px; background: #f1f5f4; color: #17332f; font-size: 20px; line-height: 1; cursor: pointer; }
+.tpl-card .tpl-note, .tpl-card .form-error { margin: 0; font-size: 12.5px; line-height: 1.7; }
+.tpl-card .tpl-list { display: grid; align-content: start; gap: 6px; overflow-y: auto; min-height: 0; max-height: 46vh; padding: 2px; }
+.tpl-card .tpl-list button { display: grid; gap: 3px; width: 100%; padding: 10px 12px; border: 1.5px solid #e1ebe9; border-radius: 12px; background: #fff; color: #17332f; font: inherit; text-align: start; cursor: pointer; }
+.tpl-card .tpl-list button.on { border-color: #0f766e; background: #eaf6f3; }
+.tpl-card .tpl-list b { font-size: 13.5px; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.tpl-card .tpl-list span { color: #5d716d; font-size: 12px; line-height: 1.7; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; unicode-bidi: plaintext; }
+.tpl-card .tpl-empty { margin: 0; padding: 10px; font-size: 13px; color: #8a5a00; }
+.tpl-card .tpl-quick { font-size: 12.5px; }
+.tpl-card .tpl-quick summary { cursor: pointer; font-weight: 800; color: #0f5f58; }
+.tpl-card .tpl-quick div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tpl-card .tpl-quick .btn { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.tpl-card footer { display: flex; gap: 8px; }
 
 /* The card that names the template/post inside a sent bubble is light, so its text stays dark (the bubble itself turns every child white). */
 .dashboard-main .message-bubble.out .message-source-card { background: rgba(255, 255, 255, .94); border-color: rgba(255, 255, 255, .6); color: #4a5f5b; }
@@ -14113,6 +14120,9 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .dashboard-shell .dashboard-main .channel-connect-card .channel-icon { box-shadow: none !important; }
 .dashboard-shell .dashboard-main .seg-banner { box-shadow: none !important; background: #eefaf3 !important; }
 .dashboard-shell .dashboard-main .seg-banner-warn { background: #fff7e8 !important; }
+/* The light banners need dark words (an earlier white-on-colour style left them unreadable). */
+.dashboard-shell .dashboard-main .seg-banner :is(span, b, small) { color: #14663f; }
+.dashboard-shell .dashboard-main .seg-banner-warn :is(span, b, small) { color: #8a4b08; }
 .dashboard-shell .dashboard-main .report-alert { box-shadow: none !important; background-image: none !important; }
 .dashboard-shell .dashboard-main .report-alert.danger { background-color: #fff1f0 !important; }
 .dashboard-shell .dashboard-main .report-alert.warn { background-color: #fff7e8 !important; }
@@ -14403,3 +14413,89 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .storage-mini i b { display: block; background: #157347; border-radius: 4px; }
 .storage-mini em { font-style: normal; font-weight: 800; }
 .storage-mini[data-level="near"] i b { background: #d98c00; } .storage-mini[data-level="over"] i b { background: #b42318; }
+
+/* An escalated conversation, for the owner and supervisors: remind the employee or take it off the list. */
+.escalation-nudge { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin: 8px 12px 0; padding: 9px 12px; border: 1px solid #f2b8b5; border-radius: 12px; background: #fff3f2; flex-shrink: 0; }
+.dashboard-shell .dashboard-main .escalation-nudge span { color: #8f1d18; font-size: 13px; font-weight: 700; }
+.escalation-nudge > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.escalation-nudge .btn { min-height: 34px; padding: 0 14px; font-size: 12.5px; }
+.dashboard-shell .dashboard-main .escalation-nudge .btn.primary { background: #b42318 !important; border-color: #b42318 !important; color: #fff !important; }
+.dashboard-shell .dashboard-main .escalation-nudge .btn.primary:disabled { opacity: .6; }
+.dashboard-shell .dashboard-main .message-system-line.nudge { background: #fff3f2 !important; border: 1px solid #f2b8b5; border-radius: 12px; }
+.dashboard-shell .dashboard-main .message-system-line.nudge span { background: transparent !important; border: 0; color: #8f1d18 !important; }
+
+/* AI summary of the open conversation. */
+.ai-summary { display: grid; gap: 6px; margin: 8px 12px 0; padding: 10px 14px; border: 1px solid #d8e8e4; border-radius: 14px; background: #f6fbfa; flex-shrink: 0; }
+.ai-summary.empty { justify-items: start; gap: 4px; margin-top: 6px; padding: 0; border: 0; background: transparent; }
+.dashboard-shell .dashboard-main .ai-summary.empty button { min-height: 30px; padding: 0 12px; border: 1px solid #d8e8e4; border-radius: 99px; background: #f6fbfa; color: #0f5f58; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+.ai-summary header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ai-summary header > div { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dashboard-shell .dashboard-main .ai-summary button.ai-summary-title { padding: 0; border: 0; background: transparent; color: #0f5f58; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.dashboard-shell .dashboard-main .ai-summary button.ai-summary-refresh { padding: 2px 8px; border: 0; border-radius: 8px; background: transparent; color: #0f766e; font: inherit; font-size: 12px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.ai-summary em, .an-item-head em { font-style: normal; font-size: 11.5px; font-weight: 800; padding: 1px 9px; border-radius: 99px; background: #eef2f1; color: #44605b; }
+.ai-summary em.topic { background: #e6f4f1; color: #0f5f58; }
+.ai-summary em.positive, .an-item-head em.positive { background: #e3f5ea; color: #14663f; }
+.ai-summary em.negative, .an-item-head em.negative { background: #fdeceb; color: #8f1d18; }
+.dashboard-shell .dashboard-main .ai-summary p { margin: 0; max-height: 96px; overflow-y: auto; color: #17332f; font-size: 13px; line-height: 1.9; }
+.ai-summary small { color: #8f1d18; font-size: 12px; }
+
+/* AI conversation analytics (owner and supervisors). */
+.an-periods { display: flex; gap: 6px; flex-wrap: wrap; }
+.dashboard-shell .dashboard-main .an-periods button { min-height: 34px; padding: 0 14px; border: 1px solid #d8e8e4; border-radius: 99px; background: #fff; color: #17332f; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.dashboard-shell .dashboard-main .an-periods button.on { background: #0f766e; border-color: #0f766e; color: #fff; }
+.an-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.an-stats > div { display: grid; gap: 4px; padding: 14px; border: 1px solid #e1ebe9; border-radius: 14px; background: #fff; }
+.dashboard-shell .dashboard-main .an-stats span { color: #5d716d; font-size: 12.5px; font-weight: 700; }
+.dashboard-shell .dashboard-main .an-stats b { color: #17332f; font-size: 24px; }
+.dashboard-shell .dashboard-main .an-stats .positive b { color: #14663f; }
+.dashboard-shell .dashboard-main .an-stats .neutral b { color: #8a5a00; }
+.dashboard-shell .dashboard-main .an-stats .negative b { color: #8f1d18; }
+.an-run { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px; border: 1px solid #e1ebe9; border-radius: 14px; background: #fff; }
+.an-run > div { display: grid; gap: 4px; min-width: 0; }
+.dashboard-shell .dashboard-main .an-run b { color: #17332f; font-size: 14px; }
+.dashboard-shell .dashboard-main .an-run small { color: #5d716d; font-size: 12.5px; }
+.an-run progress { width: min(320px, 100%); accent-color: #0f766e; }
+.dashboard-shell .dashboard-main .an-notice { margin: 0; padding: 10px 14px; border-radius: 12px; background: #fff7e8; color: #8a4b08; font-size: 13px; font-weight: 700; }
+.an-group { display: grid; gap: 8px; padding: 16px; border: 1px solid; border-radius: 16px; }
+.an-group header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.dashboard-shell .dashboard-main .an-group h2 { margin: 0; font-size: 17px; }
+.dashboard-shell .dashboard-main .an-group :is(header span, p, small) { margin: 0; color: #5d716d; font-size: 12.5px; }
+.an-group.attention { background: #fff5f4; border-color: #f4c7c3; }
+.dashboard-shell .dashboard-main .an-group.attention h2 { color: #8f1d18; }
+.an-group.watch { background: #fffaee; border-color: #f2dca6; }
+.dashboard-shell .dashboard-main .an-group.watch h2 { color: #7a5200; }
+.an-group.good { background: #f2faf6; border-color: #c4e6d3; }
+.dashboard-shell .dashboard-main .an-group.good h2 { color: #14663f; }
+.an-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.dashboard-shell .dashboard-main .an-chips button { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border: 1px solid rgba(23, 51, 47, .12); border-radius: 11px; background: #fff; color: #17332f; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.dashboard-shell .dashboard-main .an-chips button:hover { border-color: #0f766e; }
+.dashboard-shell .dashboard-main .an-chips button span { color: #17332f; }
+.dashboard-shell .dashboard-main .an-chips button em { font-style: normal; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: #eef2f1; color: #17332f; }
+.an-empty { padding: 36px 16px; border: 1px dashed #cfe0dc; border-radius: 16px; text-align: center; background: #fff; }
+.an-empty h3 { margin: 0 0 6px; }
+.an-empty p { margin: 0; color: #5d716d; }
+.an-drawer { position: fixed; inset: 0; z-index: 130; display: flex; justify-content: flex-end; background: rgba(10, 31, 29, .45); }
+.an-drawer aside { width: min(460px, 100%); height: 100%; display: flex; flex-direction: column; background: #fff; color: #17332f; box-shadow: 0 0 60px rgba(0, 0, 0, .3); }
+.an-drawer header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 18px; border-bottom: 1px solid #e8f0ee; }
+.an-drawer h2 { margin: 0; font-size: 18px; }
+.an-drawer header span { color: #5d716d; font-size: 12.5px; }
+.an-drawer header button { width: 34px; height: 34px; border: 0; border-radius: 9px; background: #f1f5f4; color: #17332f; font-size: 20px; line-height: 1; cursor: pointer; }
+.an-drawer ul { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 12px; list-style: none; display: grid; align-content: start; gap: 10px; }
+.an-drawer li { display: grid; gap: 6px; padding: 12px; border: 1px solid #e1ebe9; border-radius: 12px; }
+.an-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.an-drawer li small { color: #5d716d; font-size: 12px; }
+.an-drawer li p { margin: 0; font-size: 13px; line-height: 1.9; }
+.an-drawer li .an-stale { color: #8a4b08; }
+.an-drawer li .btn { justify-self: start; min-height: 32px; padding: 0 14px; font-size: 12.5px; }
+
+/* Numbers earlier campaigns found not to be on WhatsApp. */
+.unreachable-numbers { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border: 1px solid #f2dca6; border-radius: 14px; background: #fffaee; }
+.dashboard-shell .dashboard-main .unreachable-numbers > b, .unreachable-numbers > b { color: #7a5200; font-size: 13.5px; }
+.unreachable-numbers .unreachable-check { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
+.unreachable-numbers .unreachable-check input { width: 18px; height: 18px; flex: 0 0 auto; accent-color: #0f766e; }
+.unreachable-numbers .unreachable-check span { color: #17332f; font-size: 13px; font-weight: 700; }
+.unreachable-numbers small { color: #8a6d2f; font-size: 12px; line-height: 1.7; }
+
+.segment-locked { display: grid; gap: 4px; padding: 12px; border: 1px dashed #cfe0dc; border-radius: 12px; background: #f6fbfa; }
+.segment-locked b { color: #17332f; font-size: 13.5px; }
+.segment-locked small { color: #5d716d; font-size: 12.5px; line-height: 1.7; }

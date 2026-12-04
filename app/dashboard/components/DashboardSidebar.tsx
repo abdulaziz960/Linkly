@@ -70,6 +70,7 @@ function DashboardNavIcon({ view }: { view: ViewKey }) {
     quickReplies: <><path d="M5 5h14v11H9l-4 3V5Z" /><path d="m13 8-3 4h3l-2 3" /></>,
     workHours: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
     reports: <><path d="M5 20V9M12 20V4M19 20v-7" /></>,
+    analytics: <><path d="M12 3l1.8 4.8L18.6 9.6l-4.8 1.8L12 16.2l-1.8-4.8L5.4 9.6l4.8-1.8z" /><path d="M18 15l.9 2.1 2.1.9-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z" /></>,
     teams: <><circle cx="8" cy="9" r="3" /><circle cx="17" cy="10" r="2.5" /><path d="M2.5 19c.5-4 2.5-6 5.5-6s5 2 5.5 6M14 14c3 0 5 1.5 5.5 4.5" /></>,
     employees: <><rect x="4" y="5" width="16" height="14" rx="3" /><circle cx="9" cy="11" r="2" /><path d="M6.5 16c.5-2 1.3-3 2.5-3s2 1 2.5 3M14 10h3M14 14h3" /></>,
     settings: <><circle cx="12" cy="12" r="3" /><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.4 1a8 8 0 0 0-1.7-1L14.5 3h-5l-.4 3.1a8 8 0 0 0-1.7 1L5 6.1 3 9.5 5.1 11a7 7 0 0 0 0 2L3 14.5 5 18l2.4-1.1a8 8 0 0 0 1.7 1l.4 3.1h5l.4-3.1a8 8 0 0 0 1.7-1L19 18l2-3.5-2.1-1.5c.1-.3.1-.7.1-1Z" /></>,
@@ -247,7 +248,7 @@ export default function DashboardSidebar({
     { label: "العمل اليومي", labelEn: "Daily work", keys: ["inbox", "quickReplies", "contacts", "tags", "pipeline", "catalog", "branches"] },
     { label: "التسويق", labelEn: "Marketing", keys: ["campaigns", "emailPromotions", "adLinks", "templates"] },
     { label: "الأتمتة والذكاء", labelEn: "Automation & AI", keys: ["bot", "automations", "ai", "knowledgeBase"] },
-    { label: "الإدارة", labelEn: "Administration", keys: ["reports", "operations", "settings", "integrations", "developers", "employees", "teams", "workHours", "branding"] }
+    { label: "الإدارة", labelEn: "Administration", keys: ["reports", "analytics", "operations", "settings", "integrations", "developers", "employees", "teams", "workHours", "branding"] }
   ];
   const connected = integrationStatus === "connected";
   const linkedChannels: Array<{ key: ConversationChannel; label: string; connected: boolean }> = [

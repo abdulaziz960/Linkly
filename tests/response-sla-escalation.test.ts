@@ -482,3 +482,30 @@ describe("escalateUnansweredConversations", () => {
   });
 });
 
+
+describe("reminding the assigned employee", () => {
+  it("writes the reminder inside the conversation once, and refuses what cannot be reminded", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { nudgeAssignee } = await import("../lib/conversation-nudge");
+    const owner = { id: "user-nudge-owner", name: "المالك", role: "مالك الحساب" };
+    const id = "conv-sla-nudge";
+    await seedConversation({ id, assignee: "سارة التنبيه", lastDirection: "in" });
+    const send = (assignees?: string[]) => nudgeAssignee({ tenantId, conversationId: id, by: owner, assignees });
+
+    expect(await send()).toEqual({ ok: false, reason: "not_escalated" });
+    await prisma.conversation.update({ where: { id }, data: { escalatedForMessageId: `msg-${id}` } });
+    expect(await send(["موظف آخر"])).toEqual({ ok: false, reason: "not_found" });
+    expect(await send()).toEqual({ ok: false, reason: "no_account" });
+
+    await prisma.employee.create({ data: { id: "emp-nudge", tenantId, name: "سارة التنبيه", initial: "س", email: "nudge@example.test", role: "موظف", status: "نشط", permissions: "محادثات", userId: "user-nudge-employee" } });
+    expect(await send()).toEqual({ ok: true, employee: "سارة التنبيه", devices: 0 });
+    expect(await send()).toEqual({ ok: false, reason: "too_soon" });
+    const notes = await prisma.message.findMany({ where: { conversationId: id, sourceType: "system_nudge" } });
+    expect(notes).toHaveLength(1);
+    expect(notes[0].direction).toBe("note");
+    expect(notes[0].text).toContain("سارة التنبيه");
+    // The reminder is no reply: the conversation stays on the escalated list.
+    const { getConversations } = await import("../lib/database");
+    expect((await getConversations(tenantId)).find((item) => item.id === id)?.isEscalated).toBe(true);
+  });
+});

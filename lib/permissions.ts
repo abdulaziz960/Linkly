@@ -18,6 +18,7 @@ export const allViewKeys: ViewKey[] = [
   "quickReplies",
   "workHours",
   "reports",
+  "analytics",
   "teams",
   "employees",
   "settings",
@@ -28,7 +29,7 @@ export const allViewKeys: ViewKey[] = [
   "branches"
 ];
 
-const employeeViewKeys = allViewKeys.filter((view) => view !== "operations");
+const employeeViewKeys = allViewKeys.filter((view) => view !== "operations" && view !== "analytics");
 
 export const permissionViewMap: Array<{ keyword: string; views: ViewKey[] }> = [
   { keyword: "محادثات", views: ["inbox"] },
@@ -64,7 +65,9 @@ export function isPermissionOffered(unavailable: readonly ViewKey[], permission:
 
 export function computeAllowedViews(role: string, permissions: string): ViewKey[] {
   if (role === "مالك الحساب") return allViewKeys;
-  if (permissions === "الكل") return employeeViewKeys;
+  // The AI analytics belong to the owner and supervisors, whatever the written permissions are.
+  const supervisor: ViewKey[] = role === "مشرف" ? ["analytics"] : [];
+  if (permissions === "الكل") return [...employeeViewKeys, ...supervisor];
 
   const views = new Set<ViewKey>();
   permissionViewMap.forEach((permission) => {
@@ -73,7 +76,7 @@ export function computeAllowedViews(role: string, permissions: string): ViewKey[
     }
   });
 
-  return views.size ? Array.from(views) : ["inbox"];
+  return [...(views.size ? Array.from(views) : (["inbox"] as ViewKey[])), ...supervisor];
 }
 
 /**

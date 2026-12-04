@@ -3,6 +3,7 @@ import { getTenantPlanName } from "../../../lib/plan-access-server";
 import { isRecurringCampaignAllowed } from "../../../lib/plan-access";
 import { getTenantGrants } from "../../../lib/plan-grants";
 import { analyzePastedNumbers } from "../../../lib/phone-validation";
+import { excludeNumbersNotOnWhatsApp } from "../../../lib/unreachable-numbers";
 import { NextRequest } from "next/server";
 import { getCampaigns } from "../../../lib/database";
 import { getCurrentUser } from "../../../lib/auth";
@@ -161,6 +162,15 @@ export async function POST(request: NextRequest) {
     if (!recipients.length) return jsonError("ما لقينا أي أرقام صالحة في الملف. تأكد إن الأرقام بالعمود الأول.");
   }
 
+  // Numbers earlier campaigns found not to be on WhatsApp are left out, unless the sender chose to try them again.
+  let excludedNotOnWhatsApp = 0;
+  if (formData.get("includeUnreachable") !== "true") {
+    const filtered = await excludeNumbersNotOnWhatsApp(user.tenantId, recipients);
+    recipients = filtered.recipients;
+    excludedNotOnWhatsApp = filtered.excluded;
+    if (!recipients.length) return jsonError("كل أرقام هذا الجمهور سبق أن فشلت لأنها غالبًا ما عليها واتساب. ألغِ خيار الاستثناء إن أردت المحاولة من جديد.");
+  }
+
   const scheduledDate = scheduled ? parseRiyadhDateTime(scheduledAt) : null;
   const isScheduledFuture = Boolean(scheduledDate && scheduledDate.getTime() > Date.now());
 
@@ -217,5 +227,5 @@ export async function POST(request: NextRequest) {
     "الحملات"
   );
 
-  return jsonOk({ ...campaign, balanceWarning });
+  return jsonOk({ ...campaign, balanceWarning, excludedNotOnWhatsApp });
 }

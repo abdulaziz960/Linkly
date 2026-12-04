@@ -14,6 +14,7 @@ import type {
   WorkSchedule
 } from "../types";
 import AdLinksView from "./AdLinksView";
+import AnalyticsView from "./AnalyticsView";
 import AutomationsView from "./AutomationsView";
 import BotView from "./BotView";
 import BrandingView from "./BrandingView";
@@ -124,6 +125,7 @@ export default function DashboardViewRouter({
   const { t } = useLanguage();
   const clinic = useClinic(view === "contacts" || view === "tags" || view === "pipeline");
   const cars = usePlanAccess().access.activity === "cars";
+  if (view === "analytics") return <AnalyticsView onOpenConversation={onOpenConversation} />;
   if (view === "operations" || view === "reports") {
     return (
       <ViewTabs
