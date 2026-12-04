@@ -19,8 +19,7 @@ export async function GET(_request: Request, context: RouteContext) {
 
   const recipients = await prisma.campaignRecipient.findMany({
     where: { campaignId: id, tenantId: user.tenantId },
-    orderBy: { createdAt: "asc" },
-    take: 5000
+    orderBy: { createdAt: "asc" }
   });
 
   const optOuts = await loadOptOutMap(user.tenantId);
@@ -28,10 +27,12 @@ export async function GET(_request: Request, context: RouteContext) {
   // Batched in one query rather than per-recipient, then grouped in memory -
   // most recipients never clicked at all, so this is typically small even
   // for a large campaign.
-  const clicks = await prisma.campaignRecipientClick.findMany({
-    where: { recipientId: { in: recipients.map((recipient) => recipient.id) } },
-    orderBy: { clickedAt: "asc" }
-  });
+  const ids = recipients.map((recipient) => recipient.id);
+  const clicks = [];
+  // In slices: one query cannot carry a very large campaign's whole id list.
+  for (let start = 0; start < ids.length; start += 5000) {
+    clicks.push(...await prisma.campaignRecipientClick.findMany({ where: { recipientId: { in: ids.slice(start, start + 5000) } }, orderBy: { clickedAt: "asc" } }));
+  }
   const clicksByRecipientId = new Map<string, string[]>();
   for (const click of clicks) {
     const list = clicksByRecipientId.get(click.recipientId);
@@ -50,7 +51,7 @@ export async function GET(_request: Request, context: RouteContext) {
       date: recipient.sentAt || recipient.createdAt,
       readAt: recipient.readAt,
       repliedAt: recipient.repliedAt,
-      unsubscribed: recipientUnsubscribed(optOuts, recipient.phone, recipient.sentAt),
+      unsubscribed: Boolean(recipient.sentAt) && recipientUnsubscribed(optOuts, recipient.phone, recipient.sentAt),
       clickedAt: recipient.clickedAt,
       clickCount: recipient.clickCount,
       // Empty for a click that happened before this log existed, even if

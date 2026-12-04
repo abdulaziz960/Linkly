@@ -78,6 +78,16 @@ describe("campaign numbers come from the recipient rows", () => {
 
     const [campaign] = await getCampaigns(tenantId);
     expect(campaign.status).toBe("الحملة أنجزت");
+    // The five states are the ones the campaign's report window counts, recipient by recipient.
+    const { engagementBucketFor } = await import("../lib/campaign-engagement");
+    const { loadOptOutMap, recipientUnsubscribed } = await import("../lib/segments");
+    const optOuts = await loadOptOutMap(tenantId);
+    const expected = { notReceived: 0, notOpened: 0, opened: 0, clicked: 0, unsubscribed: 0 };
+    for (const row of await prisma.campaignRecipient.findMany({ where: { campaignId } })) {
+      const bucket = engagementBucketFor({ ...row, unsubscribed: Boolean(row.sentAt) && recipientUnsubscribed(optOuts, row.phone, row.sentAt) });
+      if (bucket) expected[bucket] += 1;
+    }
+    expect(campaign.stats?.buckets).toEqual(expected);
     expect(campaign.stats).toMatchObject({ total: 5, sent: 2, failed: 2, optedOut: 1, pending: 0, complete: true, delivered: 1, read: 1, replied: 1 });
     expect(campaign.stats?.failureReasons).toEqual([{ key: "unregistered", count: 2 }]);
     expect(campaign.sent).toBe(2);

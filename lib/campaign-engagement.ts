@@ -29,3 +29,19 @@ export function engagementBucketFor(recipient: { status: string; readAt: string;
   if (recipient.deliveryFailed) return "notReceived";
   return "notOpened";
 }
+
+/** Every number with an outcome lands in exactly one bucket, so the five add up to the campaign's counted numbers. */
+export type EngagementBuckets = Record<EngagementBucket, number>;
+
+/** A campaign smaller than this is not ranked against real ones: one test number answering would read as 100%. */
+export const RANKING_MIN_NUMBERS = 50;
+
+/**
+ * Best and weakest campaign, by the total number of people who interacted (the higher rate first on a tie). Only campaigns of RANKING_MIN_NUMBERS or more are ranked;
+ * when none is that large, all are (`smallOnly` lets the page say so). Weakest is null when there is nothing to compare with.
+ */
+export function rankCampaigns<T extends { counted: number; interacted: number; interactRate: number }>(rows: T[]): { best: T | null; worst: T | null; smallOnly: boolean } {
+  const large = rows.filter((row) => row.counted >= RANKING_MIN_NUMBERS);
+  const ranked = [...(large.length ? large : rows)].sort((a, b) => b.interacted - a.interacted || b.interactRate - a.interactRate);
+  return { best: ranked[0] ?? null, worst: ranked.length > 1 ? ranked[ranked.length - 1]! : null, smallOnly: !large.length && rows.length > 0 };
+}

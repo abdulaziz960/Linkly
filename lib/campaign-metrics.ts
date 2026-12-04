@@ -1,3 +1,4 @@
+import type { EngagementBuckets } from "./campaign-engagement";
 import { checkPhoneNumber, PHONE_REASON_LABELS } from "./phone-validation";
 /**
  * Campaign numbers in one place, so the page, the table, the report and the engine agree. Everything here is pure.
@@ -24,6 +25,8 @@ export type FailureReasonKey = "unregistered" | "rejected" | "outside_window" | 
 export type FailureReason = { key: FailureReasonKey; count: number };
 
 export type CampaignStats = {
+  /** The same five states the campaign's report window shows (filled by lib/campaign-stats.ts). */
+  buckets?: EngagementBuckets;
   total: number;
   /** Accepted by WhatsApp. */
   sent: number;

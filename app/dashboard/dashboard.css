@@ -14588,3 +14588,7 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .dashboard-shell .wa-connect-choice .wa-bizapp.locked button.wa-connect-btn { background: #fff; color: #4f6561; border: 1px solid #b9c7c4; }
 .wa-connect-compact { display: flex; flex-wrap: wrap; gap: 8px; }
 .dashboard-shell .wa-connect-rule { grid-column: 1 / -1; flex-basis: 100%; margin: 0; font-size: 13.5px; font-weight: 800; line-height: 1.7; color: #17423d; text-align: center; }
+.engagement-tile b em { margin-inline-start: 6px; font-size: 14px; font-style: normal; font-weight: 800; color: #117d75; }
+.campaign-engagement-total { margin: -8px 0 14px; padding: 0 34px; font-size: 12.5px; color: var(--text-secondary); }
+@media (max-width: 720px) { .engagement-tile b em { display: block; margin: 2px 0 0; } }
+.seg-rank-basis { margin: 0; font-size: 12.5px; color: var(--text-secondary); }

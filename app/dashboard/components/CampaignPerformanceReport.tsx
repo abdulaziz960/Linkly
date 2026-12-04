@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Campaign } from "../types";
+import { RANKING_MIN_NUMBERS, rankCampaigns } from "../../../lib/campaign-engagement";
 import { useLanguage } from "../i18n";
 import ReportFilters, { downloadReportExcel } from "./ReportFilters";
 import { DonutChart, LineChart } from "./MiniCharts";
@@ -16,6 +17,8 @@ type Row = {
   campaign: Campaign;
   stats: CampaignStats;
   day: string;
+  /** Numbers with an outcome: the five states below add up to it. */
+  counted: number;
   notReceived: number;
   notOpened: number;
   openedNoAction: number;
@@ -30,22 +33,22 @@ function dayOf(campaign: Campaign) {
 }
 
 function buildRow(campaign: Campaign): Row | null {
-  const stats = campaign.stats;
-  if (!stats || stats.sent <= 0) return null;
-  const read = stats.read;
-  const interacted = stats.interacted;
-  const delivered = Math.max(stats.delivered, read);
+  const buckets = campaign.stats?.buckets;
+  if (!campaign.stats || !buckets) return null;
+  const counted = buckets.notReceived + buckets.notOpened + buckets.opened + buckets.clicked + buckets.unsubscribed;
+  if (counted <= 0) return null;
   return {
     campaign,
-    stats,
+    stats: campaign.stats,
     day: dayOf(campaign),
-    notReceived: stats.failed + Math.max(0, stats.sent - delivered),
-    notOpened: Math.max(0, delivered - read),
-    openedNoAction: Math.max(0, read - interacted),
-    interacted,
-    unsubscribed: stats.unsubscribed,
-    openRate: formatRate(read, stats.sent),
-    interactRate: formatRate(interacted, stats.sent)
+    counted,
+    notReceived: buckets.notReceived,
+    notOpened: buckets.notOpened,
+    openedNoAction: buckets.opened,
+    interacted: buckets.clicked,
+    unsubscribed: buckets.unsubscribed,
+    openRate: formatRate(buckets.opened + buckets.clicked, counted),
+    interactRate: formatRate(buckets.clicked, counted)
   };
 }
 
@@ -65,26 +68,23 @@ export default function CampaignPerformanceReport({ campaigns, onRefresh }: { ca
   }), [allRows, campaignId, dateFrom, dateTo]);
 
   const totals = useMemo(() => rows.reduce((acc, row) => ({
-    sent: acc.sent + row.stats.sent,
+    counted: acc.counted + row.counted,
     notReceived: acc.notReceived + row.notReceived,
     notOpened: acc.notOpened + row.notOpened,
     openedNoAction: acc.openedNoAction + row.openedNoAction,
     interacted: acc.interacted + row.interacted,
     unsubscribed: acc.unsubscribed + row.unsubscribed,
-    read: acc.read + row.stats.read,
     cost: acc.cost + (row.campaign.cost ?? 0)
-  }), { sent: 0, notReceived: 0, notOpened: 0, openedNoAction: 0, interacted: 0, unsubscribed: 0, read: 0, cost: 0 }), [rows]);
+  }), { counted: 0, notReceived: 0, notOpened: 0, openedNoAction: 0, interacted: 0, unsubscribed: 0, cost: 0 }), [rows]);
 
-  const ranked = [...rows].sort((a, b) => b.interactRate - a.interactRate || b.openRate - a.openRate);
-  const best = rows.length ? ranked[0] : null;
-  const worst = rows.length > 1 ? ranked[ranked.length - 1] : null;
+  const { best, worst, smallOnly } = rankCampaigns(rows);
 
   const trend = useMemo(() => {
     const byDay = new Map<string, { sent: number; read: number; interacted: number }>();
     for (const row of rows) {
       if (!row.day) continue;
       const entry = byDay.get(row.day) ?? { sent: 0, read: 0, interacted: 0 };
-      entry.sent += row.stats.sent; entry.read += row.stats.read; entry.interacted += row.interacted;
+      entry.sent += row.stats.sent; entry.read += row.openedNoAction + row.interacted; entry.interacted += row.interacted;
       byDay.set(row.day, entry);
     }
     const days = [...byDay.keys()].sort();
@@ -97,7 +97,7 @@ export default function CampaignPerformanceReport({ campaigns, onRefresh }: { ca
     return [...map.entries()].sort((a, b) => b[1] - a[1]);
   }, [rows]);
 
-  const pct = (part: number) => `${formatRate(part, totals.sent).toLocaleString("en-US")}%`;
+  const pct = (part: number) => `${formatRate(part, totals.counted).toLocaleString("en-US")}%`;
   const num = (value: number) => value.toLocaleString("en-US");
 
   return (
@@ -110,20 +110,20 @@ export default function CampaignPerformanceReport({ campaigns, onRefresh }: { ca
         onRefresh={onRefresh ?? (() => undefined)}
         exportDisabled={!rows.length}
         onExport={() => downloadReportExcel("campaign-report.xlsx", t("مقارنة الحملات", "Campaign comparison"), [
-          { header: t("الحملة", "Campaign"), key: "name", width: 28 }, { header: t("التاريخ", "Date"), key: "day" }, { header: t("مرسلة", "Sent"), key: "sent" },
-          { header: t("لم يستلم", "Not received"), key: "notReceived" }, { header: t("لم يفتح", "Not opened"), key: "notOpened" }, { header: t("فتحها بدون تفاعل", "Opened only"), key: "openedNoAction" },
+          { header: t("الحملة", "Campaign"), key: "name", width: 28 }, { header: t("التاريخ", "Date"), key: "day" }, { header: t("الأرقام", "Numbers"), key: "counted" },
+          { header: t("لم يستلم", "Not received"), key: "notReceived" }, { header: t("بلا إيصال قراءة", "No read receipt"), key: "notOpened" }, { header: t("فتحها بدون ضغط", "Opened, no click"), key: "openedNoAction" },
           { header: t("تفاعل", "Interacted"), key: "interacted" }, { header: t("ألغى الاشتراك", "Unsubscribed"), key: "unsubscribed" }, { header: t("نسبة الفتح %", "Open rate %"), key: "openRate" }, { header: t("نسبة التفاعل %", "Interaction rate %"), key: "interactRate" }
-        ], rows.map((row) => ({ name: row.campaign.name, day: row.day, sent: row.stats.sent, notReceived: row.notReceived, notOpened: row.notOpened, openedNoAction: row.openedNoAction, interacted: row.interacted, unsubscribed: row.unsubscribed, openRate: row.openRate, interactRate: row.interactRate })))}
+        ], rows.map((row) => ({ name: row.campaign.name, day: row.day, counted: row.counted, notReceived: row.notReceived, notOpened: row.notOpened, openedNoAction: row.openedNoAction, interacted: row.interacted, unsubscribed: row.unsubscribed, openRate: row.openRate, interactRate: row.interactRate })))}
       />
 
       <>
           <div className="seg-kpis">
             <div className="seg-kpi"><span>{t("الحملات", "Campaigns")}</span><b>{num(rows.length)}</b></div>
-            <div className="seg-kpi"><span>{t("الرسائل المرسلة", "Messages sent")}</span><b>{num(totals.sent)}</b></div>
+            <div className="seg-kpi"><span>{t("الأرقام", "Numbers")}</span><b>{num(totals.counted)}</b></div>
             <div className="seg-kpi seg-kpi-bad"><span>{t("لم يستلم الرسالة", "Didn't receive")}</span><b>{num(totals.notReceived)}</b><small>{pct(totals.notReceived)}</small></div>
-            <div className="seg-kpi seg-kpi-warn"><span>{t("لم يفتح الرسالة", "Didn't open")}</span><b>{num(totals.notOpened)}</b><small>{pct(totals.notOpened)}</small></div>
-            <div className="seg-kpi"><span>{t("فتحها بدون تفاعل", "Opened, no interaction")}</span><b>{num(totals.openedNoAction)}</b><small>{pct(totals.openedNoAction)}</small></div>
-            <div className="seg-kpi seg-kpi-good"><span>{t("تفاعل", "Interacted")}</span><b>{num(totals.interacted)}</b><small>{pct(totals.interacted)}</small></div>
+            <div className="seg-kpi seg-kpi-warn"><span>{t("بلا إيصال قراءة", "No read receipt")}</span><b>{num(totals.notOpened)}</b><small>{pct(totals.notOpened)}</small></div>
+            <div className="seg-kpi"><span>{t("فتحها بدون ضغط", "Opened, no click")}</span><b>{num(totals.openedNoAction)}</b><small>{pct(totals.openedNoAction)}</small></div>
+            <div className="seg-kpi seg-kpi-good"><span>{t("تفاعل (نقر أو رد)", "Interacted")}</span><b>{num(totals.interacted)}</b><small>{pct(totals.interacted)}</small></div>
             <div className="seg-kpi seg-kpi-unsub"><span>{t("ألغى الاشتراك", "Unsubscribed")}</span><b>{num(totals.unsubscribed)}</b><small>{pct(totals.unsubscribed)}</small></div>
             <div className="seg-kpi"><span>{t("التكلفة (ر.س)", "Cost (SAR)")}</span><b>{totals.cost.toLocaleString("en-US", { maximumFractionDigits: 2 })}</b></div>
           </div>
@@ -134,7 +134,7 @@ export default function CampaignPerformanceReport({ campaigns, onRefresh }: { ca
               {best ? (
                 <>
                   <b>{best.campaign.name}</b>
-                  <small>{t(`تفاعل ${best.interactRate}% · فتح ${best.openRate}%`, `Interaction ${best.interactRate}% · open ${best.openRate}%`)}</small>
+                  <small>{t(`إجمالي المتفاعلين ${num(best.interacted)} من ${num(best.counted)} رقم · نسبة التفاعل ${best.interactRate}%`, `${num(best.interacted)} of ${num(best.counted)} interacted · interaction rate ${best.interactRate}%`)}</small>
                 </>
               ) : (
                 <>
@@ -148,7 +148,7 @@ export default function CampaignPerformanceReport({ campaigns, onRefresh }: { ca
               {best && worst && worst.campaign.id !== best.campaign.id ? (
                 <>
                   <b>{worst.campaign.name}</b>
-                  <small>{t(`تفاعل ${worst.interactRate}% · فتح ${worst.openRate}%`, `Interaction ${worst.interactRate}% · open ${worst.openRate}%`)}</small>
+                  <small>{t(`إجمالي المتفاعلين ${num(worst.interacted)} من ${num(worst.counted)} رقم · نسبة التفاعل ${worst.interactRate}%`, `${num(worst.interacted)} of ${num(worst.counted)} interacted · interaction rate ${worst.interactRate}%`)}</small>
                 </>
               ) : (
                 <>
@@ -158,6 +158,14 @@ export default function CampaignPerformanceReport({ campaigns, onRefresh }: { ca
               )}
             </div>
           </div>
+
+          {rows.length ? (
+            <p className="seg-rank-basis">
+              {smallOnly
+                ? t(`الترتيب حسب إجمالي المتفاعلين. كل الحملات هنا أقل من ${RANKING_MIN_NUMBERS} رقمًا، فالمقارنة غير دقيقة.`, `Ranked by the total who interacted. Every campaign here has under ${RANKING_MIN_NUMBERS} numbers, so the comparison is rough.`)
+                : t(`الترتيب حسب إجمالي المتفاعلين، بين الحملات التي فيها ${RANKING_MIN_NUMBERS} رقمًا فأكثر (التجارب الصغيرة لا تدخل).`, `Ranked by the total who interacted, among campaigns with ${RANKING_MIN_NUMBERS} numbers or more (small tests are left out).`)}
+            </p>
+          ) : null}
 
           <div className="seg-charts">
             <div className="panel">
@@ -190,8 +198,8 @@ export default function CampaignPerformanceReport({ campaigns, onRefresh }: { ca
               <table>
                 <thead>
                   <tr>
-                    <th>{t("الحملة", "Campaign")}</th><th>{t("التاريخ", "Date")}</th><th>{t("مرسلة", "Sent")}</th>
-                    <th>{t("لم يستلم", "Not received")}</th><th>{t("لم يفتح", "Not opened")}</th><th>{t("فتحها بدون تفاعل", "Opened only")}</th>
+                    <th>{t("الحملة", "Campaign")}</th><th>{t("التاريخ", "Date")}</th><th>{t("الأرقام", "Numbers")}</th>
+                    <th>{t("لم يستلم", "Not received")}</th><th>{t("بلا إيصال قراءة", "No read receipt")}</th><th>{t("فتحها بدون ضغط", "Opened, no click")}</th>
                     <th>{t("تفاعل", "Interacted")}</th><th>{t("ألغى الاشتراك", "Unsub.")}</th><th>{t("نسبة الفتح", "Open rate")}</th><th>{t("نسبة التفاعل", "Interaction rate")}</th>
                   </tr>
                 </thead>
@@ -201,7 +209,7 @@ export default function CampaignPerformanceReport({ campaigns, onRefresh }: { ca
                     <tr key={row.campaign.id}>
                       <td><b>{row.campaign.name}</b></td>
                       <td>{row.day || "-"}</td>
-                      <td>{num(row.stats.sent)}</td>
+                      <td>{num(row.counted)}</td>
                       <td>{num(row.notReceived)}</td>
                       <td>{num(row.notOpened)}</td>
                       <td>{num(row.openedNoAction)}</td>

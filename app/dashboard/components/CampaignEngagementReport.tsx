@@ -4,7 +4,7 @@ import { formatNumber } from "../../../lib/format";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLanguage } from "../i18n";
 import { formatDateTime } from "../../../lib/time";
-import { describeFailure } from "../../../lib/campaign-metrics";
+import { describeFailure, formatRate } from "../../../lib/campaign-metrics";
 import { engagementBucketFor, type EngagementBucket } from "../../../lib/campaign-engagement";
 import { sanitizeCsvCell } from "../../../lib/csv-export";
 import CustomSelect from "../../components/CustomSelect";
@@ -121,6 +121,10 @@ export default function CampaignEngagementReport({ campaignId, campaignName }: {
     return counts;
   }, [rows]);
 
+  // Each tile's share of the numbers that already have an outcome (the ones still waiting to be sent are in no tile).
+  const counted = Object.values(engagementCounts).reduce((sum, count) => sum + count, 0);
+  const share = (bucket: EngagementBucket) => counted ? <em>{formatRate(engagementCounts[bucket], counted)}%</em> : null;
+
   const filteredRows = useMemo(() => {
     const query = search.trim().toLowerCase();
     return rows.filter((row) => {
@@ -152,26 +156,27 @@ export default function CampaignEngagementReport({ campaignId, campaignName }: {
     <div className="campaign-report-body">
       <div className="campaign-engagement-tiles campaign-engagement-tiles-5">
         <button type="button" className={engagementFilter === "notReceived" ? "engagement-tile active" : "engagement-tile"} onClick={() => { setEngagementFilter((current) => current === "notReceived" ? null : "notReceived"); setPage(1); }}>
-          <b>{formatNumber(engagementCounts.notReceived)}</b>
+          <b>{formatNumber(engagementCounts.notReceived)} {share("notReceived")}</b>
           <span>{t("لم يستلم الرسالة", "Didn't receive")}</span>
         </button>
         <button type="button" className={engagementFilter === "notOpened" ? "engagement-tile active" : "engagement-tile"} onClick={() => { setEngagementFilter((current) => current === "notOpened" ? null : "notOpened"); setPage(1); }}>
-          <b>{formatNumber(engagementCounts.notOpened)}</b>
+          <b>{formatNumber(engagementCounts.notOpened)} {share("notOpened")}</b>
           <span>{t("بلا إيصال قراءة", "No read receipt")}</span>
         </button>
         <button type="button" className={engagementFilter === "opened" ? "engagement-tile active" : "engagement-tile"} onClick={() => { setEngagementFilter((current) => current === "opened" ? null : "opened"); setPage(1); }}>
-          <b>{formatNumber(engagementCounts.opened)}</b>
+          <b>{formatNumber(engagementCounts.opened)} {share("opened")}</b>
           <span>{t("فتحها بدون ضغط", "Opened, no click")}</span>
         </button>
         <button type="button" className={engagementFilter === "clicked" ? "engagement-tile active" : "engagement-tile"} onClick={() => { setEngagementFilter((current) => current === "clicked" ? null : "clicked"); setPage(1); }}>
-          <b>{formatNumber(engagementCounts.clicked)}</b>
+          <b>{formatNumber(engagementCounts.clicked)} {share("clicked")}</b>
           <span>{t("تفاعل (نقر أو رد)", "Interacted (click or reply)")}</span>
         </button>
         <button type="button" className={engagementFilter === "unsubscribed" ? "engagement-tile active" : "engagement-tile"} onClick={() => { setEngagementFilter((current) => current === "unsubscribed" ? null : "unsubscribed"); setPage(1); }}>
-          <b>{formatNumber(engagementCounts.unsubscribed)}</b>
+          <b>{formatNumber(engagementCounts.unsubscribed)} {share("unsubscribed")}</b>
           <span>{t("ألغى الاشتراك", "Unsubscribed")}</span>
         </button>
       </div>
+      {counted ? <p className="campaign-engagement-total">{t(`النسب من إجمالي ${formatNumber(counted)} رقم`, `Percentages of ${formatNumber(counted)} numbers`)}</p> : null}
       <div className="campaign-toolbar report-toolbar">
         <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t("بحث...", "Search...")} />
         <button className="btn primary" type="button" onClick={downloadReport}>{t("تنزيل", "Download")}</button>
