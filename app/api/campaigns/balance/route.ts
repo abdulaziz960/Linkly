@@ -35,7 +35,9 @@ export async function GET() {
     ...usageEntries.map((entry) => ({
       id: entry.id,
       balance: entry.messages,
-      usage: `استخدام في حملة «${entry.note || "—"}» - ${Math.abs(entry.messages).toLocaleString("en-US")} رسالة`,
+      usage: entry.kind === "refund"
+        ? `إرجاع رسائل لم تصل في حملة «${entry.note || "—"}» - ${Math.abs(entry.messages).toLocaleString("en-US")} رسالة`
+        : `استخدام في حملة «${entry.note || "—"}» - ${Math.abs(entry.messages).toLocaleString("en-US")} رسالة`,
       date: entry.updatedAt,
       status: "مكتمل",
       cost: 0

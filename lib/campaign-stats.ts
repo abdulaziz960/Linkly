@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import { engagementBucketFor, type EngagementBuckets } from "./campaign-engagement";
 import { loadOptOutMap, recipientUnsubscribed } from "./segments";
+import { refundedMessagesByCampaign } from "./campaign-refunds";
 import { campaignCost, computeCampaignStats, effectiveMessageRate, type CampaignStats } from "./campaign-metrics";
 
 /** What one message costs when the workspace has no completed top-up yet: the standard small-volume price. */
@@ -60,6 +61,7 @@ export async function loadCampaignStats(tenantId: string, campaigns: Array<{ id:
   }
 
   const rate = effectiveMessageRate(payments, DEFAULT_MESSAGE_RATE);
+  const refunded = await refundedMessagesByCampaign(tenantId);
   const funnel = new Map(funnelRows.map((row) => [row.campaign_id, row]));
 
   for (const campaign of campaigns) {
@@ -84,7 +86,7 @@ export async function loadCampaignStats(tenantId: string, campaigns: Array<{ id:
       clicked: Number(row?.b_clicked ?? 0) - (taken?.clicked ?? 0),
       unsubscribed: taken ? taken.notReceived + taken.notOpened + taken.opened + taken.clicked : 0
     };
-    result.set(campaign.id, { stats, cost: campaignCost(stats.sent, rate), firstSentAt: row?.first_sent ?? "" });
+    result.set(campaign.id, { stats, cost: campaignCost(Math.max(0, stats.sent - (refunded.get(campaign.id) ?? 0)), rate), firstSentAt: row?.first_sent ?? "" });
   }
   return result;
 }

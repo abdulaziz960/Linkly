@@ -19,6 +19,7 @@ import { formatDateTime, formatFullDateTime, formatRelativeTime, parseStoredDate
 import { buildCsv } from "../../../lib/csv-export";
 import { useUnsavedChanges } from "../use-unsaved-changes";
 import CampaignEngagementReport from "../components/CampaignEngagementReport";
+import CampaignResendDialog from "../components/CampaignResendDialog";
 import { firstChar } from "../../../lib/first-char";
 import { campaignOutcomePresentation, computeCampaignStats, formatRate, sumCampaignStats, type CampaignStats, type FailureReasonKey } from "../../../lib/campaign-metrics";
 import { usePlanAccess } from "../plan-access-context";
@@ -325,6 +326,7 @@ export default function CampaignsView({
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<"campaigns" | "balance">("campaigns");
   const [reportCampaign, setReportCampaign] = useState<Campaign | null>(null);
+  const [resendCampaign, setResendCampaign] = useState<Campaign | null>(null);
   const [chargeOpen, setChargeOpen] = useState(false);
   const [chargeMessages, setChargeMessages] = useState("5000");
   const [chargeError, setChargeError] = useState("");
@@ -813,12 +815,6 @@ export default function CampaignsView({
     if (await patchCampaign(campaign.id, { status: "قيد الإرسال" })) await onRefreshData();
   }
 
-  async function retryFailedRecipients(campaign: Campaign) {
-    const failed = statsOf(campaign).failed;
-    if (!(await confirmDialog(t(`إعادة الإرسال لـ ${formatNumber(failed)} مستلم فشل إرسالهم؟ سيُخصم رصيد عن كل رسالة تصل.`, `Resend to the ${formatNumber(failed)} recipients that failed? One credit is used per delivered message.`), { confirmLabel: t("إعادة الإرسال", "Resend"), cancelLabel: t("تراجع", "Cancel") }))) return;
-    if (await patchCampaign(campaign.id, { retryFailed: true })) await onRefreshData();
-  }
-
   function exportCampaignsCsv(list: Campaign[]) {
     const header = [t("الحملة", "Campaign"), t("الحالة", "Status"), t("القالب", "Template"), t("تاريخ الإرسال", "Sent at"), t("حجم الجمهور", "Audience"), t("المُرسلة", "Sent"), t("وصلت", "Delivered"), t("قُرئت", "Read"), t("ردّ", "Replied"), t("فشلت", "Failed"), t("ألغوا الاشتراك", "Opted out"), t("آخر تحديث", "Last update")];
     const rows = list.map((campaign) => {
@@ -1116,7 +1112,7 @@ export default function CampaignsView({
                           label={t(`خيارات ${campaign.name}`, `Options for ${campaign.name}`)}
                           items={[
                             { key: "edit", label: t("تعديل الاسم والوصف", "Edit name and notes"), onSelect: () => openForm(campaign) },
-                            { key: "retry", label: t("إعادة الإرسال للفاشلين فقط", "Resend to failed only"), onSelect: () => retryFailedRecipients(campaign), hidden: stats.failed === 0 || campaign.status === "قيد الإرسال" },
+                            { key: "retry", label: t("إعادة الإرسال حسب السبب", "Resend by reason"), onSelect: () => setResendCampaign(campaign), hidden: stats.failed === 0 || stats.pending > 0 || campaign.status === "قيد الإرسال" || campaign.status === "مجدولة" },
                             { key: "export", label: t("تصدير المستلمين", "Export recipients"), onSelect: () => openReport(campaign) },
                           ]}
                         />
@@ -1416,6 +1412,15 @@ export default function CampaignsView({
             <footer className="modal-foot"><button className="btn soft" type="button" onClick={() => void requestCloseForm()}>{t("إلغاء", "Cancel")}</button><button className="btn primary" type="submit" disabled={saving || (!form.id && (!approvedTemplates.length || (form.audienceMode === "file" ? !campaignFile : form.audienceMode === "paste" ? false : !form.segmentId) || !recipientPreview || (needsHeaderMedia && !templateHasSavedMedia && !headerMediaFile)))}>{saving ? t("جاري الحفظ", "Saving") : form.id ? t("حفظ", "Save") : form.recurring ? t("جدولة حملة متكررة", "Schedule recurring campaign") : form.scheduled ? t("جدولة الحملة", "Schedule campaign") : t("إرسال الحملة", "Send campaign")}</button></footer>
           </form>
         </div>
+      ) : null}
+
+      {resendCampaign ? (
+        <CampaignResendDialog
+          campaignId={resendCampaign.id}
+          campaignName={resendCampaign.name}
+          onClose={() => setResendCampaign(null)}
+          onSent={(queued) => { setResendCampaign(null); notify(t(`بدأت إعادة الإرسال إلى ${formatNumber(queued)} رقم`, `Resending to ${formatNumber(queued)} numbers`), "success"); void onRefreshData(); }}
+        />
       ) : null}
 
       {reportCampaign ? (

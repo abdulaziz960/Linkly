@@ -1566,6 +1566,10 @@ export async function deleteTenant(tenantId: string) {
     ["conversationSummaryQueueItem", () => prisma.conversationSummaryQueueItem.deleteMany({ where: { tenantId } })],
     ["campaignRecipientClick", () => prisma.campaignRecipientClick.deleteMany({ where: { tenantId } })],
     ["campaignRecurrence", () => prisma.campaignRecurrence.deleteMany({ where: { tenantId } })],
+    ["campaignCreditRefund", async () => {
+      await (await import("./campaign-refunds")).ensureRefundTable();
+      await prisma.$executeRaw`DELETE FROM campaign_credit_refunds WHERE tenant_id = ${tenantId}`;
+    }],
     ["segment", () => prisma.segment.deleteMany({ where: { tenantId } })],
     ["lead", () => prisma.lead.deleteMany({ where: { tenantId } })],
     ["linkClick", () => prisma.linkClick.deleteMany({ where: { tenantId } })],

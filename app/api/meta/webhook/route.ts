@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Provider webhook payloads are polymorphic and validated at each access boundary. */
+import { markCampaignDeliveryFailed, reverseCampaignRefund } from "../../../../lib/campaign-refunds";
 import { describeWhatsAppMessage } from "../../../../lib/whatsapp-inbound-text";
 import { NextRequest, NextResponse } from "next/server";
 import { convertAudioToMp3 } from "../../../../lib/audio-conversion";
@@ -546,6 +547,12 @@ export async function POST(request: NextRequest) {
           } catch (error) {
             console.error("Failed to clear campaign recipient delivery failure", error);
           }
+          // Refunded because it had been reported as failed: it arrived after all.
+          try {
+            await reverseCampaignRefund(whatsappAccount.tenantId, status.id);
+          } catch (error) {
+            console.error("Failed to reverse a campaign credit refund", error);
+          }
         }
 
         // The delivered receipt (a read receipt implies delivery) is the "delivered" step of the campaign funnel.
@@ -579,10 +586,8 @@ export async function POST(request: NextRequest) {
         // silently vanishing from every campaign report.
         if (status.status === "failed") {
           try {
-            await prisma.campaignRecipient.updateMany({
-              where: { messageId: status.id, tenantId: whatsappAccount.tenantId },
-              data: { deliveryFailed: 1, deliveryError: whatsappStatusErrorText(status.errors) }
-            });
+            // Also returns the message credit: Meta charges delivered messages only.
+            await markCampaignDeliveryFailed(whatsappAccount.tenantId, status.id, whatsappStatusErrorText(status.errors), status.pricing?.billable === true);
           } catch (error) {
             console.error("Failed to stamp campaign recipient delivery failure", error);
           }
