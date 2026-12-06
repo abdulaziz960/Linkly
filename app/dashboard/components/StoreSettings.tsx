@@ -49,6 +49,7 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
   const [section, setSection] = useState<Section>("connection");
   const [connection, setConnection] = useState<Connection | null>(null);
   const [available, setAvailable] = useState(false);
+  const [installUrl, setInstallUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [productSync, setProductSync] = useState<{ lastAt: string; status: string; message: string } | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -63,10 +64,11 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
   async function loadConnection() {
     try {
       const response = await fetch(`/api/store-integrations/${store}/connection`, { cache: "no-store" });
-      const result = await response.json().catch(() => null) as { ok?: boolean; data?: { connection: Connection; available: boolean } } | null;
+      const result = await response.json().catch(() => null) as { ok?: boolean; data?: { connection: Connection; available: boolean; installUrl?: string } } | null;
       if (response.ok && result?.ok && result.data) {
         setConnection(result.data.connection);
         setAvailable(result.data.available);
+        setInstallUrl(result.data.installUrl || "");
       }
     } catch {
       // The tab keeps showing "not connected".
@@ -314,7 +316,24 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
           ) : (
             <p style={{ margin: 0, opacity: 0.8 }}>{t("غير متصل", "Not connected")}</p>
           )}
-          {!available ? (
+          {store === "salla" ? (
+            <div style={{ display: "grid", gap: 8 }}>
+              <span style={hint}>{t("يتم ربط متجر سلة بتثبيت تطبيق لنكلي من متجر تطبيقات سلة:", "A Salla store is linked by installing the Linkly app from the Salla app store:")}</span>
+              <ol style={{ margin: 0, paddingInlineStart: 20, lineHeight: 1.9 }}>
+                <li>{t("افتح تطبيق لنكلي في متجر تطبيقات سلة ثم اضغط «تثبيت».", "Open the Linkly app in the Salla app store and press Install.")}</li>
+                <li>{t("وافق على الصلاحيات المطلوبة.", "Approve the permissions it asks for.")}</li>
+                <li>{t("استخدم نفس بريد حسابك في لنكلي، وسيظهر لك هنا طلب ربط المتجر لتؤكده.", "Use the same email as your Linkly account; a request to link the store then appears here for you to confirm.")}</li>
+              </ol>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                {installUrl ? (
+                  <a className="primary-action" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }} href={installUrl} target="_blank" rel="noopener noreferrer">{t("فتح تطبيق لنكلي في متجر سلة", "Open Linkly in the Salla app store")}</a>
+                ) : (
+                  <span style={hint}>{t("رابط التطبيق يتوفر بعد اعتماد سلة له.", "The app link will be available once Salla approves the app.")}</span>
+                )}
+                {connection?.status === "connected" ? <button className="soft-action" type="button" disabled={busy} onClick={() => void disconnect()}>{t("فصل الربط", "Disconnect")}</button> : null}
+              </div>
+            </div>
+          ) : !available ? (
             <span style={hint}>{store === "shopify" ? t("الربط غير مفعّل بعد على الخادم (بيانات تطبيق شوبيفاي غير مضبوطة). تواصل مع الدعم.", "The connection is not enabled yet on the server (Shopify app credentials are not set). Contact support.") : store === "zid" ? t("الربط غير مفعّل بعد على الخادم (بيانات تطبيق زد غير مضبوطة). تواصل مع الدعم.", "The connection is not enabled yet on the server (Zid app credentials are not set). Contact support.") : t("الربط غير مفعّل بعد على الخادم (بيانات تطبيق سلة غير مضبوطة). تواصل مع الدعم.", "The connection is not enabled on the server yet (the Salla app credentials are not set). Contact support.")}</span>
           ) : (
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>

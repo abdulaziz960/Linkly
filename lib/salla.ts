@@ -162,6 +162,12 @@ export function sallaAuthorizeUrl(state: string, redirectUri: string): string {
   return url.toString();
 }
 
+/** Where merchants install Linkly from: the app's page in the Salla app store (known once Salla approves the app). Empty until set. */
+export function sallaInstallUrl(): string {
+  const url = (process.env.SALLA_APP_STORE_URL || "").trim();
+  return /^https:\/\/(?:[\w-]+\.)?salla\.[a-z.]+\//i.test(url) ? url : "";
+}
+
 export function sallaConfigured(): boolean {
   return Boolean(process.env.SALLA_CLIENT_ID && process.env.SALLA_CLIENT_SECRET);
 }
