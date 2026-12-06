@@ -252,13 +252,16 @@ export type Grants = {
   numbers: Partial<Record<GrantNumber, number>>;
   // The rest comes from the workspace's business activity (lib/business-activity.ts) and is never stored.
   activity?: BusinessActivity;
-  /** Sections this kind of business does not see. */
+  /** Sections this workspace does not see: what the platform team hid by hand (stored as "hide:<page>"), plus those its kind of business has no use for. */
   hidden?: ViewKey[];
   /** Stores it may link whatever its plan says. */
   stores?: StoreName[];
   /** Catalog parts its package does not include. */
   blocked?: CatalogExtra[];
 };
+/** Pages that can never be hidden: the settings page is how a workspace connects its channels and reaches its own account. */
+export const UNHIDEABLE_VIEWS: ViewKey[] = ["settings"];
+
 export const NO_GRANTS: Grants = { views: [], features: [], channels: [], limits: {}, numbers: {} };
 
 export function parseGrantKeys(keys: string[]): Grants {
@@ -281,6 +284,9 @@ export function parseGrantKeys(keys: string[]): Grants {
       const spec = (GRANT_NUMBERS as readonly string[]).includes(name) ? GRANT_NUMBER_LABELS[name as GrantNumber] : null;
       const value = Number(raw);
       if (spec && raw !== undefined && Number.isInteger(value) && value >= spec.min && value <= spec.max) grants.numbers[name as GrantNumber] = value;
+    } else if (key.startsWith("hide:")) {
+      const name = key.slice(5);
+      if ((allViewKeys as string[]).includes(name) && !UNHIDEABLE_VIEWS.includes(name as ViewKey)) grants.hidden = [...(grants.hidden ?? []), name as ViewKey];
     } else if ((allViewKeys as string[]).includes(key)) {
       grants.views.push(key as ViewKey);
     }
@@ -291,6 +297,7 @@ export function parseGrantKeys(keys: string[]): Grants {
 export function encodeGrantKeys(grants: Grants): string[] {
   return [
     ...grants.views,
+    ...(grants.hidden ?? []).map((view) => `hide:${view}`),
     ...grants.features.map((f) => `feature:${f}`),
     ...grants.channels.map((c) => `channel:${c}`),
     ...(Object.entries(grants.limits) as Array<[PlanLimitKind, number | null]>).map(([kind, value]) => `limit:${kind}=${value === null ? "unlimited" : value}`),
@@ -299,7 +306,7 @@ export function encodeGrantKeys(grants: Grants): string[] {
 }
 
 /** What an admin may unlock for a workspace on this plan: only what the plan doesn't already include. */
-export type Grantable = { views: ViewKey[]; features: GrantFeature[]; channels: ChannelKey[]; limits: PlanLimitKind[]; numbers: GrantNumber[] };
+export type Grantable = { views: ViewKey[]; hideable: ViewKey[]; features: GrantFeature[]; channels: ChannelKey[]; limits: PlanLimitKind[]; numbers: GrantNumber[] };
 
 export function grantableForPlan(planName: string | null | undefined, allowedChannelsRaw: string | null | undefined): Grantable {
   const restriction = getPlanRestriction(planName);
@@ -318,6 +325,8 @@ export function grantableForPlan(planName: string | null | undefined, allowedCha
   });
   return {
     views: Array.from(new Set([...lockedViewsForPlan(planName), REAL_ESTATE_PROJECTS_VIEW])),
+    // Any page the plan opens may be hidden for one client; the ones it locks are already out of sight.
+    hideable: allViewKeys.filter((view) => !UNHIDEABLE_VIEWS.includes(view) && !lockedViewsForPlan(planName).includes(view)),
     features,
     channels: channels === "*" ? [] : CHANNEL_CATALOG.map((entry) => entry.key).filter((key) => !channels.includes(key)),
     // Any counted thing can get a custom cap, and any number can be overridden, on any plan.

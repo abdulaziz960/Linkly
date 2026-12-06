@@ -118,7 +118,7 @@ export function applyActivity(manual: Grants, activity: BusinessActivity | null 
     views: Array.from(views),
     limits: { ...(planName ? SIZE_CAPS[activity]?.[planName] : undefined), ...manual.limits },
     activity,
-    hidden: HIDDEN_VIEWS[activity].filter((view) => !views.has(view)),
+    hidden: Array.from(new Set([...HIDDEN_VIEWS[activity].filter((view) => !views.has(view)), ...(manual.hidden ?? [])])),
     stores,
     blocked
   };

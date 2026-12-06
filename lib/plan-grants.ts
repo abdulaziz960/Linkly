@@ -57,6 +57,7 @@ export async function setTenantGrants(tenantId: string, requested: string[], gra
   const asked = parseGrantKeys(requested);
   const wanted: Grants = {
     views: Array.from(new Set(asked.views.filter((view) => grantable.views.includes(view)))),
+    hidden: Array.from(new Set((asked.hidden ?? []).filter((view) => grantable.hideable.includes(view)))),
     features: Array.from(new Set(asked.features.filter((feature) => grantable.features.includes(feature)))),
     channels: Array.from(new Set(asked.channels.filter((channel) => grantable.channels.includes(channel)))),
     limits: Object.fromEntries(Object.entries(asked.limits).filter(([kind]) => (grantable.limits as string[]).includes(kind))),

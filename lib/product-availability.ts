@@ -8,7 +8,10 @@ export function isMessagingPending(channel: string) {
  * Channels that are being finished: not listed among the plans' features or on the public site, and locked
  * ("coming soon") on the channels page. Emptying this list (and the lock in SettingsView) brings them back.
  */
-export const HIDDEN_CHANNELS: readonly string[] = ["youtube", "linkedin", "sms"];
+export const HIDDEN_CHANNELS: readonly string[] = ["youtube", "linkedin", "sms", "google_maps"];
+/** Channels the dashboard's channel pages leave out altogether (no "coming soon" card), unless the workspace already connected one. */
+export const DASHBOARD_HIDDEN_CHANNELS: readonly string[] = ["google_maps", "youtube"];
+
 export function isHiddenChannel(channel: string) {
   return HIDDEN_CHANNELS.includes(channel);
 }

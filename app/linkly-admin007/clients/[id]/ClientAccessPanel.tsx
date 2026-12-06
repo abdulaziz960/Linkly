@@ -27,7 +27,7 @@ export default function ClientAccessPanel({ tenantId, plan, grantable, granted, 
   const router = useRouter();
   const toast = useToast();
   const initial = parseGrantKeys(granted);
-  const [selected, setSelected] = useState<Set<string>>(new Set([...initial.views, ...initial.features.map((f) => `feature:${f}`), ...initial.channels.map((c) => `channel:${c}`)]));
+  const [selected, setSelected] = useState<Set<string>>(new Set([...initial.views, ...(initial.hidden ?? []).map((v) => `hide:${v}`), ...initial.features.map((f) => `feature:${f}`), ...initial.channels.map((c) => `channel:${c}`)]));
   const [numbers, setNumbers] = useState<Record<string, NumberState>>(() => {
     const state: Record<string, NumberState> = {};
     for (const kind of Object.keys(initial.limits) as PlanLimitKind[]) {
@@ -85,6 +85,7 @@ export default function ClientAccessPanel({ tenantId, plan, grantable, granted, 
 
   const checkGroups = [
     { title: "الصفحات", hint: "صفحات اللوحة المقفلة أو المخصصة لعميل بعينه، مثل العملاء المحتملين. الصفحة المفتوحة تفتح معها حدودها وخطوات الرد الآلي المرتبطة بها.", items: grantable.views.map((view) => ({ key: view, label: viewTitles[view] })) },
+    { title: "إخفاء صفحات", hint: "صفحات تشملها باقة العميل لكنك تخفيها عنه (تختفي من قائمته). ألغِ الإخفاء لتعود. صفحة الإعدادات لا تُخفى.", items: grantable.hideable.map((view) => ({ key: `hide:${view}`, label: viewTitles[view] })) },
     { title: "المزايا", hint: "مزايا إضافية على ما تشمله الباقة.", items: grantable.features.map((feature) => ({ key: `feature:${feature}`, label: GRANT_FEATURE_LABELS[feature].ar })) },
     { title: "القنوات", hint: "قنوات ربط خارج قنوات الباقة.", items: grantable.channels.map((channel) => ({ key: `channel:${channel}`, label: channelLabel(channel, "ar") })) }
   ].filter((group) => group.items.length > 0);

@@ -7,7 +7,7 @@ import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "re
 import type { IntegrationSettings } from "../types";
 import { KpiRow, PageHero } from "../components/PageHero";
 import { useLanguage } from "../i18n";
-import { isHiddenChannel } from "../../../lib/product-availability";
+import { DASHBOARD_HIDDEN_CHANNELS, isHiddenChannel } from "../../../lib/product-availability";
 import { usePlanAccess } from "../plan-access-context";
 import WhatsAppDisplayName from "../components/WhatsAppDisplayName";
 import BusinessVerificationCard from "../components/BusinessVerificationCard";
@@ -604,6 +604,8 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
   // connections for now.
   // YouTube and SMS are being finished too (lib/product-availability.ts); a workspace that already connected one keeps its card.
   const temporarilyLockedChannelIds = new Set<ChannelId>(["google_maps", "linkedin", ...(["youtube", "sms"] as const).filter((id) => !isChannelConnected(id))]);
+  // Google Business Profile and YouTube are out of sight for now (lib/product-availability.ts); one already connected keeps its card.
+  const shownChannels = channels.filter((channel) => !(DASHBOARD_HIDDEN_CHANNELS.includes(channel.id) && !isChannelConnected(channel.id)));
 
   function goToChannelSetup(channelId: SelectableChannelId) {
     setSelectedChannel(channelId);
@@ -1513,7 +1515,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
             <p>{t("اختر الخدمة التي تريد ربطها مع المنصة.", "Choose the service you want to connect to the platform.")}</p>
           </div>
           <div className="channel-grid">
-            {channels.map((channel) => {
+            {shownChannels.map((channel) => {
               // A channel being finished shows in the picker too, with its lock.
               const soon = isHiddenChannel(channel.id) && temporarilyLockedChannelIds.has(channel.id);
               return (
@@ -1877,19 +1879,19 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
         eyebrow={t("الإعدادات والربط", "SETTINGS & CONNECTIONS")}
         title={t("القنوات", "Channels")}
         description={t("اربط حساباتك على وسائل التواصل لإدارة رسائل العملاء من مكان واحد.", "Connect your social accounts to manage customer messages from one place.")}
-        chips={[overviewLoaded ? t(`${channels.filter((channel) => !temporarilyLockedChannelIds.has(channel.id) && isChannelConnected(channel.id)).length} قناة متصلة`, `${channels.filter((channel) => !temporarilyLockedChannelIds.has(channel.id) && isChannelConnected(channel.id)).length} connected`) : t("جاري تحميل حالات القنوات", "Loading channel statuses"), t(`${channels.length} قناة متاحة`, `${channels.length} channels`)]}
+        chips={[overviewLoaded ? t(`${shownChannels.filter((channel) => !temporarilyLockedChannelIds.has(channel.id) && isChannelConnected(channel.id)).length} قناة متصلة`, `${shownChannels.filter((channel) => !temporarilyLockedChannelIds.has(channel.id) && isChannelConnected(channel.id)).length} connected`) : t("جاري تحميل حالات القنوات", "Loading channel statuses"), t(`${shownChannels.length} قناة متاحة`, `${shownChannels.length} channels`)]}
       />
       <KpiRow items={[
-        { tone: "g", label: t("متصلة", "Connected"), value: overviewLoaded ? channels.filter((channel) => !temporarilyLockedChannelIds.has(channel.id) && isChannelConnected(channel.id)).length : "—" },
-        { tone: "t", label: t("جاهزة للربط", "Ready to connect"), value: overviewLoaded ? channels.filter((channel) => !temporarilyLockedChannelIds.has(channel.id) && !isChannelConnected(channel.id) && !planLockedChannel(channel.id)).length : "—" },
-        { tone: "p", label: t("قريبًا", "Coming soon"), value: channels.filter((channel) => temporarilyLockedChannelIds.has(channel.id)).length },
-        { tone: "o", label: t("إجمالي القنوات", "All channels"), value: channels.length }
+        { tone: "g", label: t("متصلة", "Connected"), value: overviewLoaded ? shownChannels.filter((channel) => !temporarilyLockedChannelIds.has(channel.id) && isChannelConnected(channel.id)).length : "—" },
+        { tone: "t", label: t("جاهزة للربط", "Ready to connect"), value: overviewLoaded ? shownChannels.filter((channel) => !temporarilyLockedChannelIds.has(channel.id) && !isChannelConnected(channel.id) && !planLockedChannel(channel.id)).length : "—" },
+        { tone: "p", label: t("قريبًا", "Coming soon"), value: shownChannels.filter((channel) => temporarilyLockedChannelIds.has(channel.id)).length },
+        { tone: "o", label: t("إجمالي القنوات", "All channels"), value: shownChannels.length }
       ]} />
       <div className="channels-overview">
         {overviewError ? <div className="field-hint" role="alert">{t("تعذر جلب حالات القنوات. لم يتم فصل أي قناة.", "Couldn't load channel statuses. No channel was disconnected.")} <button className="btn soft" type="button" onClick={() => setOverviewRetry((value) => value + 1)}>{t("إعادة المحاولة", "Retry")}</button></div> : null}
         <div className="channels-overview-grid">
           <div className="channel-connect-grid">
-            {channels.filter((channel) => !temporarilyLockedChannelIds.has(channel.id)).map((channel) => {
+            {shownChannels.filter((channel) => !temporarilyLockedChannelIds.has(channel.id)).map((channel) => {
               const lockedKey = planLockedChannel(channel.id);
               if (lockedKey) {
                 return (
@@ -1932,7 +1934,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
               );
             })}
 
-            {channels.filter((channel) => temporarilyLockedChannelIds.has(channel.id)).map((channel) => (
+            {shownChannels.filter((channel) => temporarilyLockedChannelIds.has(channel.id)).map((channel) => (
               <div className="channel-connect-card locked" key={channel.id}>
                 <span className="channel-icon-soon-wrap">
                   <span className={`channel-icon channel-icon-${channel.id}`}>
