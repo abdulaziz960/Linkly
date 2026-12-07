@@ -31,3 +31,21 @@ describe("hiding a page for one client", () => {
     expect(hideable).not.toContain("campaigns");
   });
 });
+
+describe("the integrations page in the first package", () => {
+  const first = (grants = parseGrantKeys([]), activity?: Parameters<typeof applyActivity>[1]) => buildPlanAccess(INDIVIDUALS_PLAN, null, false, activity ? applyActivity(grants, activity, INDIVIDUALS_PLAN) : grants);
+
+  it("is hidden for a client that is not an online store", () => {
+    expect(first().hiddenViews).toContain("integrations");
+    expect(first(parseGrantKeys([]), "other").hiddenViews).toContain("integrations");
+  });
+
+  it("stays for an online store, and for a client the platform team opened store linking for", () => {
+    expect(first(parseGrantKeys([]), "store").hiddenViews).not.toContain("integrations");
+    expect(first(parseGrantKeys(["feature:storeIntegrations"])).hiddenViews).not.toContain("integrations");
+  });
+
+  it("does not touch the other packages", () => {
+    expect(buildPlanAccess(REGULAR_PLAN, null, false, parseGrantKeys([])).hiddenViews).not.toContain("integrations");
+  });
+});

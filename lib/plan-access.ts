@@ -468,14 +468,17 @@ export function buildPlanAccess(planName: string | null | undefined, allowedChan
   const adPlatforms: AdEventPlatform[] = isAdIntegrationsAllowed(planName, grants) ? allPlatforms
     : allPlatforms.filter((platform) => isAdEventsAllowed(planName, platform, grants));
   const adIntegrations = adPlatforms.length > 0;
-  const stores: StoreName[] = !grants.activity
+  // The first package has no integrations page, except for an online store (or one the platform team opened store linking for).
+  const firstPackageWithoutStore = planName === INDIVIDUALS_PLAN && grants.activity !== "store" && !grants.features.includes("storeIntegrations");
+  const stores: StoreName[] = firstPackageWithoutStore ? [] : !grants.activity
     ? (isAdIntegrationsAllowed(planName, grants) ? ["salla", "zid", "shopify"] : ["salla"])
     : grants.activity === "store" || grants.features.includes("storeIntegrations")
       ? (["salla", "zid", "shopify"] as StoreName[]).filter((store) => isStoreIntegrationAllowed(planName, grants, store))
       : [];
   const hidden = new Set<ViewKey>(grants.hidden ?? []);
   // The integrations page goes when it would have nothing to show, and stays when the platform team opened something on it.
-  if (grants.activity) {
+  if (firstPackageWithoutStore) hidden.add("integrations");
+  else if (grants.activity) {
     if (!stores.length && !adIntegrations) hidden.add("integrations");
     else hidden.delete("integrations");
   }
