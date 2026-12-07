@@ -468,8 +468,8 @@ export function buildPlanAccess(planName: string | null | undefined, allowedChan
   const adPlatforms: AdEventPlatform[] = isAdIntegrationsAllowed(planName, grants) ? allPlatforms
     : allPlatforms.filter((platform) => isAdEventsAllowed(planName, platform, grants));
   const adIntegrations = adPlatforms.length > 0;
-  // The first package has no integrations page, except for an online store (or one the platform team opened store linking for).
-  const firstPackageWithoutStore = planName === INDIVIDUALS_PLAN && grants.activity !== "store" && !grants.features.includes("storeIntegrations");
+  // The first package has no integrations page, except for an online store (or one the platform team opened store linking or the ad integrations for).
+  const firstPackageWithoutStore = planName === INDIVIDUALS_PLAN && grants.activity !== "store" && !grants.features.includes("storeIntegrations") && !adIntegrations;
   const stores: StoreName[] = firstPackageWithoutStore ? [] : !grants.activity
     ? (isAdIntegrationsAllowed(planName, grants) ? ["salla", "zid", "shopify"] : ["salla"])
     : grants.activity === "store" || grants.features.includes("storeIntegrations")

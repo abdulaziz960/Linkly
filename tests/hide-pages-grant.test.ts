@@ -43,6 +43,8 @@ describe("the integrations page in the first package", () => {
   it("stays for an online store, and for a client the platform team opened store linking for", () => {
     expect(first(parseGrantKeys([]), "store").hiddenViews).not.toContain("integrations");
     expect(first(parseGrantKeys(["feature:storeIntegrations"])).hiddenViews).not.toContain("integrations");
+    // Opening the ad integrations (Lead Ads, conversion events) needs the page too.
+    expect(first(parseGrantKeys(["feature:adEvents"])).hiddenViews).not.toContain("integrations");
   });
 
   it("does not touch the other packages", () => {
