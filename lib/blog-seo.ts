@@ -37,7 +37,8 @@ export function postMetadata(post: PublicPost, lang: Lang): Metadata {
   // A post without its own image shares with the site's default card instead of a bare link.
   const image = postShareImage(post) || "/opengraph-image?v=3";
   return {
-    title: text.metaTitle,
+    // A title that already names the brand skips the layout's "| Linkly" suffix, so it isn't shown twice.
+    title: /linkly|لينكلي/i.test(text.metaTitle) ? { absolute: text.metaTitle } : text.metaTitle,
     description: text.metaDescription,
     alternates: {
       canonical,

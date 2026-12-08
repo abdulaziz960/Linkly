@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const path = "/en/blog/category/" + slug;
   return {
     title: { absolute: `${found.category.name} | Linkly` },
-    description: `Articles about ${found.category.name} from the Linkly blog.`,
+    description: `Practical articles and guides on ${found.category.name} from the Linkly blog: steps and examples for managing customer chats on WhatsApp and Instagram and replying faster.`,
     alternates: { canonical: path, ...(found.hasOther ? { languages: { "ar-SA": "/blog/category/" + slug, en: "/en/blog/category/" + slug, "x-default": "/blog/category/" + slug } } : {}) }
   };
 }
