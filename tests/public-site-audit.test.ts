@@ -27,6 +27,7 @@ describe("public site audit regressions", () => {
       expect(rule.disallow).not.toContain("/signup");
       expect(rule.disallow).not.toContain("/login");
       expect(rule.disallow).not.toContain("/forgot-password");
+      expect(rule.disallow).not.toContain("/linkly-admin007/"); // robots.txt is public: it must not reveal the admin path
     }
   });
 

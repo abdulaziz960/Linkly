@@ -1,8 +1,9 @@
 import type { MetadataRoute } from "next";
 
+// The admin area is left out on purpose: listing it here would publish its path, and its pages already
+// carry noindex, nofollow behind a sign-in.
 const disallow = [
   "/api/",
-  "/linkly-admin007/",
   "/dashboard/",
   "/billing/",
   "/checkout/"
