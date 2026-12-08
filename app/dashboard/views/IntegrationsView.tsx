@@ -465,6 +465,10 @@ export default function IntegrationsView() {
                     {statusPill(leadsConnected, t("متصل", "Connected"), t("غير متصل", "Not connected"))}
                   </div>
 
+                  {open === "meta" && leadsConnected && (currentSettings?.wabaName || currentSettings?.phoneNumber) ? (
+                    <p style={{ margin: 0, fontWeight: 700 }}>{t("صفحة فيسبوك المربوطة:", "Linked Facebook page:")} <span dir="auto">{currentSettings.wabaName || currentSettings.phoneNumber}</span></p>
+                  ) : null}
+
                   {open === "snapchat" && leadsConnected ? <SnapAdAccountPicker /> : null}
                   {open === "tiktok" && tiktokLeads?.authorized ? (
                     <TikTokAdAccountPicker advertisers={tiktokLeads.advertisers} selectedId={tiktokLeads.selectedId} onSelected={(advertiserId) => setTiktokLeads((current) => (current ? { ...current, connected: true, selectedId: advertiserId } : current))} />
