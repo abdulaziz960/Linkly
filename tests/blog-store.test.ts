@@ -138,6 +138,8 @@ describe("blog SEO fields", () => {
     expect((ar.openGraph as { images?: Array<{ url: string; alt: string }> }).images?.[0]).toEqual({ url: "/assets/linkly-logo.png", alt: "شعار" });
     const en = postMetadata(post!, "en");
     expect(en.alternates?.canonical).toBe("/en/blog/seo-test-post"); // the override is for the Arabic page only
+    // A title that already carries the brand is used as-is, so the layout doesn't append "| Linkly" again.
+    expect(postMetadata({ ...post!, seo: { ...post!.seo, ar: { ...post!.seo.ar, metaTitle: "دليل | لينكلي" } } }, "ar").title).toEqual({ absolute: "دليل | لينكلي" });
   });
 
   it("noindex posts are marked robots noindex and left out of the sitemap", async () => {
