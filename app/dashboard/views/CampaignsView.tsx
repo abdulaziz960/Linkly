@@ -36,6 +36,7 @@ const failureReasonLabels: Record<FailureReasonKey, [string, string]> = {
   meta_experiment: ["قيود اختبار التسويق لدى Meta", "Meta marketing experiment"],
   recipient_blocked: ["العميل أوقف رسائل الأعمال", "Customer turned off business messages"],
   payment_issue: ["مشكلة في الدفع بحساب واتساب لدى ميتا", "WhatsApp account payment problem"],
+  account_locked: ["حساب واتساب للأعمال مقفل من ميتا", "WhatsApp Business account locked by Meta"],
   other: ["أسباب أخرى", "Other reasons"]
 };
 

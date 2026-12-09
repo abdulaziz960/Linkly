@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   OPT_OUT_ERROR,
+  accountFailureText,
   campaignCost,
   classifyFailure,
   computeCampaignStats,

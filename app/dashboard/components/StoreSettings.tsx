@@ -157,7 +157,7 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
       .then((response) => response.json())
       .then((result: { ok: boolean; data?: Array<{ name: string; status?: string }> }) => {
         if (cancelled || !result?.ok) return;
-        setTemplates((result.data || []).filter((template) => template.status === "معتمد").map((template) => template.name));
+        setTemplates((result.data || []).filter((template) => template.status === "معتمد" && !(store === "zid" && /salla|سلة/i.test(template.name))).map((template) => template.name));
       })
       .catch(() => null);
     return () => {

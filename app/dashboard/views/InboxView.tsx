@@ -40,6 +40,7 @@ import { EscalationNudge } from "../components/EscalationNudge";
 import { TemplatePickerDialog } from "../components/TemplatePickerDialog";
 import { isDeletedMessageText, useLanguage } from "../i18n";
 import { getChannelName } from "../../channel-names";
+import { accountFailureText } from "../../../lib/campaign-metrics";
 import { aiOperations, type AiOperation } from "../../../lib/ai-types";
 import { isGoogleAiExcludedChannel } from "../../../lib/google-ai-channel";
 import { instagramReplyWindow, localizeCommentText } from "../../../lib/inbox-comments";
@@ -1851,7 +1852,10 @@ export default function InboxView({
                   </small>
                   {item.direction === "out" && activeConversation.channel === "whatsapp" && item.deliveryStatus === "failed" ? (
                     <small className="message-delivery-status failed" title={item.deliveryError || undefined}>
-                      {t(`✗ فشل التسليم${item.deliveryError ? `: ${item.deliveryError}` : ""}`, `✗ Delivery failed${item.deliveryError ? `: ${item.deliveryError}` : ""}`)}
+                      {(() => {
+                        const plain = item.deliveryError ? accountFailureText(item.deliveryError) : null;
+                        return plain ? t(`✗ فشل التسليم: ${plain[0]}`, `✗ Delivery failed: ${plain[1]}`) : t(`✗ فشل التسليم${item.deliveryError ? `: ${item.deliveryError}` : ""}`, `✗ Delivery failed${item.deliveryError ? `: ${item.deliveryError}` : ""}`);
+                      })()}
                     </small>
                   ) : null}
                   {item.direction === "out" && item.deliveryStatus === "failed" && !item.attachment && item.text.trim() && !isClosed && !activeConversation.windowExpired ? (

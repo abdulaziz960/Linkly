@@ -20,7 +20,7 @@ export const INSUFFICIENT_BALANCE_ERROR = "الرصيد غير كافٍ";
 
 export type RecipientStatusCount = { status: string; count: number };
 
-export type FailureReasonKey = "unregistered" | "rejected" | "outside_window" | "insufficient_balance" | "meta_limit" | "rate_limit" | "meta_experiment" | "recipient_blocked" | "payment_issue" | "other";
+export type FailureReasonKey = "unregistered" | "rejected" | "outside_window" | "insufficient_balance" | "meta_limit" | "rate_limit" | "meta_experiment" | "recipient_blocked" | "payment_issue" | "account_locked" | "other";
 
 export type FailureReason = { key: FailureReasonKey; count: number };
 
@@ -88,6 +88,8 @@ export function classifyFailure(error: string): FailureReasonKey {
   const text = error.trim();
   if (!text) return "other";
   if (text === INSUFFICIENT_BALANCE_ERROR || /غير كاف|insufficient/i.test(text)) return "insufficient_balance";
+  // Meta locked the WhatsApp Business account itself (verification, policy or security review): nothing sends until it is reviewed.
+  if (/\b131031\b|account (has been )?locked/i.test(text)) return "account_locked";
   // Meta refuses to deliver while the WhatsApp account's payment method is missing, declined or over its limit.
   if (/\b131042\b|payment (issue|method)|طريقة الدفع/i.test(text)) return "payment_issue";
   if (/\b130429\b|\b131056\b/.test(text)) return "rate_limit";
@@ -113,6 +115,7 @@ export const FAILURE_DETAIL: Record<FailureReasonKey, [string, string]> = {
   meta_experiment: ["Meta أوقفت التسويق لهذا المستلم ضمن اختباراتها؛ تجنب تكرار المحاولة", "Meta withheld marketing for this recipient in an experiment; avoid repeated retries"],
   recipient_blocked: ["الرقم لا يستقبل رسائل الأعمال (أوقفها أو حظر الرقم)", "The number does not receive business messages (turned off or blocked)"],
   payment_issue: ["مشكلة في الدفع بحساب واتساب لدى ميتا - أضف أو حدّث طريقة الدفع", "WhatsApp account payment problem - add or update the payment method in Meta"],
+  account_locked: ["حساب واتساب للأعمال مقفل من ميتا. افتح Business Support Home في Meta Business Suite لمعرفة السبب وطلب المراجعة؛ يرجع الإرسال تلقائيًا بعد فك القفل", "Your WhatsApp Business account is locked by Meta. Open Business Support Home in Meta Business Suite to see why and request a review; sending resumes automatically once it is unlocked"],
   other: ["تعذر الإرسال لسبب آخر", "Could not be sent for another reason"]
 };
 
@@ -253,4 +256,10 @@ export function campaignOutcomePresentation(status: string, stats: Pick<Campaign
   if (stats.failed > 0) return { label: ["انتهت مع إخفاقات", "Finished with failures"], tone: "warn" };
   if (stats.optedOut > 0) return { label: ["انتهت مع مستلمين مستبعدين", "Finished with excluded recipients"], tone: "warn" };
   return { label: ["تم الإرسال بنجاح", "Sent successfully"], tone: "ok" };
+}
+
+/** A delivery error that the account owner can fix in Meta, in plain words; null for everything else (the raw error is shown). */
+export function accountFailureText(error: string): [string, string] | null {
+  const key = classifyFailure(error);
+  return key === "account_locked" || key === "payment_issue" ? FAILURE_DETAIL[key] : null;
 }
