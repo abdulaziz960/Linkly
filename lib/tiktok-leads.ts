@@ -21,7 +21,7 @@ import { whatsappNumberFromForm } from "./snapchat-inbox";
 const API = "https://business-api.tiktok.com/open_api/v1.3";
 
 export const tiktokAdsAppId = () => process.env.TIKTOK_ADS_APP_ID?.trim() || "";
-const tiktokAdsSecret = () => process.env.TIKTOK_ADS_APP_SECRET?.trim() || "";
+export const tiktokAdsSecret = () => process.env.TIKTOK_ADS_APP_SECRET?.trim() || "";
 export const tiktokAdsConfigured = () => Boolean(tiktokAdsAppId() && tiktokAdsSecret());
 
 let ready: Promise<void> | null = null;

@@ -1,3 +1,5 @@
+import { getTikTokAccountAuth } from "../../../../../lib/tiktok-accounts";
+import { replyToTikTokComment, TikTokApiError } from "../../../../../lib/tiktok-comments";
 import { friendlyWhatsAppError } from "../../../../../lib/whatsapp-billing";
 import { actingUserForConversation } from "../../../../../lib/workspaces/acting";
 import { graphFetch } from "../../../../../lib/demo-mode";
@@ -492,7 +494,48 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const messageTime = formatMessageTime(now);
 
     if (conversation.channel === "tiktok") {
-      return jsonError("الرد على رسائل TikTok غير متاح حاليًا لهذا الحساب.", 400);
+      if (attachment) return jsonError("إرسال المرفقات في TikTok غير مفعل حالياً، جرّب إرسال نص فقط.", 400);
+      if (!body.replyToCommentId) return jsonError("الرد على رسائل TikTok الخاصة غير متاح حاليًا، يمكنك الرد على التعليقات فقط.", 400);
+
+      const tiktokAuth = await getTikTokAccountAuth(user.tenantId);
+      if (!tiktokAuth) return jsonError("اربط صلاحية التعليقات من TikTok أولاً قبل الرد على التعليقات");
+
+      const replyToCommentId = body.replyToCommentId;
+      const sourceMessage = await prisma.message.findFirst({
+        where: { id: replyToCommentId, conversationId: conversation.id, conversation: { tenantId: user.tenantId } }
+      });
+      if (!sourceMessage?.sourceId) return jsonError("تعذر تحديد فيديو التعليق، اجلب التعليقات من جديد.", 400);
+
+      let tiktokResponse: { comment_id?: string };
+      try {
+        tiktokResponse = await replyToTikTokComment(tiktokAuth.businessId, tiktokAuth.accessToken, sourceMessage.sourceId, replyToCommentId.replace(/^tt-/, ""), text);
+      } catch (error) {
+        if (error instanceof TikTokApiError) return jsonError(error.message || "تعذر الرد على تعليق TikTok", error.status === 401 ? 401 : 400);
+        throw error;
+      }
+
+      const message = await prisma.$transaction(async (tx) => {
+        const created = await tx.message.create({
+          data: {
+            id: tiktokResponse.comment_id ? `tt-comment-reply-${tiktokResponse.comment_id}` : `m-${Date.now()}`,
+            conversationId: conversation.id,
+            direction,
+            text: `رد على التعليق: ${text}`,
+            time: messageTime,
+            createdAt: sentAt,
+            author: user?.name ?? "",
+            ...replyToData,
+            sourceType: sourceMessage.sourceType || "tiktok_comment",
+            sourceId: sourceMessage.sourceId,
+            sourceUrl: sourceMessage.sourceUrl || "",
+            sourceLabel: sourceMessage.sourceLabel || "الفيديو المرتبط بالتعليق"
+          }
+        });
+        await tx.conversation.update({ where: { id: conversation.id }, data: { lastMessage: text, lastActivityAt: sentAt } });
+        return created;
+      });
+
+      return jsonOk(message);
     }
 
     if (conversation.channel === "sms") {

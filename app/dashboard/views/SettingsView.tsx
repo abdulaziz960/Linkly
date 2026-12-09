@@ -1479,6 +1479,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
           </div>
           {isWhatsApp ? <WhatsAppBusinessAppStatus connected={isConnected} /> : null}
           {isInstagram ? <InstagramCommentSync /> : null}
+          {isTikTok ? <InstagramCommentSync channel="tiktok" /> : null}
           {botSupportedChannels.includes(selectedChannel) ? (
             <div className="channel-bot-picker">
               <span>{t("وكيل الرد التلقائي لهذه القناة", "Auto-reply agent for this channel")}</span>

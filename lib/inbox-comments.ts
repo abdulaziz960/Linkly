@@ -1,7 +1,7 @@
 // Comments are stored with an Arabic prefix (see the Instagram webhook and the
 // YouTube / LinkedIn inboxes), and replies to them with another. The stored text
 // stays as it is - the inbox matches on it - and only what is shown is translated.
-const COMMENT_CHANNELS = new Set(["instagram", "youtube", "linkedin", "facebook"]);
+const COMMENT_CHANNELS = new Set(["instagram", "youtube", "linkedin", "facebook", "tiktok"]);
 
 const PREFIXES: [stored: string, english: string][] = [
   ["رد على التعليق:", "Comment reply:"],

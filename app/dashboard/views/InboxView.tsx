@@ -248,7 +248,7 @@ function getConversationTimeLabel(isoDate: string | undefined, fallbackTime: str
 }
 
 function isInstagramCommentMessage(channel: ConversationChannel, text: string, direction: string) {
-  return (channel === "instagram" || channel === "youtube" || channel === "linkedin") && direction === "in" && text.startsWith("تعليق:");
+  return (channel === "instagram" || channel === "youtube" || channel === "linkedin" || channel === "tiktok") && direction === "in" && text.startsWith("تعليق:");
 }
 
 function getMessagePreview(text: string, t: (ar: string, en: string) => string) {

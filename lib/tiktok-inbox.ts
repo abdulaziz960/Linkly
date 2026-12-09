@@ -22,6 +22,9 @@ type StoreTikTokMessageInput = {
   messageId?: string;
   author?: string;
   receivedAt?: Date;
+  /** A comment pulled after the fact must not set off automatic messages. */
+  skipAutomations?: boolean;
+  source?: { type: string; id?: string; url?: string; label?: string };
 };
 
 function cleanUserId(value: string) {
@@ -100,7 +103,11 @@ export async function storeTikTokMessage(input: StoreTikTokMessageInput) {
         text: input.text,
         time: formatMessageTime(input.receivedAt ?? new Date()),
         createdAt: activityAt,
-        author: input.author || ""
+        author: input.author || "",
+        sourceType: input.source?.type || "",
+        sourceId: input.source?.id || "",
+        sourceUrl: input.source?.url || "",
+        sourceLabel: input.source?.label || ""
       }
     });
 
@@ -115,7 +122,7 @@ export async function storeTikTokMessage(input: StoreTikTokMessageInput) {
 
     return message;
   }).then(async (result) => {
-    if (input.direction === "in") {
+    if (input.direction === "in" && !input.skipAutomations) {
       await runInboundMessageAutomations(result.conversationId, tenantId, input.text);
     }
     return result;
