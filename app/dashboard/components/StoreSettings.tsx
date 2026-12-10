@@ -24,6 +24,7 @@ type Settings = {
     templates: [string, string, string];
     skipIfOrderedDays: number;
   };
+  sallaMessages: { enabled: boolean; template: string };
   dailyCap: number;
   checkout: { enabled: boolean; shippingMethodId: number; paymentMethodId: number; linkValidHours: number };
 };
@@ -35,7 +36,7 @@ function uniqueSuffix() {
 
 const ORDER_EVENTS: OrderEvent[] = ["created", "processing", "shipped", "delivered", "cancelled"];
 
-type Section = "connection" | "orders" | "lookup" | "carts" | "checkout" | "manage";
+type Section = "connection" | "messages" | "orders" | "lookup" | "carts" | "checkout" | "manage";
 const STATUS_GROUPS: StatusGroup[] = ["review", "processing", "shipped", "delivered", "cancelled", "other"];
 
 /** Salla / Zid: which notifications go out and how abandoned carts are followed up. Stored now; sending starts once the store is connected. */
@@ -300,6 +301,7 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
 
       <div className="pipeline-tabs" role="tablist" style={{ marginTop: 0, flexWrap: "wrap" }}>
         <button type="button" role="tab" aria-selected={section === "connection"} onClick={() => setSection("connection")}>{t("الربط", "Connection")}</button>
+        {store === "salla" ? <button type="button" role="tab" aria-selected={section === "messages"} onClick={() => setSection("messages")}>{t("رسائل سلة", "Salla messages")}</button> : null}
         {store === "salla" ? <button type="button" role="tab" aria-selected={section === "manage"} onClick={() => setSection("manage")}>{t("إدارة الطلبات", "Manage orders")}</button> : null}
         <button type="button" role="tab" aria-selected={section === "orders"} onClick={() => setSection("orders")}>{t("إشعارات الطلب", "Order notifications")}</button>
         <button type="button" role="tab" aria-selected={section === "lookup"} onClick={() => setSection("lookup")}>{t("استعلام الطلبات", "Order lookup")}</button>
@@ -374,6 +376,19 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
             </div>
           ) : null}
           <span style={hint}>{t("بعد الربط تصل أحداث الطلبات والسلات المتروكة تلقائيًا، وتُطبَّق الإعدادات في التبويبات الأخرى.", "After connecting, order and abandoned-cart events arrive automatically and the settings in the other tabs apply.")}</span>
+        </section>
+      ) : section === "messages" && store === "salla" ? (
+        <section style={box}>
+          <label style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <input type="checkbox" checked={settings.sallaMessages.enabled} onChange={(event) => setSettings({ ...settings, sallaMessages: { ...settings.sallaMessages, enabled: event.target.checked } })} style={{ width: 18, height: 18 }} />
+            <strong>{t("إرسال رسائل سلة للعملاء عبر واتساب", "Send Salla's messages to customers over WhatsApp")}</strong>
+          </label>
+          <p>{t("سلة تكتب الرسالة (حالة الطلب، السلة المتروكة، طلب التقييم وغيرها) وLinkly يوصلها من رقمك.", "Salla writes the message (order status, abandoned cart, rating request and more) and Linkly delivers it from your number.")}</p>
+          <p>{t("إذا العميل راسلك خلال آخر 24 ساعة توصله الرسالة كما هي. غير كذا يشترط واتساب قالبًا معتمدًا فيه متغير واحد {{1}} يوضع فيه نص سلة.", "If the customer wrote to you in the last 24 hours they get the message as it is. Otherwise WhatsApp requires an approved template with one variable {{1}} that holds Salla's text.")}</p>
+          <label>{t("قالب الرسائل خارج 24 ساعة", "Template outside the 24 hours")}</label>
+          <CustomSelect value={settings.sallaMessages.template} onChange={(value) => setSettings({ ...settings, sallaMessages: { ...settings.sallaMessages, template: value } })} options={templateOptions} />
+          {settings.sallaMessages.enabled && !settings.sallaMessages.template ? <p className="form-error">{t("بدون قالب لن تصل الرسالة لمن لم يراسلك خلال 24 ساعة.", "Without a template, customers who have not written in 24 hours get nothing.")}</p> : null}
+          <small>{t("عند وصول رسائل الطلبات أو السلة من سلة يتوقف إشعار Linkly المشابه حتى لا يستلم العميل رسالتين.", "While Salla sends order or cart messages, Linkly's matching notification stops so the customer is not messaged twice.")}</small>
         </section>
       ) : section === "manage" && store === "salla" ? (
         <SallaOrdersPanel />

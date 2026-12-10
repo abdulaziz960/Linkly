@@ -67,6 +67,12 @@ export type StoreSettings = {
     /** Skip customers who ordered in the last N days. 0 = never skip. */
     skipIfOrderedDays: number;
   };
+  /** Salla only: messages Salla composes and asks Linkly to deliver over WhatsApp. */
+  sallaMessages: {
+    enabled: boolean;
+    /** Approved template with one variable {{1}}, used outside WhatsApp's 24h window. */
+    template: string;
+  };
   /** Most store messages per day across all events. 0 = no cap. */
   dailyCap: number;
   /**
@@ -115,6 +121,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     templates: ["", "", ""],
     skipIfOrderedDays: 7
   },
+  sallaMessages: { enabled: true, template: "" },
   dailyCap: 0,
   checkout: { enabled: false, shippingMethodId: 0, paymentMethodId: 0, linkValidHours: 24 }
 };
@@ -200,6 +207,7 @@ export function normalizeStoreSettings(input: unknown): StoreSettings {
   const maxReminders = clampInt(cart.maxReminders, 1, 3, defaults.abandonedCart.maxReminders) as 1 | 2 | 3;
   const coupon = record(cart.uniqueCoupon);
   const checkoutSource = record(source.checkout);
+  const sallaSource = record(source.sallaMessages);
   const discount = typeof cart.discountCode === "string" ? cart.discountCode.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) : "";
 
   return {
@@ -224,6 +232,10 @@ export function normalizeStoreSettings(input: unknown): StoreSettings {
       },
       templates: [templateName(templatesSource[0]), templateName(templatesSource[1]), templateName(templatesSource[2])],
       skipIfOrderedDays: clampInt(cart.skipIfOrderedDays, 0, 90, defaults.abandonedCart.skipIfOrderedDays)
+    },
+    sallaMessages: {
+      enabled: typeof sallaSource.enabled === "boolean" ? sallaSource.enabled : defaults.sallaMessages.enabled,
+      template: templateName(sallaSource.template)
     },
     dailyCap: clampInt(source.dailyCap, 0, 100_000, defaults.dailyCap),
     checkout: {

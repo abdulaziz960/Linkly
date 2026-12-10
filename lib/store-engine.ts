@@ -4,7 +4,9 @@ import { sendWhatsAppTemplate } from "./campaign-engine";
 import { prisma } from "./prisma";
 import { INTENT_NOTE_LABEL, INTENT_TAGS, detectOrderIntent, type OrderIntent } from "./order-intent";
 import { formatMessageTime } from "./time";
-import { findSallaOrderByReference, parseSallaWebhook, type StoreCart, type StoreEvent, type StoreOrder } from "./salla";
+import { findSallaOrderByReference, parseSallaWebhook, type SallaMessage, type StoreCart, type StoreEvent, type StoreOrder } from "./salla";
+import { isWhatsAppReplyWindowExpired, sendWhatsAppTextMessage } from "./whatsapp-send";
+import { whatsappThreadIds } from "./whatsapp-inbox";
 import { createZidCoupon, fetchZidCart, fetchZidOrder, findZidOrderByReference, parseZidWebhook, uniqueCouponCode } from "./zid";
 import { findShopifyOrderByReference, parseShopifyWebhook } from "./shopify";
 import { disconnectStore, findTenantByMerchant, readStoreTokens } from "./store-connections";
@@ -204,6 +206,49 @@ async function orderedRecently(tenantId: string, store: StoreKey, phone: string,
   return rows.length > 0;
 }
 
+const MARKETING_KINDS = new Set(["customer.cart.abandoned", "marketing.campaign.broadcast", "customer.repurchase.reminder"]);
+
+/** WhatsApp refuses new lines, tabs and long runs of spaces inside a template variable. */
+export function templateVariable(content: string): string {
+  return content.replace(/\s*[\r\n\t]+\s*/g, " - ").replace(/ {2,}/g, " ").trim().slice(0, 1000);
+}
+
+/** Salla's own message of this family reached the workspace lately, so Linkly's copy of it would be a second one. */
+async function sallaAlreadySends(tenantId: string, family: "order" | "cart", settings: StoreSettings): Promise<boolean> {
+  if (!settings.sallaMessages.enabled) return false;
+  await ensureTables();
+  const since = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM store_event_log WHERE tenant_id = ${tenantId} AND store = 'salla' AND kind = ${`salla-${family}`} AND ok = 1 AND created_at >= ${since} LIMIT 1`;
+  return rows.length > 0;
+}
+
+/** Delivers one message Salla composed: as text while the customer's 24h window is open, else inside the chosen template. */
+async function sendSallaMessage(tenantId: string, message: SallaMessage, settings: StoreSettings): Promise<string> {
+  if (!settings.sallaMessages.enabled) return "off";
+  const family = message.kind === "customer.cart.abandoned" ? "cart" : message.kind.startsWith("order.") ? "order" : "message";
+  const results: string[] = [];
+  for (const phone of message.phones) {
+    const ref = createHash("sha1").update(`${message.kind}:${message.entity}:${message.content}:${phone}`).digest("hex").slice(0, 32);
+    if (await alreadyDone(tenantId, "salla", `salla-${family}`, ref)) { results.push("duplicate"); continue; }
+    if (MARKETING_KINDS.has(message.kind) && (await optedOutOfMarketing(tenantId, phone))) { results.push("opted-out"); continue; }
+    const { conversationId } = whatsappThreadIds(tenantId, phone);
+    let result: { ok: boolean; error?: unknown };
+    if (!(await isWhatsAppReplyWindowExpired(conversationId, true))) {
+      result = await sendWhatsAppTextMessage({ tenantId, conversationId, to: phone, text: message.content, author: "سلة" });
+    } else if (message.kind.startsWith("auth.")) {
+      // A one-time code needs Meta's authentication templates, which an ordinary template cannot replace.
+      result = { ok: false, error: "رمز التحقق يحتاج قالب مصادقة من ميتا" };
+    } else if (!settings.sallaMessages.template) {
+      result = { ok: false, error: "ما اخترت قالب لرسائل سلة خارج نافذة 24 ساعة" };
+    } else {
+      result = await sendWhatsAppTemplate(tenantId, phone, settings.sallaMessages.template, "ar", "", "", false, "", [templateVariable(message.content)]);
+    }
+    await logEvent(tenantId, "salla", `salla-${family}`, ref, phone, result.ok, result.ok ? "" : String(result.error ?? "failed"));
+    results.push(result.ok ? "sent" : "failed");
+  }
+  return results.includes("sent") ? "sent" : results[0] ?? "no-phone";
+}
+
 export type WebhookOutcome = { handled: boolean; status: number; detail?: string };
 
 /** Applies one store event for a workspace. Never throws. */
@@ -213,17 +258,21 @@ export async function applyStoreEvent(tenantId: string, store: StoreKey, event: 
     if (event.type === "order.created") {
       await logEvent(tenantId, store, "order", event.order.id, event.order.customerPhone, true);
       await cancelCartReminders(tenantId, store, event.order.customerPhone);
+      if (store === "salla" && (await sallaAlreadySends(tenantId, "order", settings))) return "salla-sends";
       return sendOrderNotification(tenantId, store, "created", event.order, settings);
     }
     if (event.type === "order.status.updated") {
       const group = orderStatusGroup(event.order.statusSlug, event.order.statusLabel);
       const notification = NOTIFICATION_FOR_GROUP[group];
+      if (store === "salla" && (await sallaAlreadySends(tenantId, "order", settings))) return "salla-sends";
       return notification ? sendOrderNotification(tenantId, store, notification, event.order, settings) : "no-notification";
     }
     if (event.type === "abandoned.cart") {
       if (await orderedRecently(tenantId, store, event.cart.customerPhone, settings.abandonedCart.skipIfOrderedDays)) return "ordered-recently";
+      if (store === "salla" && (await sallaAlreadySends(tenantId, "cart", settings))) return "salla-sends";
       return scheduleCartReminders(tenantId, store, event.cart, settings);
     }
+    if (event.type === "communication.whatsapp") return sendSallaMessage(tenantId, event.message, settings);
     return "ignored";
   } catch (error) {
     console.error("Store event failed", error);

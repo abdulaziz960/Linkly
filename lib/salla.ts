@@ -49,6 +49,7 @@ export type StoreCart = {
 export type StoreEvent =
   | { type: "order.created" | "order.status.updated"; merchantId: string; order: StoreOrder }
   | { type: "abandoned.cart"; merchantId: string; cart: StoreCart }
+  | { type: "communication.whatsapp"; merchantId: string; message: SallaMessage }
   | { type: "ignored"; merchantId: string; event: string };
 
 type Json = Record<string, unknown>;
@@ -121,6 +122,9 @@ export function normalizeSallaCart(raw: unknown): StoreCart | null {
   };
 }
 
+/** A message Salla composed and asks the app to deliver (a "communication app" event). */
+export type SallaMessage = { phones: string[]; content: string; kind: string; entity: string };
+
 /** Pure: a webhook body into the engine's events. */
 export function parseSallaWebhook(body: unknown): StoreEvent {
   const payload = obj(body);
@@ -135,6 +139,14 @@ export function parseSallaWebhook(body: unknown): StoreEvent {
   if (event === "abandoned.cart") {
     const cart = normalizeSallaCart(data.cart ?? data);
     if (cart) return { type: "abandoned.cart", merchantId, cart };
+  }
+  if (event === "communication.whatsapp.send") {
+    const phones = (Array.isArray(data.notifiable) ? data.notifiable : [data.notifiable]).map((value) => str(value).replace(/\D/g, "")).filter((value) => value.length >= 9);
+    const content = str(data.content).trim();
+    const entity = obj(data.entity);
+    if (phones.length && content) {
+      return { type: "communication.whatsapp", merchantId, message: { phones: phones.slice(0, 20), content, kind: str(data.type), entity: entity.id ? `${str(entity.type)}:${str(entity.id)}` : "" } };
+    }
   }
   return { type: "ignored", merchantId, event };
 }
