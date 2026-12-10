@@ -222,13 +222,33 @@ export async function applySallaAppEvent(tenantId: string, event: string, data: 
   if (event === "app.uninstalled") {
     const { disconnectStore } = await import("./store-connections");
     await disconnectStore(tenantId, "salla");
+    // A reinstall gives access back only to a workspace that this uninstall stopped (not one already stopped before it).
+    const [before, billing] = await Promise.all([prisma.subscription.findUnique({ where: { tenantId } }), getSallaBilling(tenantId)]);
+    const wasStopped = before?.status === "متوقف" && billing?.status !== "uninstalled";
     await prisma.subscription.update({ where: { tenantId }, data: { status: "متوقف", updatedAt: new Date().toISOString() } });
     invalidateTenantSubscriptionRow(tenantId);
-    await updateBilling(tenantId, { status: "uninstalled" });
+    await updateBilling(tenantId, { status: wasStopped ? "uninstalled_stopped" : "uninstalled" });
     await logEvent(tenantId, "أزال التاجر تطبيق Linkly من متجره في سلة. فُصل المتجر وأُوقف الاشتراك.", "تنبيه");
     return "uninstalled";
   }
   return "ignored";
+}
+
+/**
+ * Reinstalling after an uninstall: Salla does not send the subscription again, so the days it already covers come back
+ * here (the uninstall stopped the workspace but left its end date).
+ */
+export async function restoreAfterSallaReinstall(tenantId: string): Promise<boolean> {
+  const billing = await getSallaBilling(tenantId);
+  if (billing?.status !== "uninstalled") return false;
+  const subscription = await prisma.subscription.findUnique({ where: { tenantId } });
+  if (!subscription || subscription.status !== "متوقف" || !(Date.parse(subscription.renewalAt) > Date.now())) return false;
+  const paid = Boolean(billing.subscription_id);
+  await prisma.subscription.update({ where: { tenantId }, data: { status: paid ? "نشط" : "تجربة", updatedAt: new Date().toISOString() } });
+  invalidateTenantSubscriptionRow(tenantId);
+  await updateBilling(tenantId, { status: paid ? "active" : "trial" });
+  await logEvent(tenantId, "أعاد التاجر تثبيت التطبيق في سلة والفترة لم تنته، فعاد الاشتراك.");
+  return true;
 }
 
 // ---------- Events that came too early ----------

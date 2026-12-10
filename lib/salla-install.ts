@@ -4,7 +4,7 @@ import { INDIVIDUALS_PLAN } from "./plan-access";
 import { isValidEmail } from "./email-promotions";
 import { fetchSallaInstaller } from "./salla";
 import { findTenantByMerchant, saveStoreTokens } from "./store-connections";
-import { ensureSallaBillingTables, markSallaBilled, replayQueuedSallaEvents } from "./salla-billing";
+import { ensureSallaBillingTables, markSallaBilled, replayQueuedSallaEvents, restoreAfterSallaReinstall } from "./salla-billing";
 
 /**
  * Installing Linkly from Salla's app store (Easy Mode): Salla sends the tokens in the app.store.authorize webhook,
@@ -34,7 +34,8 @@ export async function installFromSalla(merchantId: string, auth: SallaAuthorizat
   const owner = await findTenantByMerchant("salla", merchantId, { includeDisconnected: true });
   if (owner) {
     await saveStoreTokens({ tenantId: owner, store: "salla", ...auth, merchantId });
-    // Linkly reinstalled after an uninstall: access returns only if Salla bills it again, which its events tell us.
+    // Linkly reinstalled after an uninstall: a period that has not ended comes back, anything newer comes with Salla's events.
+    await restoreAfterSallaReinstall(owner);
     return "reinstalled";
   }
 

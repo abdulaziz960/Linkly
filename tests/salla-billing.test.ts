@@ -151,6 +151,23 @@ describe("Installing from Salla and being billed by Salla", () => {
     expect(await getSallaPendingLink(owner.email)).toBeNull();
   });
 
+  it("gives the days not yet ended back on reinstall, but not to a workspace stopped before the uninstall", async () => {
+    userInfoEmail = "third@salla-install.test";
+    await send("app.store.authorize", authorize, 6001);
+    const end = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    await send("app.subscription.started", { subscription_id: "sub-6", plan_name: "الأفراد", start_date: new Date().toISOString().slice(0, 10), end_date: end, total: 0 }, 6001);
+    await send("app.uninstalled", {}, 6001);
+    await send("app.uninstalled", {}, 6001); // a retried delivery
+    expect((await subscriptionOf("6001")).subscription.status).toBe("متوقف");
+    await send("app.store.authorize", authorize, 6001);
+    expect((await subscriptionOf("6001")).subscription.status).toBe("نشط");
+
+    await send("app.subscription.expired", { subscription_id: "sub-6" }, 6001);
+    await send("app.uninstalled", {}, 6001);
+    await send("app.store.authorize", authorize, 6001);
+    expect((await subscriptionOf("6001")).subscription.status).toBe("متوقف");
+  });
+
   it("asks Salla to retry when the owner's email cannot be read", async () => {
     userInfoEmail = "";
     expect(await send("app.store.authorize", authorize, 9004)).toMatchObject({ handled: false, status: 500 });
