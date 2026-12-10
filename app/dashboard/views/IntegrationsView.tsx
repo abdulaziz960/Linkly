@@ -64,6 +64,8 @@ export default function IntegrationsView() {
   const storeDialogRef = useRef<HTMLDialogElement>(null);
   const storeTriggerRef = useRef<HTMLButtonElement>(null);
   const [storeConnected, setStoreConnected] = useState<Partial<Record<"salla" | "zid" | "shopify", boolean>>>({});
+  // The store cards wait for the connection states, so the other platforms never flash before they are hidden.
+  const [storesChecked, setStoresChecked] = useState(false);
   const [tiktokLeads, setTiktokLeads] = useState<{ configured: boolean; authorized: boolean; connected: boolean; advertisers: TikTokAdvertiser[]; selectedId: string } | null>(null);
   const [activity, setActivity] = useState<{ platform: Platform; kind: "leads" | "events" } | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -88,14 +90,14 @@ export default function IntegrationsView() {
   }
 
   function loadStoreConnections() {
-    (["salla", "zid", "shopify"] as const).forEach((store) => {
+    void Promise.all((["salla", "zid", "shopify"] as const).map((store) =>
       fetch(`/api/store-integrations/${store}/connection`, { cache: "no-store" })
         .then((response) => response.json())
         .then((result: { ok?: boolean; data?: { connection?: { status?: string } } }) => {
           if (result?.ok) setStoreConnected((current) => ({ ...current, [store]: result.data?.connection?.status === "connected" }));
         })
-        .catch(() => null);
-    });
+        .catch(() => null)
+    )).then(() => setStoresChecked(true));
   }
 
   const [sallaPending, setSallaPending] = useState<{ merchantName: string } | null>(null);
@@ -305,6 +307,10 @@ export default function IntegrationsView() {
 
   // What the plan and the kind of business show here: the ad platforms, and which stores.
   const { adIntegrations, adPlatforms, stores } = usePlanAccess().access;
+  // A workspace that linked a store sees only that platform; unlinking it brings the others back.
+  const linkedStores = stores.filter((store) => storeConnected[store]);
+  const shownStores = !storesChecked ? [] : linkedStores.length ? linkedStores : stores;
+  const storeNames = { salla: t("سلة", "Salla"), zid: t("زد", "Zid"), shopify: t("شوبيفاي", "Shopify") };
 
   return (
     <section className="page-stack settings-page">
@@ -361,11 +367,11 @@ export default function IntegrationsView() {
         </div>
       ) : null}
 
-      {stores.length ? (
+      {shownStores.length ? (
       <div className="channels-overview-head" style={{ marginTop: adIntegrations ? 8 : 0 }}>
         <div>
-          <h2>{stores.includes("shopify") ? t("المتاجر الإلكترونية: سلة وزد وشوبيفاي", "E-commerce stores: Salla and Zid, plus Shopify") : stores.includes("zid") ? t("تكامل سلة وزد", "Salla and Zid integrations") : t("تكامل سلة", "Salla integration")}</h2>
-          <p>{stores.includes("zid") ? t("اربط متجرك لتتابع طلبات العملاء وسلاتهم المتروكة وترسل إشعارات واتساب.", "Connect your store to follow orders and abandoned carts and send WhatsApp notifications.") : t("اربط متجرك في سلة لمتابعة الطلبات والسلات المتروكة.", "Connect your Salla store to follow orders and abandoned carts.")}</p>
+          <h2>{linkedStores.length ? t(`تكامل ${linkedStores.map((store) => storeNames[store]).join(" و")}`, `${linkedStores.map((store) => storeNames[store]).join(" and ")} integration`) : stores.includes("shopify") ? t("المتاجر الإلكترونية: سلة وزد وشوبيفاي", "E-commerce stores: Salla and Zid, plus Shopify") : stores.includes("zid") ? t("تكامل سلة وزد", "Salla and Zid integrations") : t("تكامل سلة", "Salla integration")}</h2>
+          <p>{linkedStores.length ? t("تابع طلبات العملاء وسلاتهم المتروكة وإشعارات واتساب من متجرك المربوط.", "Follow orders, abandoned carts and WhatsApp notifications of your linked store.") : stores.includes("zid") ? t("اربط متجرك لتتابع طلبات العملاء وسلاتهم المتروكة وترسل إشعارات واتساب.", "Connect your store to follow orders and abandoned carts and send WhatsApp notifications.") : t("اربط متجرك في سلة لمتابعة الطلبات والسلات المتروكة.", "Connect your Salla store to follow orders and abandoned carts.")}</p>
         </div>
       </div>
       ) : null}
@@ -375,7 +381,7 @@ export default function IntegrationsView() {
           { id: "salla", logo: "/brands/salla.png", title: t("سلة", "Salla"), description: t("طلبات المتجر والعملاء والسلات المتروكة، وإشعارات الطلب على واتساب.", "Store orders, customers and abandoned carts, with order updates on WhatsApp.") },
           { id: "zid", logo: "/brands/zid.svg", title: t("زد", "Zid"), description: t("طلبات المتجر والعملاء والسلات المتروكة، وإشعارات الطلب على واتساب.", "Store orders, customers and abandoned carts, with order updates on WhatsApp.") },
           { id: "shopify", logo: "/brands/shopify.svg", title: t("شوبيفاي", "Shopify"), description: t("طلبات المتجر والعملاء والسلات المتروكة، وإشعارات الطلب على واتساب.", "Store orders, customers and abandoned carts, with order updates on WhatsApp.") }
-        ].filter((store) => (stores as string[]).includes(store.id)).map((store) => (
+        ].filter((store) => (shownStores as string[]).includes(store.id)).map((store) => (
           <div key={store.id} className="meta-test-card">
             <div>
               <span className="channel-icon" aria-hidden="true" style={{ display: "grid", placeItems: "center", background: "var(--surface-soft, #f3f7f6)" }}>

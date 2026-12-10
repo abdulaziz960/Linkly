@@ -1,0 +1,67 @@
+import { existsSync, unlinkSync } from "fs";
+import { join } from "path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const testDbPath = join(process.cwd(), "tests", ".tmp-salla-send.db");
+const sendTemplate = vi.fn<(...args: unknown[]) => Promise<{ ok: boolean; error: string }>>(async () => ({ ok: true, error: "" }));
+const sendText = vi.fn<(...args: unknown[]) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
+const windowExpired = vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true);
+
+vi.mock("../lib/campaign-engine", () => ({ sendWhatsAppTemplate: (...args: unknown[]) => sendTemplate(...args) }));
+vi.mock("../lib/whatsapp-send", async (original) => ({
+  ...(await original<typeof import("../lib/whatsapp-send")>()),
+  isWhatsAppReplyWindowExpired: (...args: unknown[]) => windowExpired(...args),
+  sendWhatsAppTextMessage: (...args: unknown[]) => sendText(...args)
+}));
+
+beforeAll(async () => {
+  if (existsSync(testDbPath)) unlinkSync(testDbPath);
+  vi.stubEnv("DATABASE_URL", `file:${testDbPath}`);
+  vi.stubEnv("INTEGRATION_ENCRYPTION_KEY", "test-integration-key-with-at-least-32-characters");
+  vi.stubEnv("AUTH_SECRET", "test-auth-secret-with-at-least-32-characters");
+  const { ensureSchema } = await import("../lib/database");
+  await ensureSchema();
+  const { saveStoreTokens } = await import("../lib/store-connections");
+  await saveStoreTokens({ tenantId: "ten-msg", store: "salla", accessToken: "a", refreshToken: "r", expiresAt: new Date(Date.now() + 3600_000).toISOString(), merchantId: "m-msg", merchantName: "متجر" });
+});
+
+afterAll(async () => {
+  const { prisma } = await import("../lib/prisma");
+  await prisma.$disconnect();
+  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
+    if (existsSync(`${testDbPath}${suffix}`)) unlinkSync(`${testDbPath}${suffix}`);
+  }
+});
+
+const message = (content: string, type = "order.status.updated") => ({
+  event: "communication.whatsapp.send",
+  merchant: "m-msg",
+  data: { notifiable: ["+966500000111"], type, content, entity: { id: 1, type: "order" } }
+});
+
+describe("delivering Salla's messages", () => {
+  it("fails without a template once the window is closed, then uses the chosen template", async () => {
+    const { handleSallaWebhook } = await import("../lib/store-engine");
+    const { saveStoreSettings } = await import("../lib/store-settings");
+    expect(await handleSallaWebhook(message("طلبك قيد التجهيز"))).toMatchObject({ detail: "failed" });
+    expect(sendTemplate).not.toHaveBeenCalled();
+
+    await saveStoreSettings("ten-msg", "salla", { sallaMessages: { enabled: true, template: "salla_notice" } });
+    expect(await handleSallaWebhook(message("طلبك\nفي الطريق"))).toMatchObject({ detail: "sent" });
+    expect(sendTemplate.mock.calls[0].slice(0, 3)).toEqual(["ten-msg", "966500000111", "salla_notice"]);
+    expect(sendTemplate.mock.calls[0][8]).toEqual(["طلبك - في الطريق"]);
+    expect(await handleSallaWebhook(message("طلبك\nفي الطريق"))).toMatchObject({ detail: "duplicate" });
+  });
+
+  it("sends the text as it is while the window is open, and nothing when switched off", async () => {
+    const { handleSallaWebhook } = await import("../lib/store-engine");
+    const { saveStoreSettings } = await import("../lib/store-settings");
+    windowExpired.mockResolvedValue(false);
+    expect(await handleSallaWebhook(message("وصل طلبك"))).toMatchObject({ detail: "sent" });
+    expect(sendText.mock.calls[0][0]).toMatchObject({ tenantId: "ten-msg", to: "966500000111", text: "وصل طلبك" });
+
+    await saveStoreSettings("ten-msg", "salla", { sallaMessages: { enabled: false, template: "" } });
+    expect(await handleSallaWebhook(message("رسالة أخرى"))).toMatchObject({ detail: "off" });
+    expect(sendText).toHaveBeenCalledTimes(1);
+  });
+});
