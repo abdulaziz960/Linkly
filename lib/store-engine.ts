@@ -222,6 +222,13 @@ async function sallaAlreadySends(tenantId: string, family: "order" | "cart", set
   return rows.length > 0;
 }
 
+/**
+ * Salla writes and sends the messages of its main statuses (under review, in progress, done) but not of the
+ * sub-statuses under "done" (shipped, out for delivery, delivered): for those no message event reaches us. So even
+ * while Salla's own messages are on, Linkly sends these two itself, from the templates of "Order notifications".
+ */
+const LINKLY_SENDS_WITH_SALLA = new Set<OrderEvent>(["shipped", "delivered"]);
+
 /** Salla's status texts have no tracking-link field, so an order message gets the shipment's link added to it. */
 async function withTrackingLink(tenantId: string, message: SallaMessage): Promise<string> {
   const [type, id] = message.entity.split(":");
@@ -278,8 +285,11 @@ export async function applyStoreEvent(tenantId: string, store: StoreKey, event: 
     if (event.type === "order.status.updated") {
       const group = orderStatusGroup(event.order.statusSlug, event.order.statusLabel);
       const notification = NOTIFICATION_FOR_GROUP[group];
-      if (store === "salla" && (await sallaAlreadySends(tenantId, "order", settings))) return "salla-sends";
-      return notification ? sendOrderNotification(tenantId, store, notification, event.order, settings) : "no-notification";
+      if (store === "salla" && !(notification && LINKLY_SENDS_WITH_SALLA.has(notification)) && (await sallaAlreadySends(tenantId, "order", settings))) return "salla-sends";
+      if (!notification) return "no-notification";
+      // The status event does not always carry the shipment: ask Salla for its tracking link.
+      const order = store === "salla" && !event.order.trackingUrl ? { ...event.order, trackingUrl: await sallaOrderTrackingUrl(tenantId, event.order.id).catch(() => "") } : event.order;
+      return sendOrderNotification(tenantId, store, notification, order, settings);
     }
     if (event.type === "abandoned.cart") {
       if (await orderedRecently(tenantId, store, event.cart.customerPhone, settings.abandonedCart.skipIfOrderedDays)) return "ordered-recently";
