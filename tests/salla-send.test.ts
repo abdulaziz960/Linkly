@@ -7,6 +7,12 @@ const sendTemplate = vi.fn<(...args: unknown[]) => Promise<{ ok: boolean; error:
 const sendText = vi.fn<(...args: unknown[]) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
 const windowExpired = vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true);
 
+const trackingUrl = vi.fn<(...args: unknown[]) => Promise<string>>(async () => "");
+
+vi.mock("../lib/salla", async (original) => ({
+  ...(await original<typeof import("../lib/salla")>()),
+  sallaOrderTrackingUrl: (...args: unknown[]) => trackingUrl(...args)
+}));
 vi.mock("../lib/campaign-engine", () => ({ sendWhatsAppTemplate: (...args: unknown[]) => sendTemplate(...args) }));
 vi.mock("../lib/whatsapp-send", async (original) => ({
   ...(await original<typeof import("../lib/whatsapp-send")>()),
@@ -51,6 +57,14 @@ describe("delivering Salla's messages", () => {
     expect(sendTemplate.mock.calls[0].slice(0, 3)).toEqual(["ten-msg", "966500000111", "salla_notice"]);
     expect(sendTemplate.mock.calls[0][8]).toEqual(["طلبك - في الطريق"]);
     expect(await handleSallaWebhook(message("طلبك\nفي الطريق"))).toMatchObject({ detail: "duplicate" });
+  });
+
+  it("adds the shipment's tracking link to an order message", async () => {
+    const { handleSallaWebhook } = await import("../lib/store-engine");
+    trackingUrl.mockResolvedValueOnce("https://track.example/TRK1");
+    expect(await handleSallaWebhook(message("طلبك جاري التوصيل"))).toMatchObject({ detail: "sent" });
+    expect(trackingUrl).toHaveBeenLastCalledWith("ten-msg", "1");
+    expect(sendTemplate.mock.calls.at(-1)![8]).toEqual(["طلبك جاري التوصيل - تتبع شحنتك: https://track.example/TRK1"]);
   });
 
   it("sends the text as it is while the window is open, and nothing when switched off", async () => {

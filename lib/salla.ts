@@ -285,6 +285,14 @@ export async function findSallaOrderByReference(tenantId: string, reference: str
   return normalizeSallaOrder(detail.payload.data) ?? summary;
 }
 
+/** The tracking link of an order's shipment, or "" (no shipment yet, store not connected, API error). */
+export async function sallaOrderTrackingUrl(tenantId: string, orderId: string): Promise<string> {
+  if (!/^\d+$/.test(orderId)) return "";
+  const detail = await sallaGet(tenantId, `/orders/${orderId}`);
+  const url = detail.ok ? normalizeSallaOrder(detail.payload.data)?.trackingUrl ?? "" : "";
+  return /^https?:\/\/\S+$/.test(url) ? url : "";
+}
+
 export type SallaStatus = { slug: string; label: string };
 
 /** Salla's standard order statuses, used when the statuses list cannot be fetched. */

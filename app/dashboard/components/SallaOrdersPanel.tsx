@@ -84,7 +84,7 @@ export default function SallaOrdersPanel() {
         </div>
       </div>
       {creating ? <SallaNewOrderForm onClose={() => setCreating(false)} onCreated={() => void load()} /> : null}
-      <span className="store-orders-hint">{t("غيّر حالة الطلب من هنا وتُحدَّث في سلة مباشرة. يستقبل العميل إشعار واتساب حسب إعدادات «إشعارات الطلب».", "Change an order's status here and it updates in Salla right away. The customer is notified on WhatsApp per your “Order notifications” settings.")}</span>
+      <span className="store-orders-hint">{t("غيّر حالة الطلب من هنا وتُحدَّث في سلة مباشرة. رسالة العميل حسب نص الحالة في متجرك، وتصل عبر واتساب إذا كان Linkly هو تطبيق تنبيهات واتساب في سلة (التفاصيل في «رسائل سلة»).", "Change an order's status here and it updates in Salla right away. The customer's message follows the status text in your store, and arrives on WhatsApp when Linkly is the WhatsApp alerts app in Salla (see “Salla messages”).")}</span>
       {error ? <p className="store-orders-error">{error}</p> : null}
       {orders && !orders.length && !error ? <p>{t("لا توجد طلبات.", "No orders.")}</p> : null}
       <div className="store-orders-list">

@@ -4,7 +4,7 @@ import { sendWhatsAppTemplate } from "./campaign-engine";
 import { prisma } from "./prisma";
 import { INTENT_NOTE_LABEL, INTENT_TAGS, detectOrderIntent, type OrderIntent } from "./order-intent";
 import { formatMessageTime } from "./time";
-import { findSallaOrderByReference, parseSallaWebhook, type SallaMessage, type StoreCart, type StoreEvent, type StoreOrder } from "./salla";
+import { findSallaOrderByReference, parseSallaWebhook, type SallaMessage, type StoreCart, type StoreEvent, type StoreOrder, sallaOrderTrackingUrl } from "./salla";
 import { isWhatsAppReplyWindowExpired, sendWhatsAppTextMessage } from "./whatsapp-send";
 import { whatsappThreadIds } from "./whatsapp-inbox";
 import { createZidCoupon, fetchZidCart, fetchZidOrder, findZidOrderByReference, parseZidWebhook, uniqueCouponCode } from "./zid";
@@ -222,6 +222,19 @@ async function sallaAlreadySends(tenantId: string, family: "order" | "cart", set
   return rows.length > 0;
 }
 
+/** Salla's status texts have no tracking-link field, so an order message gets the shipment's link added to it. */
+async function withTrackingLink(tenantId: string, message: SallaMessage): Promise<string> {
+  const [type, id] = message.entity.split(":");
+  if (type !== "order" || !message.kind.startsWith("order.")) return message.content;
+  try {
+    const url = await sallaOrderTrackingUrl(tenantId, id);
+    return url && !message.content.includes(url) ? `${message.content}\nتتبع شحنتك: ${url}` : message.content;
+  } catch (error) {
+    console.error("Salla tracking link lookup failed", error);
+    return message.content;
+  }
+}
+
 /** Delivers one message Salla composed: as text while the customer's 24h window is open, else inside the chosen template. */
 async function sendSallaMessage(tenantId: string, message: SallaMessage, settings: StoreSettings): Promise<string> {
   if (!settings.sallaMessages.enabled) return "off";
@@ -232,16 +245,17 @@ async function sendSallaMessage(tenantId: string, message: SallaMessage, setting
     if (await alreadyDone(tenantId, "salla", `salla-${family}`, ref)) { results.push("duplicate"); continue; }
     if (MARKETING_KINDS.has(message.kind) && (await optedOutOfMarketing(tenantId, phone))) { results.push("opted-out"); continue; }
     const { conversationId } = whatsappThreadIds(tenantId, phone);
+    const content = await withTrackingLink(tenantId, message);
     let result: { ok: boolean; error?: unknown };
     if (!(await isWhatsAppReplyWindowExpired(conversationId, true))) {
-      result = await sendWhatsAppTextMessage({ tenantId, conversationId, to: phone, text: message.content, author: "سلة" });
+      result = await sendWhatsAppTextMessage({ tenantId, conversationId, to: phone, text: content, author: "سلة" });
     } else if (message.kind.startsWith("auth.")) {
       // A one-time code needs Meta's authentication templates, which an ordinary template cannot replace.
       result = { ok: false, error: "رمز التحقق يحتاج قالب مصادقة من ميتا" };
     } else if (!settings.sallaMessages.template) {
       result = { ok: false, error: "ما اخترت قالب لرسائل سلة خارج نافذة 24 ساعة" };
     } else {
-      result = await sendWhatsAppTemplate(tenantId, phone, settings.sallaMessages.template, "ar", "", "", false, "", [templateVariable(message.content)]);
+      result = await sendWhatsAppTemplate(tenantId, phone, settings.sallaMessages.template, "ar", "", "", false, "", [templateVariable(content)]);
     }
     await logEvent(tenantId, "salla", `salla-${family}`, ref, phone, result.ok, result.ok ? "" : String(result.error ?? "failed"));
     results.push(result.ok ? "sent" : "failed");

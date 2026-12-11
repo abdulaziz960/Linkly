@@ -45,6 +45,8 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
   const [shopDomain, setShopDomain] = useState("");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [templates, setTemplates] = useState<string[]>([]);
+  // How many body variables each approved template has: Salla's messages need exactly one.
+  const [variableCounts, setVariableCounts] = useState<Record<string, number>>({});
   const [pendingTemplates, setPendingTemplates] = useState<string[]>([]);
   const [suggestion, setSuggestion] = useState<Partial<Record<string, { editing: boolean; text: string; busy: boolean; error: string }>>>({});
   const [section, setSection] = useState<Section>("connection");
@@ -156,8 +158,9 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
       .catch(() => null);
     fetch("/api/templates")
       .then((response) => response.json())
-      .then((result: { ok: boolean; data?: Array<{ name: string; status?: string }> }) => {
+      .then((result: { ok: boolean; data?: Array<{ name: string; status?: string; message?: string }> }) => {
         if (cancelled || !result?.ok) return;
+        setVariableCounts(Object.fromEntries((result.data || []).map((template) => [template.name, new Set((template.message || "").match(/\{\{\s*[a-zA-Z0-9_]+\s*\}\}/g)).size])));
         setTemplates((result.data || []).filter((template) => template.status === "معتمد" && !(store === "zid" && /salla|سلة/i.test(template.name))).map((template) => template.name));
       })
       .catch(() => null);
@@ -212,6 +215,14 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
     { value: "", label: t("اختر قالبًا", "Choose a template") },
     ...templates.map((name) => ({ value: name, label: name })),
     ...pendingTemplates.filter((name) => !templates.includes(name)).map((name) => ({ value: name, label: `${name} (${t("قيد مراجعة Meta", "pending Meta review")})` }))
+  ];
+
+  const sallaTemplate = settings.sallaMessages.template;
+  const oneVariableTemplates = templates.filter((name) => variableCounts[name] === 1);
+  // A choice saved before this rule stays visible, with a warning, until the owner changes it.
+  const sallaTemplateOptions = [
+    { value: "", label: t("اختر قالبًا", "Choose a template") },
+    ...Array.from(new Set([...oneVariableTemplates, ...(sallaTemplate ? [sallaTemplate] : [])])).map((name) => ({ value: name, label: name }))
   ];
 
   const cart = settings.abandonedCart;
@@ -384,10 +395,14 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
             <strong>{t("إرسال رسائل سلة للعملاء عبر واتساب", "Send Salla's messages to customers over WhatsApp")}</strong>
           </label>
           <p>{t("سلة تكتب الرسالة (حالة الطلب، السلة المتروكة، طلب التقييم وغيرها) وLinkly يوصلها من رقمك.", "Salla writes the message (order status, abandoned cart, rating request and more) and Linkly delivers it from your number.")}</p>
+          <p>{t("إذا كان للطلب شحنة برابط تتبع، يضيف Linkly الرابط آخر رسالة الطلب.", "When the order has a shipment with a tracking link, Linkly adds it to the end of the order message.")}</p>
           <p>{t("إذا العميل راسلك خلال آخر 24 ساعة توصله الرسالة كما هي. غير كذا يشترط واتساب قالبًا معتمدًا فيه متغير واحد {{1}} يوضع فيه نص سلة.", "If the customer wrote to you in the last 24 hours they get the message as it is. Otherwise WhatsApp requires an approved template with one variable {{1}} that holds Salla's text.")}</p>
           <label>{t("قالب الرسائل خارج 24 ساعة", "Template outside the 24 hours")}</label>
-          <CustomSelect value={settings.sallaMessages.template} onChange={(value) => setSettings({ ...settings, sallaMessages: { ...settings.sallaMessages, template: value } })} options={templateOptions} />
+          <CustomSelect value={settings.sallaMessages.template} onChange={(value) => setSettings({ ...settings, sallaMessages: { ...settings.sallaMessages, template: value } })} options={sallaTemplateOptions} />
+          {sallaTemplate && templates.includes(sallaTemplate) && variableCounts[sallaTemplate] !== 1 ? <p className="form-error">{t("هذا القالب ليس بمتغير واحد، فتظهر كلمة «عميلنا» في الخانات الزائدة أو لا يظهر نص سلة. اختر قالبًا بمتغير واحد.", "This template does not have exactly one variable, so extra fields read “عميلنا” or Salla's text is missing. Choose a one-variable template.")}</p> : null}
+          {!oneVariableTemplates.length ? <p className="form-error">{t("لا يوجد قالب معتمد بمتغير واحد. أنشئه من صفحة القوالب (فئة خدمية)، مثل: «أهلًا بك، عندك تحديث بخصوص طلبك: {{1}} شكرًا لتسوقك معنا.»", "No approved template has exactly one variable. Create one on the Templates page (Utility), for example: “Hello, here is an update about your order: {{1}} Thank you for shopping with us.”")}</p> : null}
           {settings.sallaMessages.enabled && !settings.sallaMessages.template ? <p className="form-error">{t("بدون قالب لن تصل الرسالة لمن لم يراسلك خلال 24 ساعة.", "Without a template, customers who have not written in 24 hours get nothing.")}</p> : null}
+          <p>{t("حتى ترسل سلة: من لوحة سلة اختر Linkly لتنبيهات واتساب (تطبيقاتي ← الإعدادات ← إعدادات تطبيقات التواصل)، واكتب نص رسالة لكل حالة تريد إشعار العميل بها (الطلبات ← حالات الطلب). الحالة بدون نص لا تُرسل.", "For Salla to send: in Salla choose Linkly for WhatsApp alerts (My apps → Settings → Communication apps) and write a message for every status the customer should hear about (Orders → Order statuses). A status with no text sends nothing.")}</p>
           <small>{t("عند وصول رسائل الطلبات أو السلة من سلة يتوقف إشعار Linkly المشابه حتى لا يستلم العميل رسالتين.", "While Salla sends order or cart messages, Linkly's matching notification stops so the customer is not messaged twice.")}</small>
         </section>
       ) : section === "manage" && store === "salla" ? (
