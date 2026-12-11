@@ -14,10 +14,17 @@ test("Salla messages offer only one-variable templates and warn about another sa
   await expect(page).toHaveURL(/dashboard/);
 
   const templates = [
-    { name: "salla_message", status: "معتمد", message: "أهلًا بك، عندك تحديث: {{1}} شكرًا لك." },
+    { name: "salla_notice", status: "معتمد", message: "أهلًا بك، عندك تحديث: {{1}} شكرًا لك." },
     { name: "salla_order_status", status: "معتمد", message: "أهلًا {{1}}، طلبك {{2}} حالته {{3}}، تابعه: {{4}} شكرًا." }
   ];
-  await page.route("**/api/templates", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, data: templates }) }));
+  let submitted: Record<string, unknown> = {};
+  await page.route("**/api/templates", (route) => {
+    if (route.request().method() === "POST") {
+      submitted = route.request().postDataJSON();
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true }) });
+    }
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, data: templates }) });
+  });
   await page.route("**/api/store-integrations/salla/settings", async (route) => {
     const response = await route.fetch();
     const result = await response.json();
@@ -34,9 +41,15 @@ test("Salla messages offer only one-variable templates and warn about another sa
   const shots = process.env.QUOTE_SHOTS_DIR;
   if (shots) await page.screenshot({ path: join(shots, "salla-messages-warning.png") });
 
-  await dialog.getByRole("button", { name: "salla_order_status" }).click();
-  await page.getByRole("option", { name: "salla_message" }).click();
+  await expect(dialog.getByText("قالب جاهز لرسائل سلة")).toBeVisible();
+  await warning.scrollIntoViewIfNeeded();
+  if (shots) await page.screenshot({ path: join(shots, "salla-ready-template.png") });
+  await dialog.getByRole("button", { name: "اعتماد", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: /salla_message \(قيد مراجعة Meta\)/ })).toBeVisible();
+  expect(submitted).toMatchObject({ name: "salla_message", category: "UTILITY", language: "ar", bodyExamples: { "1": expect.any(String) } });
+  await dialog.getByRole("button", { name: /salla_message/ }).click();
+  await page.getByRole("option", { name: "salla_notice" }).click();
   await expect(warning).toHaveCount(0);
-  await dialog.getByRole("button", { name: "salla_message" }).click();
+  await dialog.getByRole("button", { name: "salla_notice" }).click();
   await expect(page.getByRole("option", { name: "salla_order_status" })).toHaveCount(0);
 });
