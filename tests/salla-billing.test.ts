@@ -168,6 +168,25 @@ describe("Installing from Salla and being billed by Salla", () => {
     expect((await subscriptionOf("6001")).subscription.status).toBe("متوقف");
   });
 
+  it("keeps billing on the workspace Salla pays for when the store is also linked to another workspace", async () => {
+    userInfoEmail = "fourth@salla-install.test";
+    await send("app.store.authorize", authorize, 6101);
+    const { findSallaBilledTenant } = await import("../lib/salla-billing");
+    const billed = (await findSallaBilledTenant("6101"))!;
+    const end = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    await send("app.subscription.started", { subscription_id: "sub-61", plan_name: "الأفراد", start_date: new Date().toISOString().slice(0, 10), end_date: end, total: 0 }, 6101);
+    const { saveStoreTokens, findTenantByMerchant, getStoreConnection } = await import("../lib/store-connections");
+    const other = (await subscriptionOf("7002")).tenantId;
+    await saveStoreTokens({ tenantId: other, store: "salla", accessToken: "x", refreshToken: "", expiresAt: "", merchantId: "6101" });
+
+    expect((await send("app.uninstalled", {}, 6101)).detail).toBe("uninstalled");
+    expect((await getStoreConnection(other, "salla")).status).toBe("disconnected");
+    await send("app.store.authorize", authorize, 6101);
+    const { prisma } = await import("../lib/prisma");
+    expect((await prisma.subscription.findUniqueOrThrow({ where: { tenantId: billed } })).status).toBe("نشط");
+    expect(await findTenantByMerchant("salla", "6101")).toBe(billed);
+  });
+
   it("asks Salla to retry when the owner's email cannot be read", async () => {
     userInfoEmail = "";
     expect(await send("app.store.authorize", authorize, 9004)).toMatchObject({ handled: false, status: 500 });

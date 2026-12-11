@@ -104,14 +104,21 @@ export async function disconnectStore(tenantId: string, store: StoreKey): Promis
   await prisma.$executeRaw`UPDATE store_connections SET status = 'disconnected', access_token_enc = '', refresh_token_enc = '', expires_at = '', updated_at = ${new Date().toISOString()} WHERE tenant_id = ${tenantId} AND store = ${store}`;
 }
 
+/** The platform revoked the store's tokens (the app was removed): every workspace linked to this account is cut. */
+export async function disconnectMerchant(store: StoreKey, merchantId: string): Promise<void> {
+  if (!merchantId) return;
+  await ensureTable();
+  await prisma.$executeRaw`UPDATE store_connections SET status = 'disconnected', access_token_enc = '', refresh_token_enc = '', expires_at = '', updated_at = ${new Date().toISOString()} WHERE store = ${store} AND merchant_id = ${merchantId}`;
+}
+
 /** The workspace that connected this store account (webhooks identify the store, not the workspace). */
 export async function findTenantByMerchant(store: StoreKey, merchantId: string, options: { includeDisconnected?: boolean } = {}): Promise<string | null> {
   if (!merchantId) return null;
   await ensureTable();
   // A shop's data-erasure request arrives after it uninstalled, so it is looked up whatever its status.
   const rows = options.includeDisconnected
-    ? await prisma.$queryRaw<Array<{ tenant_id: string }>>`SELECT tenant_id FROM store_connections WHERE store = ${store} AND merchant_id = ${merchantId} LIMIT 1`
-    : await prisma.$queryRaw<Array<{ tenant_id: string }>>`SELECT tenant_id FROM store_connections WHERE store = ${store} AND merchant_id = ${merchantId} AND status = 'connected' LIMIT 1`;
+    ? await prisma.$queryRaw<Array<{ tenant_id: string }>>`SELECT tenant_id FROM store_connections WHERE store = ${store} AND merchant_id = ${merchantId} ORDER BY CASE WHEN status = 'connected' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1`
+    : await prisma.$queryRaw<Array<{ tenant_id: string }>>`SELECT tenant_id FROM store_connections WHERE store = ${store} AND merchant_id = ${merchantId} AND status = 'connected' ORDER BY updated_at DESC LIMIT 1`;
   return rows[0]?.tenant_id ?? null;
 }
 

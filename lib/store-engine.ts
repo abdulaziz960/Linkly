@@ -9,7 +9,7 @@ import { isWhatsAppReplyWindowExpired, sendWhatsAppTextMessage } from "./whatsap
 import { whatsappThreadIds } from "./whatsapp-inbox";
 import { createZidCoupon, fetchZidCart, fetchZidOrder, findZidOrderByReference, parseZidWebhook, uniqueCouponCode } from "./zid";
 import { findShopifyOrderByReference, parseShopifyWebhook } from "./shopify";
-import { disconnectStore, findTenantByMerchant, readStoreTokens } from "./store-connections";
+import { disconnectStore, disconnectMerchant, findTenantByMerchant, readStoreTokens } from "./store-connections";
 import { STORES, getStoreSettings, type OrderEvent, type StatusGroup, type StoreKey, type StoreSettings } from "./store-settings";
 
 /**
@@ -372,7 +372,8 @@ async function handleSallaAppEvent(payload: { event?: unknown; merchant?: unknow
   }
 
   const billing = await import("./salla-billing");
-  const tenantId = await findTenantByMerchant("salla", merchantId, { includeDisconnected: true });
+  const tenantId = (await billing.findSallaBilledTenant(merchantId)) ?? (await findTenantByMerchant("salla", merchantId, { includeDisconnected: true }));
+  if (event === "app.uninstalled") await disconnectMerchant("salla", merchantId);
   if (!tenantId || !(await billing.isSallaBilled(tenantId))) {
     // Before the install finished (events can overtake it) the event waits; a store billed by Linkly itself ignores them.
     if (!tenantId) {

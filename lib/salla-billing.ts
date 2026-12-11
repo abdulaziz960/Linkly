@@ -59,6 +59,16 @@ export async function getSallaBilling(tenantId: string): Promise<SallaBillingRow
   return rows[0] ? { ...rows[0], price: Number(rows[0].price) } : null;
 }
 
+/**
+ * The workspace Salla bills for this store. The same store may also be linked to another workspace (from its
+ * dashboard), so subscription events are matched here and not through the store connection.
+ */
+export async function findSallaBilledTenant(merchantId: string): Promise<string | null> {
+  await ensureSallaBillingTables();
+  const rows = await prisma.$queryRaw<Array<{ tenant_id: string }>>`SELECT tenant_id FROM salla_billing WHERE merchant_id = ${merchantId} ORDER BY updated_at DESC LIMIT 1`;
+  return rows[0]?.tenant_id ?? null;
+}
+
 export async function isSallaBilled(tenantId: string): Promise<boolean> {
   return Boolean(await getSallaBilling(tenantId));
 }
