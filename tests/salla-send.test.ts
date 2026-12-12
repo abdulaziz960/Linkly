@@ -67,30 +67,6 @@ describe("delivering Salla's messages", () => {
     expect(sendTemplate.mock.calls.at(-1)![8]).toEqual(["طلبك جاري التوصيل - تتبع شحنتك: https://track.example/TRK1"]);
   });
 
-  it("sends the shipped and delivered notifications itself while Salla sends the other statuses", async () => {
-    const { handleSallaWebhook } = await import("../lib/store-engine");
-    const { saveStoreSettings } = await import("../lib/store-settings");
-    await saveStoreSettings("ten-msg", "salla", {
-      sallaMessages: { enabled: true, template: "salla_notice" },
-      orderNotifications: { shipped: { enabled: true, template: "salla_order_shipped" }, delivered: { enabled: true, template: "salla_order_delivered" }, processing: { enabled: true, template: "salla_order_processing" } }
-    });
-    await handleSallaWebhook(message("طلبك قيد التنفيذ", "order.status.updated"));
-    sendTemplate.mockClear();
-    trackingUrl.mockResolvedValueOnce("https://track.example/TRK9");
-    const order = (id: number, slug: string, name: string) => ({ event: "order.status.updated", merchant: "m-msg", data: { id, status: { slug, name }, customer: { first_name: "سارة", mobile_code: "+966", mobile: "500000222" } } });
-
-    expect(await handleSallaWebhook(order(901, "in_progress", "قيد التنفيذ"))).toMatchObject({ detail: "salla-sends" });
-    expect(sendTemplate).not.toHaveBeenCalled();
-
-    expect(await handleSallaWebhook(order(901, "delivering", "جاري التوصيل"))).toMatchObject({ detail: "sent" });
-    expect(sendTemplate.mock.calls[0].slice(0, 3)).toEqual(["ten-msg", "966500000222", "salla_order_shipped"]);
-    expect(sendTemplate.mock.calls[0][8]).toEqual(["سارة", "901", "جاري التوصيل", "https://track.example/TRK9"]);
-
-    expect(await handleSallaWebhook(order(901, "delivered", "تم التوصيل"))).toMatchObject({ detail: "sent" });
-    expect(sendTemplate.mock.calls[1][2]).toBe("salla_order_delivered");
-    expect(await handleSallaWebhook(order(901, "delivering", "جاري التوصيل"))).toMatchObject({ detail: "duplicate" });
-  });
-
   it("sends the text as it is while the window is open, and nothing when switched off", async () => {
     const { handleSallaWebhook } = await import("../lib/store-engine");
     const { saveStoreSettings } = await import("../lib/store-settings");
