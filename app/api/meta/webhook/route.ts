@@ -8,6 +8,8 @@ import { storeFacebookMessage } from "../../../../lib/facebook-inbox";
 import { captureLinkAdSource } from "../../../../lib/wa-links";
 import { handleOrderInquiry } from "../../../../lib/store-engine";
 import { handleLoyaltyInquiry } from "../../../../lib/loyalty-inquiry";
+import { handleOrderRatingReply } from "../../../../lib/customer-care";
+import { parseTableMessage, setTableChoice } from "../../../../lib/catalog-tables";
 import { hasInstagramMessage, storeInstagramEcho, storeInstagramMessage } from "../../../../lib/instagram-inbox";
 import { runWhatsAppBot, runChannelBot, startTemplateCatalog } from "../../../../lib/bot-engine";
 import { captureAdSource } from "../../../../lib/ad-source";
@@ -655,6 +657,22 @@ export async function POST(request: NextRequest) {
           // A tap on a catalog template's button opens the dashboard catalog directly.
           if (message.button?.text && await isCatalogTemplateButton(whatsappAccount.tenantId, message.button.text)) {
             await startTemplateCatalog("whatsapp", { tenantId: whatsappAccount.tenantId, conversationId: stored.conversationId, recipientId: message.from });
+            await mediaTask;
+            savedMessages.push(message.id || message.from);
+            continue;
+          }
+          // The QR on a table: the catalog opens and the order placed from it keeps the table number.
+          const table = text && !message.interactive ? parseTableMessage(text) : 0;
+          if (table) {
+            await setTableChoice(whatsappAccount.tenantId, stored.conversationId, table);
+            if (await startTemplateCatalog("whatsapp", { tenantId: whatsappAccount.tenantId, conversationId: stored.conversationId, recipientId: message.from })) {
+              await mediaTask;
+              savedMessages.push(message.id || message.from);
+              continue;
+            }
+          }
+          // A 1 to 5 answer to "how was your order?".
+          if (text && !message.interactive && await handleOrderRatingReply({ tenantId: whatsappAccount.tenantId, conversationId: stored.conversationId, phone: message.from, text })) {
             await mediaTask;
             savedMessages.push(message.id || message.from);
             continue;

@@ -18,6 +18,7 @@ import { runWorkspaceAi } from "./workspace-ai";
 import { logAssignmentMessage } from "./conversation-system-messages";
 import { isEmployeeUnavailable } from "./crm-assignment";
 import { handleCatalogReply, openCatalog, type CatalogCtx } from "./catalog-bot";
+import { isArrivalMessage, recordArrival } from "./catalog-arrival";
 import { handleBranchReply, startBranchStep, type BranchCtx, type Coordinates } from "./branch-bot";
 import { CLINIC_WAITING, clinicSessionStartedAt, endClinicSession, handleClinicReply, isClinicAction, startClinicBooking, type ClinicCtx } from "./clinic-bot";
 
@@ -745,6 +746,7 @@ export const CATALOG_TEMPLATE_WAITING = "__catalog_template__";
 export async function startTemplateCatalog(channel: BotChannel, input: { tenantId: string; conversationId: string; recipientId: string }) {
   const shown = await openCatalog(catalogContext(channel, input), "");
   if (shown) await prisma.conversation.update({ where: { id: input.conversationId }, data: { botWaitingNodeId: CATALOG_TEMPLATE_WAITING } });
+  return shown;
 }
 
 /** True when the customer already wrote in this conversation before the message being handled now. */
@@ -758,6 +760,15 @@ export async function runChannelBot(
   input: { tenantId: string; conversationId: string; recipientId: string; incomingText?: string; replyId?: string; location?: Coordinates }
 ) {
   const tenantId = input.tenantId || "tenant-demo";
+
+  // "أنا وصلت" from a curbside customer: alert the team, with or without a bot flow.
+  if (isArrivalMessage(input.replyId, input.incomingText)) {
+    const answer = await recordArrival(tenantId, input.conversationId);
+    if (answer) {
+      await sendBotText(channel, { tenantId, conversationId: input.conversationId, recipientId: input.recipientId, text: answer });
+      return;
+    }
+  }
 
   // A clinic: the buttons of an appointment reminder, and a booking chat opened from them, work with or without a bot flow.
   const clinicChat = await prisma.conversation.findFirst({ where: { id: input.conversationId, tenantId }, select: { botWaitingNodeId: true, customer: { select: { name: true, phone: true } } } });

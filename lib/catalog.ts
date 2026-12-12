@@ -1,3 +1,5 @@
+import { getOrderTables, recordOrderTable } from "./catalog-tables";
+import { getOrderArrivals } from "./catalog-arrival";
 import { assertWithinPlanLimit } from "./plan-access-server";
 import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
@@ -66,6 +68,10 @@ export const ORDER_STATUSES = ["new", "awaiting_payment", "paid", "cancelled", "
 export type OrderStatus = typeof ORDER_STATUSES[number];
 
 export type CatalogOrderRow = {
+  /** Set for a dine-in order placed by scanning a table's QR. */
+  tableNumber?: number;
+  /** When a curbside customer said they are outside. */
+  arrivedAt?: string;
   id: string;
   conversationId: string;
   customerName: string;
@@ -539,6 +545,7 @@ export async function createOrder(input: {
       updatedAt: now
     }
   });
+  await recordOrderTable(row.id, input.conversationId);
   return toOrder(row);
 }
 
@@ -549,11 +556,15 @@ export async function listOrders(tenantId: string, limit = 200, range?: { from: 
   const ids = rows.map((row) => row.id);
   const [items, discounts, shipping, tracking, pickup, prep, branches] = await Promise.all([getOrderItems(ids), getOrderDiscounts(ids), getOrderShipping(ids), getOrderTracking(ids), getOrderPickup(ids), getOrderPrep(ids), getOrderBranches(ids)]);
   const namesEn = await getProductNamesEn(tenantId, [...items.values()].flat().map((item) => item.productId));
+  const tables = await getOrderTables(ids);
+  const arrivals = await getOrderArrivals(ids);
   return rows.map((row) => ({
     ...toOrder(row),
     ...(shipping.has(row.id) ? { shipping: shipping.get(row.id) } : {}),
     ...(pickup.has(row.id) ? { pickup: pickup.get(row.id) } : {}),
     ...(prep.has(row.id) ? { prepMinutes: prep.get(row.id) } : {}),
+    ...(tables.has(row.id) ? { tableNumber: tables.get(row.id) } : {}),
+    ...(arrivals.has(row.id) ? { arrivedAt: arrivals.get(row.id) } : {}),
     ...(branches.has(row.id) ? { branchName: branches.get(row.id)!.name } : {}),
     ...(tracking.has(row.id) ? { tracking: tracking.get(row.id) } : {}),
     ...(items.has(row.id) ? { items: items.get(row.id)!.map((item) => (namesEn.get(item.productId) ? { ...item, productNameEn: namesEn.get(item.productId) } : item)) } : {}),
@@ -641,6 +652,7 @@ export async function createCartOrder(input: {
   }
   if (input.discount) await recordOrderDiscount(id, input.discount);
   if (input.shipping) await recordOrderShipping(id, input.shipping);
+  else await recordOrderTable(id, input.conversationId);
   return {
     ...toOrder(row),
     items: lines.map((line) => ({ productId: line.product.id, productName: line.baseName, unitPrice: line.product.price, quantity: line.quantity, ...(line.optionDetails.length ? { options: line.optionDetails } : {}) })),

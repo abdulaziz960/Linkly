@@ -132,6 +132,56 @@ export const CATALOG_SCHEMA_STATEMENTS = [
     plate TEXT NOT NULL DEFAULT '',
     car_details TEXT NOT NULL DEFAULT ''
   )`,
+  // Customer care of chat orders: settings, birthdays, what was sent (once per kind and reference), ratings and dine-in tables.
+  `CREATE TABLE IF NOT EXISTS customer_care_settings (
+    tenant_id TEXT PRIMARY KEY,
+    settings_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS customer_birthdays (
+    tenant_id TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    month INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    PRIMARY KEY (tenant_id, phone)
+  )`,
+  `CREATE TABLE IF NOT EXISTS customer_care_sends (
+    tenant_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    code TEXT NOT NULL DEFAULT '',
+    code_from TEXT NOT NULL DEFAULT '',
+    code_until TEXT NOT NULL DEFAULT '',
+    ok INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, kind, phone, ref)
+  )`,
+  `CREATE TABLE IF NOT EXISTS order_ratings (
+    order_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    asked_at TEXT NOT NULL,
+    rating INTEGER NOT NULL DEFAULT 0,
+    rated_at TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS catalog_table_choice (
+    conversation_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    table_no INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS catalog_order_tables (
+    order_id TEXT PRIMARY KEY,
+    table_no INTEGER NOT NULL
+  )`,
+  // Curbside: the customer said they are parked outside.
+  `CREATE TABLE IF NOT EXISTS catalog_order_arrivals (
+    order_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    arrived_at TEXT NOT NULL
+  )`,
   // Choices a customer makes on a product before it goes into the cart (size, extras...): groups of options, some with an extra price.
   // product_id '' = the group applies to every product.
   `CREATE TABLE IF NOT EXISTS catalog_option_groups (

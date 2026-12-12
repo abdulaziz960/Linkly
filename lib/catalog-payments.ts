@@ -6,6 +6,7 @@ import { getOrderDiscounts } from "./catalog-discounts";
 import { getOrderShipping, type OrderShipping } from "./catalog-shipping";
 import { getOrderBranches } from "./catalog-branches";
 import { getOrderPickup, pickupText, type OrderPickup } from "./catalog-pickup";
+import { ARRIVED_ID, ARRIVED_LABEL } from "./catalog-arrival";
 import { getPrepSettings, prepSentence, setOrderPrep } from "./catalog-prep";
 import { optionLines } from "./catalog-options";
 import { sendWhatsAppTextMessage } from "./whatsapp-send";
@@ -302,7 +303,7 @@ async function applyOrderTransition(order: Awaited<ReturnType<typeof prisma.cata
             tenantId: order.tenantId,
             conversationId: order.conversationId,
             to: conversation.customer.phone,
-            text: `📍 تفضّل بالتوجه إلى فرع «${orderBranchInfo.name}» لاستلام طلبك.${orderPickup?.kind === "car" ? "\nعند وصولك أبلغنا برقم لوحتك وسيخرج لك الموظف الطلب إلى سيارتك." : ""}${orderBranchInfo.mapUrl ? `\nالموقع على الخريطة:\n${orderBranchInfo.mapUrl}` : ""}`,
+            text: `📍 تفضّل بالتوجه إلى فرع «${orderBranchInfo.name}» لاستلام طلبك.${orderPickup?.kind === "car" ? "" : ""}${orderBranchInfo.mapUrl ? `\nالموقع على الخريطة:\n${orderBranchInfo.mapUrl}` : ""}`,
             author: "الرد الآلي"
           });
           if (orderBranchInfo.latitude !== undefined && orderBranchInfo.longitude !== undefined) {
@@ -310,6 +311,17 @@ async function applyOrderTransition(order: Awaited<ReturnType<typeof prisma.cata
           }
         } catch (error) {
           console.error("Branch location after payment failed", error);
+        }
+      }
+
+      // Curbside: one button to say "I'm outside".
+      if (orderPickup?.kind === "car" && !orderShipping) {
+        try {
+          const { sendWhatsAppIdButtons } = await import("./whatsapp-send");
+          const body = "عند وصولك للمحل اضغط الزر، ويطلع لك الموظف بطلبك إلى سيارتك.";
+          await sendWhatsAppIdButtons({ tenantId: order.tenantId, conversationId: order.conversationId, to: conversation.customer.phone, bodyText: body, buttons: [{ id: ARRIVED_ID, title: ARRIVED_LABEL }], displayText: body, author: "الرد الآلي" });
+        } catch (error) {
+          console.error("Arrival button after payment failed", error);
         }
       }
     }
@@ -328,6 +340,8 @@ async function applyOrderTransition(order: Awaited<ReturnType<typeof prisma.cata
     } catch (error) {
       console.error("Loyalty notification failed", error);
     }
+    const { onOrderCompleted } = await import("./customer-care");
+    await onOrderCompleted(order.tenantId, order.customerPhone);
   }
 
   return { httpStatus: 200, body: { ok: true, status: next } };

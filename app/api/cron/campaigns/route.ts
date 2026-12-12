@@ -18,6 +18,7 @@ import { isCronRequestAuthorized } from "../../../../lib/cron-auth";
 import { processWebhookRetries } from "../../../../lib/webhooks";
 import { ensureEmailPromotionsSchema } from "../../../../lib/email-promotions-schema";
 import { activateDueEmailCampaigns, processEmailCampaignBatch } from "../../../../lib/email-promotions";
+import { runCustomerCare } from "../../../../lib/customer-care";
 import { processStoreCartReminders, tenantsWithDueCartReminders } from "../../../../lib/store-engine";
 
 export const runtime = "nodejs";
@@ -190,10 +191,15 @@ export async function GET(request: NextRequest) {
     return { attempted: 0, delivered: 0, dead: 0, cancelled: 0 };
   });
 
+  const customerCare = await runCustomerCare().catch((error) => {
+    console.error("Customer care failed", error);
+    return { sent: 0 };
+  });
+
   const openerTemplates = await provisionOpenerTemplates().catch((error) => {
     console.error("Opener template provisioning failed", error);
     return null;
   });
 
-  return NextResponse.json({ ok: true, stuckRecipients, storeCartRemindersSent, zidProducts, orderPayments, tenantsProcessed: tenantIds.length, xTenantsProcessed: xTenantIds.length, xSynced, paymentsReconciled, ownersSynced, shopifyBilling, autoRenewals, trialReminders, trialFollowUps, renewalReminders, lowBalanceAlerts, reengagementReminders, visitReminders, escalations, productFeeds, webhookRetries, openerTemplates });
+  return NextResponse.json({ ok: true, stuckRecipients, storeCartRemindersSent, zidProducts, orderPayments, tenantsProcessed: tenantIds.length, xTenantsProcessed: xTenantIds.length, xSynced, paymentsReconciled, ownersSynced, shopifyBilling, autoRenewals, trialReminders, trialFollowUps, renewalReminders, lowBalanceAlerts, reengagementReminders, visitReminders, escalations, productFeeds, webhookRetries, openerTemplates, customerCare });
 }

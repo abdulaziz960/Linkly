@@ -8,6 +8,7 @@ import { ensureCatalogSchema } from "./catalog-schema";
 import { getProduct, isProductAvailable, type CatalogProduct } from "./catalog";
 import { evaluateDiscount, findDiscountByCode, getCartCode, normalizeCode, setCartCode } from "./catalog-discounts";
 import { loyaltyCodeBelongsToOther } from "./loyalty";
+import { careCodeProblem } from "./customer-care";
 import { describeSelection, groupsForProduct, optionLines, optionsKey, resolveSelection, type OptionDetail } from "./catalog-options";
 
 export const MAX_UNITS_PER_LINE = 99;
@@ -211,7 +212,10 @@ export async function resolveCart(tenantId: string, conversationId: string): Pro
   const code = lines.length ? await getCartCode(conversationId) : "";
   if (code) {
     const found = await findDiscountByCode(tenantId, code);
-    const check = found ? evaluateDiscount(found, subtotal, Date.now(), lines.map((line) => line.product.price)) : ({ ok: false, reason: "هذا الكود لم يعد متاحًا" } as const);
+    // A quiet-hours code can stop working between being applied and paying.
+    const owner = found ? await prisma.conversation.findFirst({ where: { id: conversationId, tenantId }, select: { customer: { select: { phone: true } } } }) : null;
+    const careProblem = found && owner ? await careCodeProblem(tenantId, found.code, owner.customer.phone) : "";
+    const check = careProblem ? ({ ok: false, reason: careProblem } as const) : found ? evaluateDiscount(found, subtotal, Date.now(), lines.map((line) => line.product.price)) : ({ ok: false, reason: "هذا الكود لم يعد متاحًا" } as const);
     if (found && check.ok) {
       discount = { id: found.id, code: found.code, amount: check.amount };
     } else {
@@ -237,6 +241,8 @@ export async function applyDiscountCode(tenantId: string, conversationId: string
   // A loyalty code is personal: only the customer it was made for can use it.
   const owner = await prisma.conversation.findFirst({ where: { id: conversationId, tenantId }, select: { customer: { select: { phone: true } } } });
   if (owner && (await loyaltyCodeBelongsToOther(tenantId, found.code, owner.customer.phone))) return { ok: false, reason: "هذا الكود خاص بعميل آخر" };
+  const careProblem = owner ? await careCodeProblem(tenantId, found.code, owner.customer.phone) : "";
+  if (careProblem) return { ok: false, reason: careProblem };
   const check = evaluateDiscount(found, cart.subtotal, Date.now(), cart.lines.map((line) => line.product.price));
   if (!check.ok) return check;
   await setCartCode(tenantId, conversationId, found.code);

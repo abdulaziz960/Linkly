@@ -112,7 +112,9 @@ describe("pickup order with a branch", () => {
     const head = messages.find((message) => message.type === "text" && String(message.text.body).includes("تفضّل بالتوجه"));
     expect(head.text.body).toContain("فرع العليا");
     expect(head.text.body).toContain("https://www.google.com/maps/search/?api=1&query=24.69,46.68");
-    expect(head.text.body).toContain("لوحتك");
+    // A curbside order gets one button to say "I'm outside".
+    const arrive = messages.find((message) => message.type === "interactive");
+    expect(arrive.interactive.action.buttons[0].reply).toMatchObject({ id: "car_arrived" });
     const pin = messages.find((message) => message.type === "location");
     expect(pin.location).toMatchObject({ latitude: 24.69, longitude: 46.68, name: "فرع العليا" });
   }, 30_000);

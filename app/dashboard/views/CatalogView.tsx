@@ -11,6 +11,7 @@ import CustomSelect from "../../components/CustomSelect";
 import DailyReportPanel from "../components/DailyReportPanel";
 import DiscountCodesPanel from "../components/DiscountCodesPanel";
 import LoyaltyPanel from "../components/LoyaltyPanel";
+import CustomerInsightsPanel from "../components/CustomerInsightsPanel";
 import ProductOptionsEditor from "../components/ProductOptionsEditor";
 import { optionLines, type OptionDetail } from "../../../lib/catalog-option-text";
 import PickupSettingsCard from "../components/PickupSettingsCard";
@@ -53,7 +54,7 @@ type Order = {
   /** Delivery chosen for the order (the fee is in the total). */
   shipping?: { methodName: string; city: string; address: string; fee: number; eta: string };
   pickup?: { kind: "store" | "car"; plate: string; carDetails: string };
-  branchName?: string;
+  branchName?: string; tableNumber?: number; arrivedAt?: string;
   prepMinutes?: number;
   discount?: { code: string; amount: number };
   tracking?: { stage: "preparing" | "ready" | "shipped" | "delivered"; carrier: string; trackingNumber: string; trackingUrl: string; updatedAt: string };
@@ -125,7 +126,7 @@ export default function CatalogView() {
   const { t, language } = useLanguage();
   const { blockedExtras } = usePlanAccess().access;
   const [optionsFor, setOptionsFor] = useState<{ id: string; name: string } | null>(null);
-  const [tab, setTab] = useState<"products" | "categories" | "orders" | "daily" | "shipping" | "discounts" | "loyalty" | "settings">("products");
+  const [tab, setTab] = useState<"products" | "categories" | "orders" | "daily" | "shipping" | "discounts" | "loyalty" | "insights" | "settings">("products");
   const [products, setProducts] = useState<Product[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [orders, setOrders] = useState<Order[]>([]);
@@ -193,6 +194,18 @@ export default function CatalogView() {
   const [prepDefault, setPrepDefault] = useState(30);
   const [trackSaving, setTrackSaving] = useState(false);
   const [trackError, setTrackError] = useState("");
+
+  // While the orders are open they refresh on their own, so a new order or an arrival shows without reloading.
+  useEffect(() => {
+    if (tab !== "orders") return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void api<Order[]>("/api/catalog/orders").then((result) => {
+        if (result.ok) setOrders(result.data ?? []);
+      });
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [tab]);
 
   const load = useCallback(async () => {
     const [productsResult, ordersResult, settingsResult, categoriesResult] = await Promise.all([
@@ -483,6 +496,7 @@ export default function CatalogView() {
         <button type="button" role="tab" aria-selected={tab === "shipping"} className={tab === "shipping" ? "section-tab active" : "section-tab"} onClick={() => setTab("shipping")}>{t("الشحن", "Shipping")}</button>
         <button type="button" role="tab" aria-selected={tab === "discounts"} className={tab === "discounts" ? "section-tab active" : "section-tab"} onClick={() => setTab("discounts")}>{t("أكواد الخصم", "Discount codes")}</button>
         {blockedExtras.includes("loyalty") ? null : <button type="button" role="tab" aria-selected={tab === "loyalty"} className={tab === "loyalty" ? "section-tab active" : "section-tab"} onClick={() => setTab("loyalty")}>{t("الولاء", "Loyalty")}</button>}
+        {blockedExtras.includes("loyalty") ? null : <button type="button" role="tab" aria-selected={tab === "insights"} className={tab === "insights" ? "section-tab active" : "section-tab"} onClick={() => setTab("insights")}>{t("ذكاء العملاء", "Customer insights")}</button>}
         <button type="button" role="tab" aria-selected={tab === "settings"} className={tab === "settings" ? "section-tab active" : "section-tab"} onClick={() => setTab("settings")}>{t("الدفع والمزامنة", "Payment & sync")}</button>
       </div>
 
@@ -608,6 +622,8 @@ export default function CatalogView() {
                         ? order.items.map((item, index) => <div key={`${item.productId}-${index}`}>{language === "en" && item.productNameEn ? item.productNameEn : item.productName} × {item.quantity}{item.options?.length ? <div className="order-item-options">{optionLines(item.options, language === "en" ? "en" : "ar").map((line) => <small key={line}>{line}</small>)}</div> : null}</div>)
                         : <>{order.productName}{order.quantity > 1 ? ` × ${order.quantity}` : ""}</>}
                       {order.discount ? <div><small>{t("كود الخصم", "Code")}: {order.discount.code} (-{order.discount.amount})</small></div> : null}
+                      {order.arrivedAt && order.status !== "fulfilled" && order.status !== "cancelled" ? <div><strong style={{ color: "#b42318" }}>🚗 {t("العميل وصل وينتظر", "Customer is outside")}</strong></div> : null}
+                      {order.tableNumber ? <div><strong>{t("طاولة", "Table")} {order.tableNumber}</strong></div> : null}
                       {order.branchName ? <div><small>{t("الفرع", "Branch")}: {order.branchName}</small></div> : null}
                       {order.pickup ? <div><small>{order.pickup.kind === "car" ? t("استلام من السيارة", "Car pickup") : t("استلام من المحل", "Store pickup")}{order.pickup.plate ? ` — ${t("اللوحة", "Plate")}: ${order.pickup.plate}` : ""}{order.pickup.carDetails ? ` — ${order.pickup.carDetails}` : ""}</small></div> : null}
                       {order.shipping ? <div><small>{t("التوصيل", "Delivery")}: {order.shipping.methodName} {t("←", "→")} {order.shipping.city} ({order.shipping.fee > 0 ? `${order.shipping.fee} ${t("ر.س", "SAR")}` : t("مجاني", "free")})<br />{order.shipping.address}</small></div> : null}
@@ -663,6 +679,7 @@ export default function CatalogView() {
       {tab === "discounts" ? <DiscountCodesPanel zidConnected={Boolean(settings?.zidConnected)} /> : null}
 
       {tab === "loyalty" && !blockedExtras.includes("loyalty") ? <LoyaltyPanel /> : null}
+      {tab === "insights" && !blockedExtras.includes("loyalty") ? <CustomerInsightsPanel /> : null}
 
       {optionsFor ? <ProductOptionsEditor productId={optionsFor.id} productName={optionsFor.name} onClose={() => setOptionsFor(null)} /> : null}
 

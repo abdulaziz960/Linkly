@@ -1,3 +1,5 @@
+import { prisma } from "../../../../../lib/prisma";
+import { onOrderCompleted } from "../../../../../lib/customer-care";
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "../../../../../lib/auth";
 import { userHasViewPermission } from "../../../../../lib/permissions-server";
@@ -18,5 +20,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   if (!body?.status || !(ORDER_STATUSES as readonly string[]).includes(body.status)) return jsonError("حالة الطلب غير صالحة", 400);
 
   const ok = await updateOrderStatus(user.tenantId, id, body.status as OrderStatus);
+  // A cash order is complete when the merchant marks it done: the welcome and tier messages follow (each goes once).
+  if (ok && body.status === "fulfilled") {
+    const order = await prisma.catalogOrder.findFirst({ where: { id, tenantId: user.tenantId }, select: { customerPhone: true } });
+    if (order) await onOrderCompleted(user.tenantId, order.customerPhone);
+  }
   return ok ? jsonOk({ id, status: body.status }) : jsonError("الطلب غير موجود", 404);
 }

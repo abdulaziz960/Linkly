@@ -145,7 +145,8 @@ export async function createDemoWorkspace(options: CreateOptions = {}): Promise<
 /** Raw (lazy) tables that hold a workspace's rows; cleaned best-effort when the workspace goes. */
 const RAW_TABLES = [
   "demo_salla_orders", "store_connections", "catalog_categories", "catalog_branches", "catalog_branch_stock", "catalog_branch_choice", "catalog_order_branch",
-  "catalog_branch_links", "catalog_product_images", "catalog_carts", "catalog_pickup_choice", "catalog_checkout_flow", "loyalty_settings", "loyalty_progress"
+  "catalog_branch_links", "catalog_product_images", "catalog_carts", "catalog_pickup_choice", "catalog_checkout_flow", "loyalty_settings", "loyalty_progress",
+  "customer_care_settings", "customer_birthdays", "customer_care_sends", "order_ratings", "catalog_table_choice", "catalog_order_arrivals"
 ];
 
 /** Deletes the demo workspaces past their time (everything of theirs), returns how many went. */
