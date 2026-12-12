@@ -234,6 +234,7 @@ export async function getSubscriptionForTenant(tenantId: string) {
 }
 
 import { paymentAmounts } from "./payment-amounts";
+import { getTestPaymentIds, TEST_PAYMENT_LABEL } from "./test-payments";
 
 const topUpSource = (id: string) => (isStoragePaymentId(id) ? "مساحة تخزين" as const : "شحن رسائل حملات" as const);
 
@@ -262,7 +263,10 @@ export async function getSubscriptionPayments() {
     source: topUpSource(payment.id)
   }));
 
-  return [...subscriptionRows, ...campaignRows].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+  const testIds = await getTestPaymentIds();
+  return [...subscriptionRows, ...campaignRows]
+    .map((row) => (testIds.has(row.id) ? { ...row, status: TEST_PAYMENT_LABEL } : row))
+    .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 }
 
 function paymentAmountFields(payment: { amount: number; amountHalalas: number; gateway: string; metadataJson?: string | null }) {

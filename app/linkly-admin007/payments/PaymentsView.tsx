@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { PaymentRow, SubscriptionRow } from "../types";
 import { formatNumber } from "../utils";
 import { Badge, Button, EmptyState, Section, Segmented, StatCard } from "../ds/primitives";
@@ -53,6 +54,8 @@ const exportRow = (payment: PaymentRow) => [payment.completedAt || payment.creat
 
 export default function PaymentsView({ subscriptions, payments, initialStatus, initialClient, initialQuery }: Props) {
   const toast = useToast();
+  const router = useRouter();
+  const [marking, setMarking] = useState(false);
   const [filters, setFilters] = useState<PaymentFilters>(() => ({
     ...EMPTY_FILTERS,
     query: initialQuery?.slice(0, 120) ?? "",
@@ -64,6 +67,19 @@ export default function PaymentsView({ subscriptions, payments, initialStatus, i
   const [selected, setSelected] = useState<PaymentRow | null>(null);
   const [retryClient, setRetryClient] = useState<SubscriptionRow | null>(null);
   const [now] = useState(() => Date.now());
+
+  async function markTest(payment: PaymentRow, test: boolean) {
+    setMarking(true);
+    const response = await fetch("/api/admin/subscriptions/payments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: payment.id, test }) }).catch(() => null);
+    setMarking(false);
+    if (!response?.ok) {
+      toast("error", "تعذر تعديل الدفعة", "حاول مرة أخرى.");
+      return;
+    }
+    toast("success", test ? "صارت دفعة تجريبية" : "رجعت دفعة حقيقية", test ? "ما تنحسب في المحصّل ولا التقارير." : "تنحسب في المحصّل والتقارير.");
+    setSelected(null);
+    router.refresh();
+  }
 
   function patch(next: Partial<PaymentFilters>) {
     setFilters((current) => ({ ...current, ...next }));
@@ -241,7 +257,14 @@ export default function PaymentsView({ subscriptions, payments, initialStatus, i
         title={selected ? `${formatNumber(totalOf(selected))} ر.س · ${selected.companyName}` : ""}
         description={selected ? selected.source : undefined}
         footer={
-          selected?.status === "قيد الانتظار" && selected.paymentUrl ? (
+          selected && (selected.status === "مكتمل" || selected.status === "تجريبية") ? (
+            <>
+              <Button variant="outline" onClick={() => setSelected(null)}>إغلاق</Button>
+              <Button variant={selected.status === "مكتمل" ? "secondary" : "primary"} disabled={marking} onClick={() => void markTest(selected, selected.status === "مكتمل")}>
+                {selected.status === "مكتمل" ? "اعتبارها دفعة تجريبية" : "إرجاعها دفعة حقيقية"}
+              </Button>
+            </>
+          ) : selected?.status === "قيد الانتظار" && selected.paymentUrl ? (
             <Button variant="primary" icon="external" onClick={() => window.open(selected.paymentUrl, "_blank", "noreferrer")}>فتح رابط الدفع</Button>
           ) : selected && selected.status !== "مكتمل" && selected.status !== "قيد الانتظار" && subscriptions.some((client) => client.tenantId === selected.tenantId) ? (
             <>
@@ -256,6 +279,7 @@ export default function PaymentsView({ subscriptions, payments, initialStatus, i
         {selected ? (
           <div style={{ display: "grid", gap: 16 }}>
             <div><Badge tone={STATUS_TONE[selected.status] ?? "neutral"}>{selected.status}</Badge></div>
+            {selected.status === "مكتمل" ? <p style={{ margin: 0 }}>للدفعات التي ليست فلوسًا حقيقية فقط (متجر تجريبي أو اختبار): تخرج من المحصّل والتقارير، ولا يتغير اشتراك العميل.</p> : null}
             <dl className="ds-detail-list">
               {detailRows.map(([label, value, ltr]) => (
                 <div key={label}>

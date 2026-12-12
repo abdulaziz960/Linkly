@@ -1,7 +1,7 @@
 import type { PaymentRow } from "../types";
 import type { Tone } from "../ds/primitives";
 
-export const STATUS_FILTERS = ["الكل", "مكتمل", "قيد الانتظار", "فشل", "منتهي الصلاحية", "مسترد"] as const;
+export const STATUS_FILTERS = ["الكل", "مكتمل", "قيد الانتظار", "فشل", "منتهي الصلاحية", "مسترد", "تجريبية"] as const;
 export type PaymentStatusFilter = (typeof STATUS_FILTERS)[number];
 export const SOURCE_FILTERS = ["الكل", "اشتراك", "شحن رسائل حملات", "مساحة تخزين"] as const;
 export type PaymentSourceFilter = (typeof SOURCE_FILTERS)[number];
@@ -19,7 +19,8 @@ export const STATUS_TONE: Record<string, Tone> = {
   "قيد الانتظار": "warning",
   فشل: "danger",
   "منتهي الصلاحية": "neutral",
-  مسترد: "info"
+  مسترد: "info",
+  تجريبية: "neutral"
 };
 
 /** Pending longer than this counts as overdue on the summary. */
