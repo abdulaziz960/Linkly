@@ -4,6 +4,7 @@ import { userHasViewPermission } from "../../../../../../../lib/permissions-serv
 import { isTrustedOrigin } from "../../../../../../../lib/origin-guard";
 import { consumeRateLimit, requestIdentifier } from "../../../../../../../lib/rate-limit";
 import { updateSallaOrderStatus } from "../../../../../../../lib/salla";
+import { notifyStatusChangedFromLinkly } from "../../../../../../../lib/store-engine";
 import { logAdminAction, getTenantCompanyName } from "../../../../../../../lib/subscriptions";
 import { jsonError, jsonOk } from "../../../../../_utils/json";
 
@@ -11,7 +12,7 @@ export const runtime = "nodejs";
 
 type Params = { params: Promise<{ store: string; id: string }> };
 
-/** Moves a Salla order to a new status; Salla's order.status.updated webhook then sends the customer's WhatsApp notification. */
+/** Moves a Salla order to a new status, then tells the customer on WhatsApp (Salla sends nothing for a change an app makes). */
 export async function POST(request: NextRequest, { params }: Params) {
   const { store, id } = await params;
   if (store !== "salla") return jsonError("إدارة الطلبات متاحة لسلة فقط حاليًا", 404);
@@ -31,5 +32,6 @@ export async function POST(request: NextRequest, { params }: Params) {
   if (!result.ok) return jsonError(result.error, result.status === 400 ? 400 : result.status === 401 || result.status === 403 ? 400 : 502);
 
   await logAdminAction(user.tenantId, await getTenantCompanyName(user.tenantId), `تم تغيير حالة طلب سلة ${body?.reference || id} إلى "${status}" بواسطة ${user.name}.`, "معلومة", "المتجر");
-  return jsonOk({ id, status });
+  const notified = await notifyStatusChangedFromLinkly(user.tenantId, id, status);
+  return jsonOk({ id, status, notified });
 }

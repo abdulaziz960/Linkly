@@ -1,6 +1,6 @@
 import { existsSync, unlinkSync } from "fs";
 import { join } from "path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const testDbPath = join(process.cwd(), "tests", ".tmp-salla-send.db");
 const sendTemplate = vi.fn<(...args: unknown[]) => Promise<{ ok: boolean; error: string }>>(async () => ({ ok: true, error: "" }));
@@ -8,10 +8,15 @@ const sendText = vi.fn<(...args: unknown[]) => Promise<{ ok: boolean }>>(async (
 const windowExpired = vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true);
 
 const trackingUrl = vi.fn<(...args: unknown[]) => Promise<string>>(async () => "");
+type FetchedOrder = { id: string; reference: string; statusSlug: string; statusLabel: string; customerName: string; customerPhone: string; total: number; currency: string; trackingNumber: string; trackingUrl: string; shippingCompany: string };
+const fetchOrder = vi.fn<(...args: unknown[]) => Promise<FetchedOrder | null>>(async () => null);
+const sallaOrder = (statusSlug: string, statusLabel: string, phone = "966500000333"): FetchedOrder => ({ id: "1719580747", reference: "555", statusSlug, statusLabel, customerName: "نورة", customerPhone: phone, total: 100, currency: "SAR", trackingNumber: "", trackingUrl: "", shippingCompany: "" });
 
 vi.mock("../lib/salla", async (original) => ({
   ...(await original<typeof import("../lib/salla")>()),
-  sallaOrderTrackingUrl: (...args: unknown[]) => trackingUrl(...args)
+  sallaOrderTrackingUrl: (...args: unknown[]) => trackingUrl(...args),
+  fetchSallaOrder: (...args: unknown[]) => fetchOrder(...args),
+  listSallaStatuses: async () => [{ slug: "completed", label: "تم التنفيذ" }, { slug: "delivering", label: "جاري التوصيل" }]
 }));
 vi.mock("../lib/campaign-engine", () => ({ sendWhatsAppTemplate: (...args: unknown[]) => sendTemplate(...args) }));
 vi.mock("../lib/whatsapp-send", async (original) => ({
@@ -59,6 +64,22 @@ describe("delivering Salla's messages", () => {
     expect(await handleSallaWebhook(message("طلبك\nفي الطريق"))).toMatchObject({ detail: "duplicate" });
   });
 
+  it("delivers the same status text again once Salla's retry window has passed", async () => {
+    const { handleSallaWebhook, SALLA_REPEAT_WINDOW_MS } = await import("../lib/store-engine");
+    const { prisma } = await import("../lib/prisma");
+    sendTemplate.mockClear();
+    expect(await handleSallaWebhook(message("طلبك جاري التوصيل مرة أخرى"))).toMatchObject({ detail: "sent" });
+    // Salla repeating the webhook a moment later is dropped.
+    expect(await handleSallaWebhook(message("طلبك جاري التوصيل مرة أخرى"))).toMatchObject({ detail: "duplicate" });
+    expect(sendTemplate).toHaveBeenCalledTimes(1);
+
+    // Days later the merchant sets the same status again: the customer gets it.
+    const old = new Date(Date.now() - SALLA_REPEAT_WINDOW_MS - 60_000).toISOString();
+    await prisma.$executeRaw`UPDATE store_event_log SET created_at = ${old} WHERE tenant_id = 'ten-msg' AND kind = 'salla-order'`;
+    expect(await handleSallaWebhook(message("طلبك جاري التوصيل مرة أخرى"))).toMatchObject({ detail: "sent" });
+    expect(sendTemplate).toHaveBeenCalledTimes(2);
+  });
+
   it("adds the shipment's tracking link to an order message", async () => {
     const { handleSallaWebhook } = await import("../lib/store-engine");
     trackingUrl.mockResolvedValueOnce("https://track.example/TRK1");
@@ -77,5 +98,64 @@ describe("delivering Salla's messages", () => {
     await saveStoreSettings("ten-msg", "salla", { sallaMessages: { enabled: false, template: "" } });
     expect(await handleSallaWebhook(message("رسالة أخرى"))).toMatchObject({ detail: "off" });
     expect(sendText).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a status changed from Linkly", () => {
+  beforeEach(() => {
+    windowExpired.mockResolvedValue(true);
+  });
+
+  it("sends plain text while the customer's 24 hours are open", async () => {
+    const { notifyStatusChangedFromLinkly } = await import("../lib/store-engine");
+    windowExpired.mockResolvedValueOnce(false);
+    sendText.mockClear();
+    fetchOrder.mockResolvedValueOnce(sallaOrder("completed", "تم التنفيذ", "966500000666"));
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "completed")).toBe("sent");
+    expect(sendText.mock.calls[0][0]).toMatchObject({ tenantId: "ten-linkly", to: "966500000666", text: "أصبحت حالة طلبك رقم 555: تم التنفيذ" });
+  });
+
+  it("messages the customer itself, since Salla sends nothing for a change an app makes", async () => {
+    const { notifyStatusChangedFromLinkly } = await import("../lib/store-engine");
+    const { saveStoreSettings } = await import("../lib/store-settings");
+    await saveStoreSettings("ten-linkly", "salla", { sallaMessages: { enabled: true, template: "salla_message" } });
+    sendTemplate.mockClear();
+    fetchOrder.mockResolvedValueOnce(sallaOrder("completed", "تم التنفيذ"));
+
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "completed")).toBe("sent");
+    expect(fetchOrder).toHaveBeenLastCalledWith("ten-linkly", "1719580747");
+    expect(sendTemplate.mock.calls[0].slice(0, 3)).toEqual(["ten-linkly", "966500000333", "salla_message"]);
+    expect(sendTemplate.mock.calls[0][8]).toEqual(["أصبحت حالة طلبك رقم 555: تم التنفيذ"]);
+  });
+
+  it("names the status that was set when Salla still answers with the old one", async () => {
+    const { notifyStatusChangedFromLinkly } = await import("../lib/store-engine");
+    sendTemplate.mockClear();
+    fetchOrder.mockResolvedValueOnce(sallaOrder("in_progress", "قيد التنفيذ", "966500000444"));
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "delivering")).toBe("sent");
+    expect(sendTemplate.mock.calls[0][8]).toEqual(["أصبحت حالة طلبك رقم 555: جاري التوصيل"]);
+  });
+
+  it("uses the status's own order-notification template when one is set", async () => {
+    const { notifyStatusChangedFromLinkly } = await import("../lib/store-engine");
+    const { saveStoreSettings } = await import("../lib/store-settings");
+    await saveStoreSettings("ten-linkly", "salla", { sallaMessages: { enabled: true, template: "salla_message" }, orderNotifications: { shipped: { enabled: true, template: "order_shipped" } } });
+    sendTemplate.mockClear();
+    fetchOrder.mockResolvedValueOnce(sallaOrder("delivering", "جاري التوصيل", "966500000555"));
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "delivering")).toBe("sent");
+    expect(sendTemplate.mock.calls[0][2]).toBe("order_shipped");
+    expect(sendTemplate.mock.calls[0][8]).toEqual(["نورة", "555", "جاري التوصيل", "-"]);
+  });
+
+  it("sends nothing when the order or the customer's number cannot be read", async () => {
+    const { notifyStatusChangedFromLinkly } = await import("../lib/store-engine");
+    sendTemplate.mockClear();
+    fetchOrder.mockResolvedValueOnce(null);
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1", "completed")).toBe("no-order");
+    fetchOrder.mockResolvedValueOnce(sallaOrder("completed", "تم التنفيذ", ""));
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1", "completed")).toBe("no-phone");
+    fetchOrder.mockRejectedValueOnce(new Error("network"));
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1", "completed")).toBe("error");
+    expect(sendTemplate).not.toHaveBeenCalled();
   });
 });

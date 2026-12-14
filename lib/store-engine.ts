@@ -4,7 +4,7 @@ import { sendWhatsAppTemplate } from "./campaign-engine";
 import { prisma } from "./prisma";
 import { INTENT_NOTE_LABEL, INTENT_TAGS, detectOrderIntent, type OrderIntent } from "./order-intent";
 import { formatMessageTime } from "./time";
-import { findSallaOrderByReference, parseSallaWebhook, type SallaMessage, type StoreCart, type StoreEvent, type StoreOrder, sallaOrderTrackingUrl } from "./salla";
+import { fetchSallaOrder, findSallaOrderByReference, listSallaStatuses, parseSallaWebhook, type SallaMessage, type StoreCart, type StoreEvent, type StoreOrder, sallaOrderTrackingUrl } from "./salla";
 import { isWhatsAppReplyWindowExpired, sendWhatsAppTextMessage } from "./whatsapp-send";
 import { whatsappThreadIds } from "./whatsapp-inbox";
 import { createZidCoupon, fetchZidCart, fetchZidOrder, findZidOrderByReference, parseZidWebhook, uniqueCouponCode } from "./zid";
@@ -146,9 +146,11 @@ async function logEvent(tenantId: string, store: StoreKey, kind: string, ref: st
   await prisma.$executeRaw`INSERT INTO store_event_log (id, tenant_id, store, kind, ref, phone, ok, detail, created_at) VALUES (${id}, ${tenantId}, ${store}, ${kind}, ${ref}, ${phone}, ${ok ? 1 : 0}, ${detail.slice(0, 300)}, ${new Date().toISOString()})`;
 }
 
-async function alreadyDone(tenantId: string, store: StoreKey, kind: string, ref: string): Promise<boolean> {
+/** A successful send with this ref exists; with `withinMs`, only one that recent counts. */
+async function alreadyDone(tenantId: string, store: StoreKey, kind: string, ref: string, withinMs?: number): Promise<boolean> {
   await ensureTables();
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM store_event_log WHERE tenant_id = ${tenantId} AND store = ${store} AND kind = ${kind} AND ref = ${ref} AND ok = 1 LIMIT 1`;
+  const since = withinMs ? new Date(Date.now() - withinMs).toISOString() : "";
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM store_event_log WHERE tenant_id = ${tenantId} AND store = ${store} AND kind = ${kind} AND ref = ${ref} AND ok = 1 AND created_at >= ${since} LIMIT 1`;
   return rows.length > 0;
 }
 
@@ -235,6 +237,13 @@ async function withTrackingLink(tenantId: string, message: SallaMessage): Promis
   }
 }
 
+/**
+ * Salla repeats a webhook it thinks failed within minutes, so the same text to the same number inside this window is that
+ * repeat. Later, the same text is a new message: the merchant set the same status again (or Salla's status text has no
+ * order number), and the customer must get it, not have it dropped as a "duplicate" of a message from days ago.
+ */
+export const SALLA_REPEAT_WINDOW_MS = 30 * 60_000;
+
 /** Delivers one message Salla composed: as text while the customer's 24h window is open, else inside the chosen template. */
 async function sendSallaMessage(tenantId: string, message: SallaMessage, settings: StoreSettings): Promise<string> {
   if (!settings.sallaMessages.enabled) return "off";
@@ -242,7 +251,7 @@ async function sendSallaMessage(tenantId: string, message: SallaMessage, setting
   const results: string[] = [];
   for (const phone of message.phones) {
     const ref = createHash("sha1").update(`${message.kind}:${message.entity}:${message.content}:${phone}`).digest("hex").slice(0, 32);
-    if (await alreadyDone(tenantId, "salla", `salla-${family}`, ref)) { results.push("duplicate"); continue; }
+    if (await alreadyDone(tenantId, "salla", `salla-${family}`, ref, SALLA_REPEAT_WINDOW_MS)) { results.push("duplicate"); continue; }
     if (MARKETING_KINDS.has(message.kind) && (await optedOutOfMarketing(tenantId, phone))) { results.push("opted-out"); continue; }
     const { conversationId } = whatsappThreadIds(tenantId, phone);
     const content = await withTrackingLink(tenantId, message);
@@ -261,6 +270,39 @@ async function sendSallaMessage(tenantId: string, message: SallaMessage, setting
     results.push(result.ok ? "sent" : "failed");
   }
   return results.includes("sent") ? "sent" : results[0] ?? "no-phone";
+}
+
+/** Pure: what the customer reads when the store's team changes the order's status from Linkly. */
+export function statusChangeText(order: StoreOrder): string {
+  return `أصبحت حالة طلبك رقم ${order.reference}: ${order.statusLabel || order.statusSlug}`;
+}
+
+/**
+ * The team changed a Salla order's status from Linkly (through Salla's API). Salla sends the customer no message for a
+ * change an app makes, and sends Linkly no status event either, so without this the customer hears nothing. Linkly tells
+ * them itself: with this status's "Order notifications" template when one is set, else the way Salla's own messages go
+ * (plain text inside WhatsApp's 24 hours, the Salla messages template after). Never throws.
+ */
+export async function notifyStatusChangedFromLinkly(tenantId: string, orderId: string, slug: string): Promise<string> {
+  try {
+    const fetched = await fetchSallaOrder(tenantId, orderId);
+    if (!fetched) return "no-order";
+    if (!fetched.customerPhone) return "no-phone";
+    let order = fetched;
+    // Salla may still answer with the status from before the change: name the one that was set.
+    if (slug && order.statusSlug !== slug) {
+      const label = (await listSallaStatuses(tenantId).catch(() => [])).find((status) => status.slug === slug)?.label ?? slug;
+      order = { ...order, statusSlug: slug, statusLabel: label };
+    }
+    const { settings } = await getStoreSettings(tenantId, "salla");
+    const notification = NOTIFICATION_FOR_GROUP[orderStatusGroup(order.statusSlug, order.statusLabel)];
+    const own = notification ? settings.orderNotifications[notification] : null;
+    if (notification && own?.enabled && own.template) return await sendOrderNotification(tenantId, "salla", notification, order, settings);
+    return await sendSallaMessage(tenantId, { phones: [order.customerPhone], content: statusChangeText(order), kind: "order.status.updated", entity: `order:${order.id}` }, settings);
+  } catch (error) {
+    console.error("Status change message failed", error);
+    return "error";
+  }
 }
 
 export type WebhookOutcome = { handled: boolean; status: number; detail?: string };

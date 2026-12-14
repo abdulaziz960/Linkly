@@ -59,14 +59,21 @@ export default function SallaOrdersPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status, reference: order.reference })
       });
-      const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string; notified?: string } | null;
       if (!response.ok || !result?.ok) {
         setNote({ id: order.id, ok: false, text: result?.error || t("تعذر تغيير الحالة", "Could not change the status") });
         return;
       }
       const label = statuses.find((item) => item.slug === status)?.label || status;
       setOrders((current) => (current ? current.map((item) => (item.id === order.id ? { ...item, statusSlug: status, statusLabel: label } : item)) : current));
-      setNote({ id: order.id, ok: true, text: t("تم تغيير الحالة في سلة. سيصل العميل إشعار واتساب إن كان مفعّلًا لهذه الحالة.", "Status changed in Salla. The customer gets a WhatsApp notification if it is enabled for this status.") });
+      const told = result.notified === "sent" || result.notified === "duplicate";
+      setNote({
+        id: order.id,
+        ok: true,
+        text: told
+          ? t("تم تغيير الحالة في سلة، وأُرسلت للعميل رسالة واتساب بالحالة الجديدة.", "Status changed in Salla, and the customer got a WhatsApp message with the new status.")
+          : t("تم تغيير الحالة في سلة، لكن لم تُرسل رسالة للعميل. تأكد من رقم العميل ومن قالب رسائل سلة في إعدادات المتجر.", "Status changed in Salla, but no message reached the customer. Check the customer's number and the Salla messages template in the store settings.")
+      });
     } catch {
       setNote({ id: order.id, ok: false, text: t("تعذر الاتصال بالخادم", "Could not reach the server") });
     } finally {

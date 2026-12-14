@@ -285,6 +285,13 @@ export async function findSallaOrderByReference(tenantId: string, reference: str
   return normalizeSallaOrder(detail.payload.data) ?? summary;
 }
 
+/** One order with its customer and shipment, or null (bad id, store not connected, API error). */
+export async function fetchSallaOrder(tenantId: string, orderId: string): Promise<StoreOrder | null> {
+  if (!/^\d+$/.test(orderId)) return null;
+  const detail = await sallaGet(tenantId, `/orders/${orderId}`);
+  return detail.ok ? normalizeSallaOrder(detail.payload.data) : null;
+}
+
 /** The tracking link of an order's shipment, or "" (no shipment yet, store not connected, API error). */
 export async function sallaOrderTrackingUrl(tenantId: string, orderId: string): Promise<string> {
   if (!/^\d+$/.test(orderId)) return "";
@@ -336,7 +343,7 @@ export async function listSallaOrders(tenantId: string, page = 1, perPage = 20):
   return { ok: response.ok, status: response.status, orders };
 }
 
-/** Changes the order's status in Salla. Salla then sends order.status.updated, which drives the WhatsApp notification. */
+/** Changes the order's status in Salla. Salla messages the customer about nothing an app changes: the caller does (notifyStatusChangedFromLinkly). */
 export async function updateSallaOrderStatus(tenantId: string, orderId: string, slug: string): Promise<{ ok: boolean; status: number; error: string }> {
   const id = orderId.trim();
   const cleanSlug = slug.trim();
