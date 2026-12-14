@@ -102,7 +102,15 @@ export async function syncTikTokComments(tenantId: string, now = Date.now()): Pr
   const { businessId, accessToken } = auth;
 
   try {
-    const videos = (await listTikTokVideos(businessId, accessToken)).filter((video) => video.item_id);
+    let videos: Video[];
+    try {
+      videos = (await listTikTokVideos(businessId, accessToken)).filter((video) => video.item_id);
+    } catch (error) {
+      // Accounts authorized before video.list was requested are refused by TikTok until they authorize again.
+      if (!(error instanceof TikTokApiError)) throw error;
+      console.error("TikTok video list failed", error);
+      return { ok: false, error: "أعد ربط تعليقات TikTok من صفحة التكاملات للسماح بقراءة الفيديوهات" };
+    }
     const result = { ok: true as const, posts: videos.length, counted: 0, returned: 0, added: 0, skipped: { existing: 0, own: 0, old: 0, anonymous: 0 } };
 
     for (const video of videos) {
