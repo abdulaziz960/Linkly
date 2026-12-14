@@ -36,7 +36,14 @@ const COMPANIES = [
 ];
 const BRANCHES = [{ id: "7001", name: "الفرع الرئيسي - الرياض" }, { id: "7002", name: "فرع جدة" }];
 const PRODUCTS = [
-  { id: "5001", name: "قميص قطن", sku: "SH-01", price: { amount: 149, currency: "SAR" } },
+  {
+    id: "5001", name: "قميص قطن", sku: "SH-01", price: { amount: 149, currency: "SAR" },
+    options: [
+      { id: 61, name: "المقاس", type: "radio", required: true, values: [{ id: 611, name: "S", price: { amount: 0, currency: "SAR" } }, { id: 612, name: "M", price: { amount: 0, currency: "SAR" } }, { id: 613, name: "L", price: { amount: 0, currency: "SAR" } }] },
+      { id: 62, name: "اللون", type: "radio", required: true, values: [{ id: 621, name: "أبيض", price: { amount: 0, currency: "SAR" } }, { id: 622, name: "أسود", price: { amount: 0, currency: "SAR" } }] }
+    ],
+    skus: [{ id: 9001, sku: "SH-01-L-B", price: { amount: 159, currency: "SAR" }, related_option_values: [613, 622] }]
+  },
   { id: "5002", name: "حقيبة جلد", sku: "BG-02", price: { amount: 320, currency: "SAR" } },
   { id: "5003", name: "ساعة كلاسيك", sku: "WT-03", price: { amount: 450, currency: "SAR" } }
 ];
@@ -110,6 +117,11 @@ export async function demoSallaRequest(tenantId: string, method: "GET" | "POST" 
       const keyword = (params.get("keyword") ?? "").toLowerCase();
       return ok(PRODUCTS.filter((product) => !keyword || product.name.toLowerCase().includes(keyword)));
     }
+    const productDetail = /^\/products\/(\d+)$/.exec(pathname);
+    if (productDetail) {
+      const product = PRODUCTS.find((entry) => entry.id === productDetail[1]);
+      return product ? ok(product) : notFound;
+    }
     if (pathname === "/countries") return ok(COUNTRIES);
     if (/^\/countries\/\d+\/cities$/.test(pathname)) return ok(CITIES);
     if (/^\/cities\/\d+\/districts$/.test(pathname)) return ok(DISTRICTS);
@@ -150,7 +162,7 @@ export async function demoSallaRequest(tenantId: string, method: "GET" | "POST" 
       const phone = `${String(customer.country_code ?? "966").replace(/\D/g, "")}${String(customer.mobile ?? "").replace(/\D/g, "")}`;
       const lines = Array.isArray(payload.products) ? payload.products as Array<Json> : [];
       const items = lines.map((line) => {
-        const product = PRODUCTS.find((entry) => entry.id === String(line.id));
+        const product = PRODUCTS.find((entry) => entry.id === String(line.identifier ?? line.id));
         return { name: product?.name ?? "منتج", quantity: Math.max(1, Number(line.quantity) || 1), price: product?.price.amount ?? 0 };
       });
       const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);

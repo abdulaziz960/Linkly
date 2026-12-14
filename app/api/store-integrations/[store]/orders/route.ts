@@ -3,7 +3,7 @@ import { getCurrentUser } from "../../../../../lib/auth";
 import { userHasViewPermission } from "../../../../../lib/permissions-server";
 import { isTrustedOrigin } from "../../../../../lib/origin-guard";
 import { consumeRateLimit, requestIdentifier } from "../../../../../lib/rate-limit";
-import { SALLA_PAYMENT_METHODS, buildNewOrderPayload, createSallaOrder, listSallaOrders, listSallaStatuses, type SallaPaymentMethod } from "../../../../../lib/salla";
+import { SALLA_PAYMENT_METHODS, buildNewOrderPayload, cleanOptionChoice, createSallaOrder, listSallaOrders, listSallaStatuses, type SallaPaymentMethod } from "../../../../../lib/salla";
 import { logAdminAction, getTenantCompanyName } from "../../../../../lib/subscriptions";
 import { orderLinkText, sendOrderLinkOnWhatsApp, type OrderLinkResult } from "../../../../../lib/salla-order-link";
 import { jsonError, jsonOk } from "../../../_utils/json";
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const body = (await request.json().catch(() => null)) as {
     customer?: { name?: string; mobile?: string; email?: string };
-    products?: Array<{ id?: string; quantity?: number }>;
+    products?: Array<{ id?: string; quantity?: number; options?: Record<string, unknown> }>;
     acceptedMethods?: string[];
     delivery?: { method?: string; branchId?: string };
     couponCode?: string;
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   const customer = { name: String(body?.customer?.name ?? "").trim().slice(0, 120), mobile: String(body?.customer?.mobile ?? "").trim().slice(0, 30), email: String(body?.customer?.email ?? "").trim().slice(0, 200) };
   if (!customer.name || !customer.email || !/^\+?\d{8,15}$/.test(customer.mobile.replace(/[\s-]/g, ""))) return jsonError("أكمل بيانات العميل: الاسم والجوال والبريد الإلكتروني");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) return jsonError("البريد الإلكتروني غير صالح");
-  const products = (Array.isArray(body?.products) ? body.products : []).slice(0, 50).map((item) => ({ id: String(item.id ?? "").trim(), quantity: Math.max(1, Math.floor(Number(item.quantity)) || 1) })).filter((item) => /^\d+$/.test(item.id));
+  const products = (Array.isArray(body?.products) ? body.products : []).slice(0, 50).map((item) => ({ id: String(item.id ?? "").trim(), quantity: Math.max(1, Math.floor(Number(item.quantity)) || 1), options: cleanOptionChoice(item.options) })).filter((item) => /^\d+$/.test(item.id));
   if (!products.length) return jsonError("أضف منتجًا واحدًا على الأقل");
   const acceptedMethods = (Array.isArray(body?.acceptedMethods) ? body.acceptedMethods : []).filter((method): method is SallaPaymentMethod => (SALLA_PAYMENT_METHODS as readonly string[]).includes(method));
   if (!acceptedMethods.length) return jsonError("اختر طريقة دفع واحدة على الأقل");

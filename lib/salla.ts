@@ -5,6 +5,9 @@ import { demoSallaRequest } from "./demo-salla";
 import type { ShipTo } from "./salla-ship-to";
 export { shipToProblems, splitCoordinates } from "./salla-ship-to";
 export type { ShipTo } from "./salla-ship-to";
+import { buildOrderProductItem, type OptionChoice, type SallaProduct, type SallaProductOption, type SallaVariant } from "./salla-product-options";
+export { buildOrderProductItem, choiceLabel, cleanOptionChoice, matchVariant, missingOptions, unitPrice } from "./salla-product-options";
+export type { OptionChoice, SallaOptionValue, SallaProduct, SallaProductOption, SallaVariant } from "./salla-product-options";
 
 /**
  * Salla adapter: OAuth, the Admin API (orders) and webhooks, normalised into the shapes the
@@ -598,21 +601,39 @@ export async function updateSallaOrderAddress(tenantId: string, orderId: string,
   return { ok: false, status: response.status, error: [message || "رفضت سلة تعديل الطلب (غالبًا لأنه مكتمل)", detail].filter(Boolean).join(" — ") };
 }
 
-export type SallaProduct = { id: string; name: string; sku: string; price: number; currency: string };
+function parseSallaProduct(item: unknown): SallaProduct | null {
+  const entry = obj(item);
+  const id = str(entry.id);
+  if (!id) return null;
+  const price = obj(entry.price);
+  const options: SallaProductOption[] = [];
+  for (const rawOption of Array.isArray(entry.options) ? entry.options : []) {
+    const option = obj(rawOption);
+    const optionId = str(option.id);
+    const values = (Array.isArray(option.values) ? option.values : [])
+      .map((rawValue) => obj(rawValue))
+      .filter((value) => str(value.id) && value.is_out_of_stock !== true)
+      .map((value) => ({ id: str(value.id), name: str(value.name) || str(value.display_value) || str(value.id), price: num(obj(value.price).amount ?? value.price) }));
+    if (!optionId || !values.length) continue;
+    const type = option.type === "checkbox" ? "checkbox" : "radio";
+    // A radio option picks the variant (size, color...), so one value is always needed; a checkbox add-on only when Salla marks it required.
+    options.push({ id: optionId, name: str(option.name) || optionId, type, required: type === "radio" || option.required === true, values });
+  }
+  const variants: SallaVariant[] = [];
+  for (const rawSku of Array.isArray(entry.skus) ? entry.skus : []) {
+    const sku = obj(rawSku);
+    const skuId = str(sku.id);
+    if (!skuId) continue;
+    variants.push({ id: skuId, sku: str(sku.sku), price: num(obj(sku.price).amount ?? sku.price), valueIds: (Array.isArray(sku.related_option_values) ? sku.related_option_values : []).map(str).filter(Boolean) });
+  }
+  return { id, name: str(entry.name) || id, sku: str(entry.sku), price: num(price.amount ?? entry.price), currency: str(price.currency) || "SAR", options, variants };
+}
 
 /** Pure: Salla's products list into the few fields the order form shows. */
 export function parseSallaProducts(payload: unknown): SallaProduct[] {
   const data = obj(payload).data;
   if (!Array.isArray(data)) return [];
-  const result: SallaProduct[] = [];
-  for (const item of data) {
-    const entry = obj(item);
-    const id = str(entry.id);
-    if (!id) continue;
-    const price = obj(entry.price);
-    result.push({ id, name: str(entry.name) || id, sku: str(entry.sku), price: num(price.amount ?? entry.price), currency: str(price.currency) || "SAR" });
-  }
-  return result;
+  return data.map(parseSallaProduct).filter((product): product is SallaProduct => Boolean(product));
 }
 
 export async function searchSallaProducts(tenantId: string, query: string): Promise<{ ok: boolean; status: number; products: SallaProduct[] }> {
@@ -621,12 +642,20 @@ export async function searchSallaProducts(tenantId: string, query: string): Prom
   return { ok: response.ok, status: response.status, products: parseSallaProducts(response.payload) };
 }
 
+/** One product with its options (size, color...) and variants, from GET /products/{id}. */
+export async function getSallaProduct(tenantId: string, productId: string): Promise<{ ok: boolean; status: number; product: SallaProduct | null }> {
+  const id = productId.trim();
+  if (!/^\d+$/.test(id)) return { ok: false, status: 400, product: null };
+  const response = await sallaGet(tenantId, `/products/${id}`);
+  return { ok: response.ok, status: response.status, product: response.ok ? parseSallaProduct(obj(response.payload).data) : null };
+}
+
 export const SALLA_PAYMENT_METHODS = ["credit_card", "mada", "bank", "cod"] as const;
 export type SallaPaymentMethod = (typeof SALLA_PAYMENT_METHODS)[number];
 
 export type NewOrderInput = {
   customer: { name: string; mobile: string; email: string };
-  products: Array<{ id: string; quantity: number }>;
+  products: Array<{ id: string; quantity: number; options?: OptionChoice }>;
   acceptedMethods: SallaPaymentMethod[];
   delivery: { method: "none" | "pickup"; branchId?: string };
   couponCode?: string;
@@ -638,7 +667,7 @@ export function buildNewOrderPayload(input: NewOrderInput): Record<string, unkno
   const mobile = digits ? `+${digits.startsWith("00") ? digits.slice(2) : digits}` : "";
   return {
     customer: { name: input.customer.name.trim(), mobile, email: input.customer.email.trim() },
-    products: input.products.map((item) => ({ identifier_type: "id", identifier: Number(item.id) || item.id, quantity: Math.max(1, Math.floor(item.quantity) || 1) })),
+    products: input.products.map(buildOrderProductItem),
     payment: { status: "pending_payment", accepted_methods: input.acceptedMethods },
     delivery_method: input.delivery.method === "pickup" ? "pickup" : null,
     ...(input.delivery.method === "pickup" && input.delivery.branchId ? { branch_id: Number(input.delivery.branchId) || input.delivery.branchId } : {}),

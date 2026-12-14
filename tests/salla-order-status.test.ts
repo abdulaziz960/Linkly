@@ -134,7 +134,7 @@ describe("salla new order", () => {
   });
 
   it("parses the products list", () => {
-    expect(parseSallaProducts({ data: [{ id: 1, name: "قهوة", sku: "C1", price: { amount: 40, currency: "SAR" } }, { name: "بلا معرف" }] })).toEqual([{ id: "1", name: "قهوة", sku: "C1", price: 40, currency: "SAR" }]);
+    expect(parseSallaProducts({ data: [{ id: 1, name: "قهوة", sku: "C1", price: { amount: 40, currency: "SAR" } }, { name: "بلا معرف" }] })).toEqual([{ id: "1", name: "قهوة", sku: "C1", price: 40, currency: "SAR", options: [], variants: [] }]);
   });
 });
 

@@ -4,9 +4,15 @@ import { formatNumber } from "../../../lib/format";
 import { useEffect, useState } from "react";
 import { useLanguage } from "../i18n";
 import CustomSelect from "../../components/CustomSelect";
+import { choiceLabel, missingOptions, unitPrice, type OptionChoice, type SallaProduct as Product } from "../../../lib/salla-product-options";
 
-type Product = { id: string; name: string; sku: string; price: number; currency: string };
-type Line = Product & { quantity: number };
+/** One order line: a product with its chosen options (the same product with other options is another line). */
+type Line = { key: string; product: Product; choice: OptionChoice; quantity: number };
+type Pending = { product: Product; choice: OptionChoice };
+
+function lineKey(productId: string, choice: OptionChoice): string {
+  return [productId, ...Object.keys(choice).sort().map((optionId) => `${optionId}=${[...choice[optionId]].sort().join("+")}`)].join("|");
+}
 type Branch = { id: string; name: string };
 type Created = { id: string; reference: string; customerUrl: string; whatsapp: { sent: boolean; reason: string } | null };
 
@@ -20,6 +26,8 @@ export default function SallaNewOrderForm({ onClose, onCreated }: { onClose: () 
   const [results, setResults] = useState<Product[]>([]);
   const [searching, setSearching] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [loadingId, setLoadingId] = useState("");
   const [methods, setMethods] = useState<string[]>(["mada", "credit_card"]);
   const [delivery, setDelivery] = useState<"none" | "pickup">("none");
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -62,11 +70,48 @@ export default function SallaNewOrderForm({ onClose, onCreated }: { onClose: () 
     }
   }
 
-  function addProduct(product: Product) {
-    setLines((current) => (current.some((line) => line.id === product.id) ? current.map((line) => (line.id === product.id ? { ...line, quantity: line.quantity + 1 } : line)) : [...current, { ...product, quantity: 1 }]));
+  function addLine(product: Product, choice: OptionChoice) {
+    const key = lineKey(product.id, choice);
+    setLines((current) => (current.some((line) => line.key === key) ? current.map((line) => (line.key === key ? { ...line, quantity: line.quantity + 1 } : line)) : [...current, { key, product, choice, quantity: 1 }]));
   }
 
-  const total = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
+  /** Reads the product's options (size, color...) from Salla; a product with options waits for the choice before it is added. */
+  async function pickProduct(product: Product) {
+    setLoadingId(product.id);
+    setError("");
+    try {
+      const response = await fetch(`/api/store-integrations/salla/catalog-search?id=${encodeURIComponent(product.id)}`, { cache: "no-store" });
+      const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string; data?: { product: Product } } | null;
+      if (!response.ok || !result?.ok || !result.data?.product) {
+        setError(result?.error || t("تعذر جلب خيارات المنتج من سلة", "Could not load the product's options from Salla"));
+        return;
+      }
+      const detail = result.data.product;
+      if (detail.options.length) setPending({ product: detail, choice: {} });
+      else {
+        setPending(null);
+        addLine(detail, {});
+      }
+    } catch {
+      setError(t("تعذر الاتصال بالخادم", "Could not reach the server"));
+    } finally {
+      setLoadingId("");
+    }
+  }
+
+  function choose(optionId: string, valueIds: string[]) {
+    setPending((current) => (current ? { ...current, choice: { ...current.choice, [optionId]: valueIds } } : current));
+  }
+
+  function addPending() {
+    if (!pending || missingOptions(pending.product, pending.choice).length) return;
+    const choice = Object.fromEntries(Object.entries(pending.choice).filter(([, valueIds]) => valueIds.length));
+    addLine(pending.product, choice);
+    setPending(null);
+  }
+
+  const total = lines.reduce((sum, line) => sum + unitPrice(line.product, line.choice) * line.quantity, 0);
+  const pendingMissing = pending ? missingOptions(pending.product, pending.choice) : [];
 
   async function submit() {
     setBusy(true);
@@ -75,7 +120,7 @@ export default function SallaNewOrderForm({ onClose, onCreated }: { onClose: () 
       const response = await fetch("/api/store-integrations/salla/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customer, products: lines.map((line) => ({ id: line.id, quantity: line.quantity })), acceptedMethods: methods, delivery: { method: delivery, branchId }, couponCode: coupon, sendWhatsApp })
+        body: JSON.stringify({ customer, products: lines.map((line) => ({ id: line.product.id, quantity: line.quantity, options: line.choice })), acceptedMethods: methods, delivery: { method: delivery, branchId }, couponCode: coupon, sendWhatsApp })
       });
       const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string; data?: Created } | null;
       if (!response.ok || !result?.ok || !result.data) {
@@ -137,21 +182,56 @@ export default function SallaNewOrderForm({ onClose, onCreated }: { onClose: () 
       {results.length ? (
         <div className="new-order-results">
           {results.map((product) => (
-            <button type="button" key={product.id} onClick={() => addProduct(product)}>
+            <button type="button" key={product.id} disabled={Boolean(loadingId)} onClick={() => void pickProduct(product)}>
               <span>{product.name}</span>
-              <small>{product.price ? `${formatNumber(product.price)} ${product.currency}` : ""}</small>
+              <small>{loadingId === product.id ? t("جارٍ جلب الخيارات...", "Loading options...") : product.price ? `${formatNumber(product.price)} ${product.currency}` : ""}</small>
             </button>
           ))}
         </div>
       ) : null}
 
+      {pending ? (
+        <fieldset className="new-order-options">
+          <legend>{t(`اختر خيارات «${pending.product.name}»`, `Choose the options of “${pending.product.name}”`)}</legend>
+          {pending.product.options.map((option) => {
+            const chosen = pending.choice[option.id] ?? [];
+            const title = `${option.name}${option.required ? " *" : ` ${t("(اختياري)", "(optional)")}`}`;
+            return option.type === "radio" ? (
+              <label key={option.id}>
+                {title}
+                <CustomSelect value={chosen[0] ?? ""} onChange={(value) => choose(option.id, value ? [value] : [])} options={[{ value: "", label: t(`اختر ${option.name}`, `Choose ${option.name}`) }, ...option.values.map((value) => ({ value: value.id, label: value.price ? `${value.name} (+${formatNumber(value.price)})` : value.name }))]} />
+              </label>
+            ) : (
+              <div key={option.id} className="new-order-option-checks">
+                <span>{title}</span>
+                {option.values.map((value) => (
+                  <label key={value.id} className="shipment-confirm">
+                    <input type="checkbox" checked={chosen.includes(value.id)} onChange={(event) => choose(option.id, event.target.checked ? [...chosen, value.id] : chosen.filter((id) => id !== value.id))} />
+                    {value.price ? `${value.name} (+${formatNumber(value.price)})` : value.name}
+                  </label>
+                ))}
+              </div>
+            );
+          })}
+          <small>{t("السعر التقريبي للقطعة:", "Approximate unit price:")} {formatNumber(unitPrice(pending.product, pending.choice))} {pending.product.currency}</small>
+          {pendingMissing.length ? <span className="store-orders-hint">{t(`اختر: ${pendingMissing.map((option) => option.name).join("، ")}`, `Choose: ${pendingMissing.map((option) => option.name).join(", ")}`)}</span> : null}
+          <div className="store-order-actions">
+            <button type="button" className="primary-action" disabled={pendingMissing.length > 0} onClick={addPending}>{t("أضف للطلب", "Add to order")}</button>
+            <button type="button" className="soft-action" onClick={() => setPending(null)}>{t("إلغاء", "Cancel")}</button>
+          </div>
+        </fieldset>
+      ) : null}
+
       {lines.length ? (
         <div className="new-order-lines">
           {lines.map((line) => (
-            <div key={line.id}>
-              <span>{line.name}</span>
-              <input type="number" min={1} max={999} dir="ltr" value={line.quantity} onChange={(event) => setLines((current) => current.map((item) => (item.id === line.id ? { ...item, quantity: Math.max(1, Math.floor(Number(event.target.value)) || 1) } : item)))} />
-              <button type="button" className="soft-action" onClick={() => setLines((current) => current.filter((item) => item.id !== line.id))}>{t("حذف", "Remove")}</button>
+            <div key={line.key}>
+              <span>
+                {line.product.name}
+                {Object.keys(line.choice).length ? <small className="new-order-line-options">{choiceLabel(line.product, line.choice)}</small> : null}
+              </span>
+              <input type="number" min={1} max={999} dir="ltr" value={line.quantity} onChange={(event) => setLines((current) => current.map((item) => (item.key === line.key ? { ...item, quantity: Math.max(1, Math.floor(Number(event.target.value)) || 1) } : item)))} />
+              <button type="button" className="soft-action" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))}>{t("حذف", "Remove")}</button>
             </div>
           ))}
           <small>{t("المجموع التقريبي قبل الضريبة والشحن:", "Approximate total before tax and shipping:")} {formatNumber(total)}</small>
@@ -186,7 +266,7 @@ export default function SallaNewOrderForm({ onClose, onCreated }: { onClose: () 
       <span className="store-orders-hint">{t("يُنشأ الطلب بحالة «بانتظار الدفع» ويدفعه العميل من رابط سلة. التوصيل للعنوان يلزم تحديده من سلة أو عبر «تعديل العنوان والمستلم» بعد إنشاء الطلب.", "The order is created as pending payment and the customer pays through Salla's link. Home delivery has to be set in Salla or with “Edit address & recipient” after creating the order.")}</span>
       {error ? <span className="store-orders-error">{error}</span> : null}
       <div className="store-order-actions">
-        <button type="button" className="primary-action" disabled={busy || !lines.length || !methods.length} onClick={() => void submit()}>{busy ? t("جارٍ الإنشاء...", "Creating...") : t("إنشاء الطلب", "Create order")}</button>
+        <button type="button" className="primary-action" disabled={busy || !lines.length || !methods.length || Boolean(pending)} onClick={() => void submit()}>{busy ? t("جارٍ الإنشاء...", "Creating...") : t("إنشاء الطلب", "Create order")}</button>
         <button type="button" className="soft-action" disabled={busy} onClick={onClose}>{t("إلغاء", "Cancel")}</button>
       </div>
     </div>
