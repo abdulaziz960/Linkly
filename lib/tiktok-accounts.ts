@@ -8,7 +8,9 @@ import { tiktokAdsAppId, tiktokAdsConfigured, tiktokAdsSecret } from "./tiktok-l
  * used for lead forms: it has its own tokens, its own redirect URL and its own table.
  */
 const API = "https://business-api.tiktok.com/open_api/v1.3";
-export const TIKTOK_ACCOUNT_SCOPES = "comment.list,comment.list.manage";
+// video.list ("Get account media"): the sync lists the account's recent videos first, then reads each one's
+// comments, and every comment shows the video it was written on.
+export const TIKTOK_ACCOUNT_SCOPES = "video.list,comment.list,comment.list.manage";
 export { tiktokAdsConfigured as tiktokAccountsConfigured };
 
 let ready: Promise<void> | null = null;
