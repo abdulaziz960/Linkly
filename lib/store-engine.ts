@@ -4,7 +4,7 @@ import { sendWhatsAppTemplate } from "./campaign-engine";
 import { prisma } from "./prisma";
 import { INTENT_NOTE_LABEL, INTENT_TAGS, detectOrderIntent, type OrderIntent } from "./order-intent";
 import { formatMessageTime } from "./time";
-import { fetchSallaOrder, findSallaOrderByReference, listSallaStatuses, parseSallaWebhook, type SallaMessage, type StoreCart, type StoreEvent, type StoreOrder, sallaOrderTrackingUrl } from "./salla";
+import { fetchSallaOrder, findSallaOrderByReference, listSallaStatuses, sallaOrdersForCustomer, parseSallaWebhook, type SallaMessage, type StoreCart, type StoreEvent, type StoreOrder, sallaOrderTrackingUrl } from "./salla";
 import { isWhatsAppReplyWindowExpired, sendWhatsAppTextMessage } from "./whatsapp-send";
 import { whatsappThreadIds } from "./whatsapp-inbox";
 import { createZidCoupon, fetchZidCart, fetchZidOrder, findZidOrderByReference, parseZidWebhook, uniqueCouponCode } from "./zid";
@@ -550,6 +550,15 @@ export async function handleZidWebhook(tenantId: string, eventName: string, body
 const VERIFY_MINUTES = 10;
 const VERIFY_MAX_ATTEMPTS = 3;
 
+/** Stored as the pending reference while the bot waits for the customer to send their order number. */
+const AWAITING_NUMBER = "";
+
+/** A message that is only an order number ("230145", "#230145", "٢٣٠١٤٥"), not a phone number. */
+export function bareOrderReference(text: string): string {
+  const arabicDigits = text.replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
+  return /^\s*#?\s*\d{4,12}\s*$/.test(arabicDigits) ? extractOrderReference(arabicDigits) : "";
+}
+
 function lastFourDigits(phone: string): string {
   return phone.replace(/\D/g, "").slice(-4);
 }
@@ -628,25 +637,25 @@ export async function handleOrderInquiry(input: { tenantId: string; conversation
 
     // The answer to "send the last 4 digits" is a bare number, so it is checked before the question detection below.
     const pending = await getPendingVerification(input.conversationId);
+    const awaitingNumber = pending?.reference === AWAITING_NUMBER;
     const digitsOnly = /^\D*(\d{4})\D*$/.exec(text)?.[1] ?? "";
-    if (pending && digitsOnly) return answerPendingVerification(input, pending, digitsOnly);
+    if (pending && !awaitingNumber && digitsOnly) return answerPendingVerification(input, pending, digitsOnly);
 
     const reference = extractOrderReference(text);
     const intent = detectOrderIntent(text);
     const asking = looksLikeOrderQuestion(text);
-    if (!intent && !asking && !(reference && /طلب|order/i.test(text))) return false;
+    const bare = bareOrderReference(text);
+    // A message that is only a number answers "send your order number", or is an order number sent on its own:
+    // then 5+ digits (4 is the phone-digits answer) and not while a bot step waits for an answer that may be a number.
+    const numberAlone = Boolean(bare) && (awaitingNumber || (bare.length >= 5 && !(await botStepWaiting(input.conversationId))));
+    if (!intent && !asking && !numberAlone && !(reference && /طلب|order/i.test(text))) return false;
 
-    // The store this workspace connected (Salla first, then Zid).
-    let store: StoreKey | null = null;
-    for (const candidate of STORES) {
-      if (await readStoreTokens(input.tenantId, candidate)) {
-        store = candidate;
-        break;
-      }
-    }
+    const store = await connectedStore(input.tenantId);
     if (!store) return false;
     const { settings } = await getStoreSettings(input.tenantId, store);
-    if (!settings.orderLookup.enabled) return false;
+    // The bot's "تتبع الطلب" step asked for the number, so its answer is looked up even with the lookup setting off.
+    if (!settings.orderLookup.enabled && !(awaitingNumber && bare)) return false;
+    if (awaitingNumber && reference) await clearPendingVerification(input.conversationId);
 
     const send = (message: string) => sendBotText("whatsapp", { tenantId: input.tenantId, conversationId: input.conversationId, recipientId: input.phone, text: message, author: "الرد الآلي" });
 
@@ -661,27 +670,73 @@ export async function handleOrderInquiry(input: { tenantId: string; conversation
 
     if (!reference) {
       await send(settings.orderLookup.askNumberText);
+      await setPendingVerification(input.tenantId, input.conversationId, AWAITING_NUMBER);
       return true;
     }
-    const order = await findStoreOrderByReference(store, input.tenantId, reference);
-    const allowed = order && (!settings.orderLookup.requirePhoneMatch || samePhone(order.customerPhone, input.phone));
-    if (!order || !allowed) {
-      // From another phone: ask for the last 4 digits of the phone on the order. The question is the same
-      // whether the order exists or not, so it gives nothing away; the answer is what is checked.
-      if (settings.orderLookup.requirePhoneMatch && settings.orderLookup.verifyWithLastDigits) {
-        await setPendingVerification(input.tenantId, input.conversationId, reference);
-        await send(settings.orderLookup.askDigitsText);
-        return true;
-      }
-      // The same answer whether it does not exist or belongs to someone else: no hint about other people's orders.
-      await send(settings.orderLookup.notFoundText);
-      return true;
-    }
-    const group = orderStatusGroup(order.statusSlug, order.statusLabel);
-    await send(renderOrderText(settings.orderLookup.texts[group], order));
-    return true;
+    return await replyWithStoreOrder(input, store, settings, reference);
   } catch (error) {
     console.error("Order inquiry failed", error);
+    return false;
+  }
+}
+
+/** The connected store of this workspace (Salla first), or null. */
+async function connectedStore(tenantId: string): Promise<StoreKey | null> {
+  for (const candidate of STORES) {
+    if (await readStoreTokens(tenantId, candidate)) return candidate;
+  }
+  return null;
+}
+
+async function botStepWaiting(conversationId: string): Promise<boolean> {
+  const conversation = await prisma.conversation.findUnique({ where: { id: conversationId }, select: { botWaitingNodeId: true } });
+  return Boolean(conversation?.botWaitingNodeId);
+}
+
+/** Looks up the order the customer named and answers with its status (only to the phone on the order, or after the 4-digit check). */
+async function replyWithStoreOrder(input: { tenantId: string; conversationId: string; phone: string }, store: StoreKey, settings: StoreSettings, reference: string): Promise<boolean> {
+  const send = (message: string) => sendBotText("whatsapp", { tenantId: input.tenantId, conversationId: input.conversationId, recipientId: input.phone, text: message, author: "الرد الآلي" });
+  const order = await findStoreOrderByReference(store, input.tenantId, reference);
+  const allowed = order && (!settings.orderLookup.requirePhoneMatch || samePhone(order.customerPhone, input.phone));
+  if (!order || !allowed) {
+    // From another phone: ask for the last 4 digits of the phone on the order. The question is the same
+    // whether the order exists or not, so it gives nothing away; the answer is what is checked.
+    if (settings.orderLookup.requirePhoneMatch && settings.orderLookup.verifyWithLastDigits) {
+      await setPendingVerification(input.tenantId, input.conversationId, reference);
+      await send(settings.orderLookup.askDigitsText);
+      return true;
+    }
+    // The same answer whether it does not exist or belongs to someone else: no hint about other people's orders.
+    await send(settings.orderLookup.notFoundText);
+    return true;
+  }
+  const group = orderStatusGroup(order.statusSlug, order.statusLabel);
+  await send(renderOrderText(settings.orderLookup.texts[group], order));
+  return true;
+}
+
+/**
+ * The bot's "تتبع الطلب" step for a workspace with a connected store: the status of the customer's latest
+ * store orders (found by this chat's phone, Salla), or else a request for the order number, which the next
+ * message answers. False when no store is connected (the step then falls back to the catalog's orders).
+ */
+export async function answerStoreOrderTracking(input: { tenantId: string; conversationId: string; phone: string }): Promise<boolean> {
+  try {
+    const store = await connectedStore(input.tenantId);
+    if (!store) return false;
+    const { settings } = await getStoreSettings(input.tenantId, store);
+    const send = (message: string) => sendBotText("whatsapp", { tenantId: input.tenantId, conversationId: input.conversationId, recipientId: input.phone, text: message, author: "الرد الآلي" });
+    const own = store === "salla" ? await sallaOrdersForCustomer(input.tenantId, input.phone) : null;
+    const orders = own?.ok ? own.orders.slice(0, 3) : [];
+    if (orders.length) {
+      await send(orders.map((order) => renderOrderText(settings.orderLookup.texts[orderStatusGroup(order.statusSlug, order.statusLabel)], order)).join("\n\n"));
+      return true;
+    }
+    await send(settings.orderLookup.askNumberText);
+    await setPendingVerification(input.tenantId, input.conversationId, AWAITING_NUMBER);
+    return true;
+  } catch (error) {
+    console.error("Store order tracking failed", error);
     return false;
   }
 }
@@ -692,13 +747,7 @@ async function answerPendingVerification(
   pending: { reference: string; attempts: number },
   digits: string
 ): Promise<boolean> {
-  let store: StoreKey | null = null;
-  for (const candidate of STORES) {
-    if (await readStoreTokens(input.tenantId, candidate)) {
-      store = candidate;
-      break;
-    }
-  }
+  const store = await connectedStore(input.tenantId);
   if (!store) {
     await clearPendingVerification(input.conversationId);
     return false;

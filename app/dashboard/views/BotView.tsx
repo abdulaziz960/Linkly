@@ -908,7 +908,7 @@ export default function BotView({ teams, employees }: { teams: Team[]; employees
                       rows={4}
                       required
                     />
-                    {nodeType === "تتبع الطلب" ? <small className="field-hint">{t("يرسل للعميل حالة طلباته (قيد التجهيز، تم الشحن، رقم الشحنة…). هذا النص يُرسل فقط إن لم يكن له أي طلب. تحدّث حالة الشحنة من «الكتالوج ← الطلبات».", "Sends the customer the status of their orders (preparing, shipped, tracking number…). This text is only sent when they have no orders. Update shipments from \"Catalog → Orders\".")}</small> : null}
+                    {nodeType === "تتبع الطلب" ? <small className="field-hint">{t("يرسل للعميل حالة طلباته (قيد التجهيز، تم الشحن، رقم الشحنة…). إذا كان متجرك في سلة مربوطًا: يرسل حالة طلباته من سلة، وإن لم يجدها بجواله يطلب رقم الطلب ويرد بحالته. هذا النص يُرسل فقط إن لم يكن له أي طلب ولا متجر مربوط.", "Sends the customer the status of their orders (preparing, shipped, tracking number…). With a connected Salla store it sends their Salla orders, or asks for the order number and replies with its status. This text is only sent when they have no orders and no store is connected.")}</small> : null}
                   </label>
                 ) : null}
 
