@@ -23,6 +23,9 @@ type TemplateComponentData = {
   // purpose as bodyExamples, required by Meta whenever the button URL has
   // a placeholder.
   buttonUrlExample?: string;
+  // Add the "إلغاء الاشتراك" quick reply. Off unless the user ticks it in the template editor:
+  // a template carries only the buttons the user chose.
+  unsubscribeButton?: boolean;
   // A media-card carousel template: the message body plus these cards (handles = Meta upload handles, one per card).
   carousel?: { cards: CarouselCardInput[]; handles: string[] };
 };
@@ -102,7 +105,7 @@ function textExample(text: string, overrides?: Record<string, string>) {
   };
 }
 
-/** The quick-reply every marketing template carries so a customer can leave with one tap (see lib/marketing-optout.ts). */
+/** Text of the optional opt-out quick reply; a customer's tap on it is handled by lib/marketing-optout.ts. */
 export const UNSUBSCRIBE_BUTTON_TEXT = "إلغاء الاشتراك";
 
 export function buildTemplateComponents(data: TemplateComponentData) {
@@ -167,8 +170,8 @@ export function buildTemplateComponents(data: TemplateComponentData) {
     }
     buttons.push(button);
   }
-  // Buttons are fixed in the approved template (they can't be added at send time), so the opt-out button is appended here, for marketing templates only.
-  if (String(data.category).toUpperCase() === "MARKETING" && !buttons.some((button) => button.text === UNSUBSCRIBE_BUTTON_TEXT)) {
+  // The opt-out quick reply is added only when the user asked for it (never by default).
+  if (data.unsubscribeButton === true && !buttons.some((button) => button.text === UNSUBSCRIBE_BUTTON_TEXT)) {
     buttons.push({ type: "QUICK_REPLY", text: UNSUBSCRIBE_BUTTON_TEXT });
   }
   if (buttons.length) components.push({ type: "BUTTONS", buttons });

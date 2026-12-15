@@ -42,6 +42,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     lastUsed?: string;
     bodyExamples?: Record<string, string>;
     buttonUrlExample?: string;
+    unsubscribeButton?: boolean;
   };
   const message = body.message?.trim();
 
@@ -94,7 +95,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       buttonPhone,
       buttonUrl,
       bodyExamples: body.bodyExamples,
-      buttonUrlExample: body.buttonUrlExample
+      buttonUrlExample: body.buttonUrlExample,
+      unsubscribeButton: body.unsubscribeButton === true
     });
 
     if (!metaResult.ok) return jsonError(metaResult.error);

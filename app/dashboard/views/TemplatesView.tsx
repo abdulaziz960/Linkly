@@ -34,6 +34,8 @@ type TemplateFormState = {
   editing: boolean;
   bodyExamples: Record<string, string>;
   buttonUrlExample: string;
+  /** Add an "إلغاء الاشتراك" quick reply (marketing only). Off by default; Linkly never adds it on its own. */
+  unsubscribeButton: boolean;
 };
 
 // A URL button ending in "{{1}}" is a dynamic per-send suffix - lets a
@@ -106,7 +108,8 @@ export default function TemplatesView({
       lastUsed: "-",
       editing: false,
       bodyExamples: {},
-      buttonUrlExample: ""
+      buttonUrlExample: "",
+      unsubscribeButton: false
     }),
     []
   );
@@ -252,7 +255,8 @@ export default function TemplatesView({
       lastUsed: template.lastUsed || "-",
       editing: true,
       bodyExamples: {},
-      buttonUrlExample: ""
+      buttonUrlExample: "",
+      unsubscribeButton: false
     });
     setFormOpen(true);
   }
@@ -309,7 +313,7 @@ export default function TemplatesView({
     const response = await fetch(form.editing ? `/api/templates/${encodeURIComponent(form.name)}` : "/api/templates", {
       method: form.editing ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...fields, headerMedia: previewMedia.startsWith("data:") ? "" : previewMedia, ...carouselBody })
+      body: JSON.stringify({ ...fields, unsubscribeButton: fields.unsubscribeButton && fields.category === "MARKETING" && !carouselMode, headerMedia: previewMedia.startsWith("data:") ? "" : previewMedia, ...carouselBody })
     }).catch(() => null);
     const payload = (await response?.json().catch(() => null)) as { ok: boolean; error?: string } | null;
 
@@ -810,6 +814,15 @@ export default function TemplatesView({
                       <small>{t("مثال يُستخدم لمراجعة Meta فقط، ما يصل للعملاء.", "Example used only for Meta's review — never sent to customers.")}</small>
                     </label>
                   ) : null}
+                  {form.category === "MARKETING" ? (
+                    <>
+                      <label className="check-row">
+                        <input type="checkbox" checked={form.unsubscribeButton} onChange={(event) => setForm((current) => ({ ...current, unsubscribeButton: event.target.checked }))} />
+                        <span>{t("أضف زر «إلغاء الاشتراك»", "Add an \"Unsubscribe\" button")}</span>
+                      </label>
+                      <small className="field-hint">{t("اختياري. لو ضغطه العميل يتوقف عن استلام رسائل الحملات.", "Optional. A customer who taps it stops receiving campaign messages.")}</small>
+                    </>
+                  ) : null}
                 </div>
                 ) : null}
 
@@ -993,6 +1006,7 @@ function TemplatePreview({ form, t, carouselCards }: { form: TemplateFormState; 
           <p>{form.message || t("اكتب محتوى القالب هنا", "Write the template content here")}</p>
           {form.footer ? <small>{form.footer}</small> : null}
           {form.buttonType !== "NONE" && form.buttonText ? <button type="button">{buttonIcon(form.buttonType)}{form.buttonText}</button> : null}
+          {form.unsubscribeButton && form.category === "MARKETING" && !carouselCards ? <button type="button">{ReplyArrowIcon}إلغاء الاشتراك</button> : null}
           <time>{now}</time>
         </div>
         {carouselCards ? (
