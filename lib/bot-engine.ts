@@ -525,11 +525,13 @@ async function executeFrom(
       continue;
     }
 
-    // "تتبع الطلب": the status of the customer's own orders; the step's text is what they get when they have none.
+    // "تتبع الطلب": the status of the customer's own orders (catalog, then the connected store); the step's text is what they get when they have none.
     if (node.type === TRACK_ORDER_NODE_TYPE && node.content.kind === "message") {
       const { buildCustomerTrackingReply } = await import("./order-tracking");
       const reply = await buildCustomerTrackingReply(ctx.tenantId, ctx.conversationId, "");
-      await sendBotText(channel, { ...ctx, text: reply ?? (node.content.text.trim() || "لا توجد طلبات سابقة لك في هذه المحادثة.") });
+      // No catalog order: a connected store (Salla...) answers with the customer's store orders, or asks for the order number.
+      const storeAnswered = !reply && channel === "whatsapp" && (await import("./store-engine").then(({ answerStoreOrderTracking }) => answerStoreOrderTracking({ tenantId: ctx.tenantId, conversationId: ctx.conversationId, phone: ctx.recipientId })));
+      if (!storeAnswered) await sendBotText(channel, { ...ctx, text: reply ?? (node.content.text.trim() || "لا توجد طلبات سابقة لك في هذه المحادثة.") });
       currentId = node.content.next;
       continue;
     }

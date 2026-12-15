@@ -327,4 +327,104 @@ describe("answering 'where is my order' in the chat", () => {
     const note = await prisma.message.findFirst({ where: { conversationId: "conv-intent2", sourceType: "system_order_intent" } });
     expect(note?.text).not.toContain("جاري التوصيل");
   });
+  it("answers an order number sent alone after the bot asked for it", async () => {
+    await connect("ten-num", "m-11");
+    const { saveStoreSettings, DEFAULT_STORE_SETTINGS } = await import("../lib/store-settings");
+    await saveStoreSettings("ten-num", "salla", { orderLookup: { enabled: true } });
+    mockSalla();
+    const { handleOrderInquiry } = await import("../lib/store-engine");
+    const ask = (text: string) => handleOrderInquiry({ tenantId: "ten-num", conversationId: "conv-num", phone: "966500000111", text });
+    const lastReply = () => String((sendBotText.mock.calls.at(-1)?.[1] as { text: string }).text);
+
+    expect(await ask("وين طلبي")).toBe(true);
+    expect(lastReply()).toBe(DEFAULT_STORE_SETTINGS.orderLookup.askNumberText);
+    expect(await ask("100245")).toBe(true);
+    expect(lastReply()).toContain("جاري التوصيل");
+    expect(lastReply()).toContain("TRK123");
+  });
+
+  it("answers an order number sent on its own, but not while a bot step waits for an answer", async () => {
+    await connect("ten-num2", "m-12");
+    const { saveStoreSettings } = await import("../lib/store-settings");
+    await saveStoreSettings("ten-num2", "salla", { orderLookup: { enabled: true } });
+    mockSalla();
+    const { prisma } = await import("../lib/prisma");
+    await prisma.customer.create({ data: { id: "cust-num2", name: "سارة", phone: "966500000111", initial: "س", tenantId: "ten-num2" } });
+    await prisma.conversation.create({ data: { id: "conv-num2", customerId: "cust-num2", channel: "whatsapp", lastMessage: "x", status: "unassigned", assignee: "بدون موظف", lastActivityAt: new Date().toISOString(), tenantId: "ten-num2" } });
+    const { handleOrderInquiry } = await import("../lib/store-engine");
+    const ask = (text: string) => handleOrderInquiry({ tenantId: "ten-num2", conversationId: "conv-num2", phone: "966500000111", text });
+
+    expect(await ask("#١٠٠٢٤٥")).toBe(true);
+    expect(String((sendBotText.mock.calls.at(-1)?.[1] as { text: string }).text)).toContain("جاري التوصيل");
+
+    sendBotText.mockClear();
+    await prisma.conversation.update({ where: { id: "conv-num2" }, data: { botWaitingNodeId: "node-ask-id" } });
+    expect(await ask("100245")).toBe(false);
+    expect(sendBotText).not.toHaveBeenCalled();
+    // A phone number alone is never taken for an order number.
+    await prisma.conversation.update({ where: { id: "conv-num2" }, data: { botWaitingNodeId: "" } });
+    expect(await ask("0500000111")).toBe(false);
+  });
+
+  it("a 4-digit order number after the bot asked for it is looked up, not taken for the phone digits", async () => {
+    await connect("ten-num3", "m-13");
+    const { saveStoreSettings } = await import("../lib/store-settings");
+    await saveStoreSettings("ten-num3", "salla", { orderLookup: { enabled: true } });
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: URL | string) => {
+      const href = String(url);
+      calls.push(href);
+      if (href.includes("/orders?reference_id=4521")) return new Response(JSON.stringify({ data: [order({ id: "9002", reference_id: "4521" })] }), { status: 200 });
+      if (href.includes("/orders/9002")) return new Response(JSON.stringify({ data: order({ id: "9002", reference_id: "4521" }) }), { status: 200 });
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }));
+    const { handleOrderInquiry } = await import("../lib/store-engine");
+    const ask = (text: string) => handleOrderInquiry({ tenantId: "ten-num3", conversationId: "conv-num3", phone: "966500000111", text });
+    expect(await ask("حالة الطلب")).toBe(true);
+    expect(await ask("4521")).toBe(true);
+    expect(calls.some((href) => href.includes("reference_id=4521"))).toBe(true);
+    expect(String((sendBotText.mock.calls.at(-1)?.[1] as { text: string }).text)).toContain("4521");
+  });
+
+  it("the bot's order-tracking step sends the customer's Salla orders found by their phone", async () => {
+    await connect("ten-step", "m-14");
+    vi.stubGlobal("fetch", vi.fn(async (url: URL | string) => {
+      const href = String(url);
+      if (href.includes("/orders?page=1")) return new Response(JSON.stringify({ data: [order(), order({ id: "9100", reference_id: "100900", customer: { mobile: "500000999", mobile_code: "+966" } })] }), { status: 200 });
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }));
+    const { answerStoreOrderTracking } = await import("../lib/store-engine");
+    expect(await answerStoreOrderTracking({ tenantId: "ten-step", conversationId: "conv-step", phone: "966500000111" })).toBe(true);
+    const reply = String((sendBotText.mock.calls.at(-1)?.[1] as { text: string }).text);
+    expect(reply).toContain("100245");
+    expect(reply).toContain("جاري التوصيل");
+    expect(reply).not.toContain("100900"); // someone else's order
+  });
+
+  it("the bot's order-tracking step asks for the number when it finds none, and answers it even with the lookup setting off", async () => {
+    await connect("ten-step2", "m-15");
+    mockSalla();
+    const { answerStoreOrderTracking, handleOrderInquiry } = await import("../lib/store-engine");
+    const { DEFAULT_STORE_SETTINGS } = await import("../lib/store-settings");
+    expect(await answerStoreOrderTracking({ tenantId: "ten-step2", conversationId: "conv-step2", phone: "966500000111" })).toBe(true);
+    expect(String((sendBotText.mock.calls.at(-1)?.[1] as { text: string }).text)).toBe(DEFAULT_STORE_SETTINGS.orderLookup.askNumberText);
+    expect(await handleOrderInquiry({ tenantId: "ten-step2", conversationId: "conv-step2", phone: "966500000111", text: "100245" })).toBe(true);
+    expect(String((sendBotText.mock.calls.at(-1)?.[1] as { text: string }).text)).toContain("TRK123");
+    // Without the bot having asked, the setting (off by default) keeps it quiet.
+    sendBotText.mockClear();
+    expect(await handleOrderInquiry({ tenantId: "ten-step2", conversationId: "conv-step2", phone: "966500000111", text: "100245" })).toBe(false);
+    expect(await answerStoreOrderTracking({ tenantId: "ten-no-store", conversationId: "c-x", phone: "966500000111" })).toBe(false);
+  });
+});
+
+describe("bareOrderReference", () => {
+  it("takes a message that is only an order number", async () => {
+    const { bareOrderReference } = await import("../lib/store-engine");
+    expect(bareOrderReference("230145")).toBe("230145");
+    expect(bareOrderReference(" #٢٣٠١٤٥ ")).toBe("230145");
+    expect(bareOrderReference("0500000111")).toBe("");
+    expect(bareOrderReference("966500000111")).toBe("");
+    expect(bareOrderReference("طلب 230145")).toBe("");
+    expect(bareOrderReference("12")).toBe("");
+  });
 });
