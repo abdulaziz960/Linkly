@@ -42,6 +42,7 @@ export async function POST(request: NextRequest) {
     buttonUrl?: string;
     bodyExamples?: Record<string, string>;
     buttonUrlExample?: string;
+    unsubscribeButton?: boolean;
     carousel?: unknown;
   };
   const name = body.name?.trim();
@@ -109,6 +110,7 @@ export async function POST(request: NextRequest) {
     buttonUrl,
     bodyExamples: body.bodyExamples,
     buttonUrlExample: body.buttonUrlExample,
+    unsubscribeButton: body.unsubscribeButton === true,
     ...(carousel ? { carousel } : {})
   });
 

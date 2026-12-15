@@ -22,9 +22,28 @@ describe("engagement buckets", () => {
 
 describe("unsubscribe button", () => {
   const data = { category: "MARKETING", language: "ar", headerType: "NONE", headerText: "", headerMediaHandle: "", message: "hi", footer: "", buttonType: "URL", buttonText: "افتح", buttonPhone: "", buttonUrl: "https://a.sa" };
-  it("is appended once to marketing templates", () => {
-    const buttons = (buildTemplateComponents(data).find((c) => c.type === "BUTTONS") as any).buttons;
-    expect(buttons.map((b: any) => b.text)).toEqual(["افتح", "إلغاء الاشتراك"]);
+  const buttonTexts = (components: Array<Record<string, unknown>>) =>
+    ((components.find((c) => c.type === "BUTTONS") as { buttons?: Array<{ text: string }> } | undefined)?.buttons || []).map((b) => b.text);
+
+  it("is never added to a marketing template on its own", () => {
+    expect(buttonTexts(buildTemplateComponents(data))).toEqual(["افتح"]);
+  });
+  it("leaves a marketing template with no buttons without a BUTTONS component", () => {
+    expect(buildTemplateComponents({ ...data, buttonType: "NONE", buttonText: "" }).some((c) => c.type === "BUTTONS")).toBe(false);
+  });
+  it("is not added when the user turned it off explicitly", () => {
+    expect(buttonTexts(buildTemplateComponents({ ...data, unsubscribeButton: false }))).toEqual(["افتح"]);
+  });
+  it("is added once, after the user's own button, when the user asks for it", () => {
+    const buttons = (buildTemplateComponents({ ...data, unsubscribeButton: true }).find((c) => c.type === "BUTTONS") as { buttons: unknown[] }).buttons;
+    expect(buttons).toEqual([
+      { type: "URL", text: "افتح", url: "https://a.sa" },
+      { type: "QUICK_REPLY", text: "إلغاء الاشتراك" }
+    ]);
+  });
+  it("is not duplicated when the user's own quick reply already says it", () => {
+    const components = buildTemplateComponents({ ...data, buttonType: "QUICK_REPLY", buttonText: "إلغاء الاشتراك", buttonUrl: "", unsubscribeButton: true });
+    expect(buttonTexts(components)).toEqual(["إلغاء الاشتراك"]);
   });
   it("is not added to utility templates", () => {
     expect(buildTemplateComponents({ ...data, category: "UTILITY", buttonType: "NONE" }).some((c) => c.type === "BUTTONS")).toBe(false);
