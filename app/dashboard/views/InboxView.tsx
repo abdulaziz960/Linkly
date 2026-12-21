@@ -12,7 +12,7 @@ import LeadStatusControl from "../components/LeadStatusControl";
 import CustomerCarOrders from "../components/CustomerCarOrders";
 import { usePlanAccess } from "../plan-access-context";
 import { JumpToLatest, MessageTicks, PendingAttachmentBar, RecordingBar, useAutoGrow, useChatScroll, type ActiveRecording } from "../components/chat-experience";
-import { byLongestWaiting, holdAttachment, isGroupedMessage, releaseAttachment, restoreFailedText, setAttachmentSending, settleAttachment, waitingSince, type ConversationDrafts, type HeldAttachments } from "../../../lib/chat-ui";
+import { byLongestWaiting, holdAttachment, isGroupedMessage, releaseAttachment, restoreFailedText, setAttachmentSending, setAttachmentUploaded, settleAttachment, waitingSince, type ConversationDrafts, type HeldAttachments } from "../../../lib/chat-ui";
 import { chatAttachmentTooLargeMessage, isChatAttachmentTooLarge } from "../../../lib/chat-attachment-limits";
 import { ChangeEvent, CSSProperties, Dispatch, Fragment, FormEvent, SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -115,7 +115,8 @@ type InboxViewProps = {
   onSend: (event: FormEvent<HTMLFormElement>, replyToMessageId?: string) => void | Promise<void>;
   isSending?: boolean;
   /** Resolves to false when the attachment did not go out. */
-  onSendAttachment: (attachment: MessageAttachment) => void | boolean | Promise<void | boolean>;
+  /** `onUploaded` hears how much of the file has gone up, from 0 to 1. */
+  onSendAttachment: (attachment: MessageAttachment, onUploaded?: (share: number) => void) => void | boolean | Promise<void | boolean>;
   /** What is typed and not sent yet, per conversation. */
   drafts?: ConversationDrafts;
   /** The message the open conversation's reply quotes, "" for none. */
@@ -850,7 +851,7 @@ export default function InboxView({
     setHeldAttachments((held) => setAttachmentSending(held, conversationId, attachment, true));
     let sent = false;
     try {
-      sent = (await onSendAttachment(attachment)) !== false;
+      sent = (await onSendAttachment(attachment, (share) => setHeldAttachments((held) => setAttachmentUploaded(held, conversationId, attachment, share)))) !== false;
     } finally {
       if (sent && openConversationId.current === conversationId) composerFocusRequest.current = true;
       setHeldAttachments((held) => settleAttachment(held, conversationId, attachment, sent));
@@ -1891,6 +1892,7 @@ export default function InboxView({
                 attachment={heldHere.attachment}
                 customer={activeConversation.customer}
                 busy={heldHere.sending}
+                uploaded={heldHere.uploaded}
                 blockedReason={isClosed ? t("المحادثة مغلقة. أعد فتحها للإرسال أو ألغِ المرفق.", "This conversation is closed. Reopen it to send, or cancel the attachment.") : activeConversation.windowExpired ? t("انتهت نافذة الرد (24 ساعة). لا يمكن إرسال المرفق الآن.", "The 24-hour reply window has ended. This attachment can't be sent now.") : undefined}
                 focusRequest={attachmentFocusRequest}
                 onSend={() => void sendPendingAttachment()}

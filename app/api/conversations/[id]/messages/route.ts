@@ -25,6 +25,8 @@ import { sendXDirectMessage, sendXPostReply, XApiError } from "../../../../../li
 import { resolveXPostReplyTarget } from "../../../../../lib/x-reply-target";
 import { jsonError, jsonOk } from "../../../_utils/json";
 import { firstChar } from "../../../../../lib/first-char";
+import { readMessageRequest } from "../../../../../lib/chat-attachment-upload";
+import { messageAttachmentPath } from "../../../../../lib/message-attachments";
 import { chatAttachmentMaxBytes, chatAttachmentMaxDataUrlLength, chatAttachmentTooLargeMessage, isChatAttachmentTooLarge } from "../../../../../lib/chat-attachment-limits";
 
 type RouteContext = {
@@ -403,7 +405,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   // A conversation handed over from another project of the same account is worked in its own workspace (lib/workspaces/acting.ts).
   const user = await actingUserForConversation(sessionUser, id);
 
-  const body = (await request.json()) as {
+  const read = await readMessageRequest<{
     direction?: string;
     text?: string;
     forceWindowExpired?: boolean;
@@ -414,7 +416,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     conversation?: ConversationSnapshot;
     replyToCommentId?: string;
     replyToMessageId?: string;
-  };
+  }>(request);
+  if (!read.ok) return jsonError(read.error, read.status);
+  const body = read.body;
   const attachment = body.attachment?.type && body.attachment.name && body.attachment.dataUrl
     ? body.attachment as AttachmentPayload & Required<Pick<AttachmentPayload, "type" | "name" | "dataUrl">>
     : undefined;
@@ -1216,7 +1220,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return created;
     });
 
-    return jsonOk(message);
+    // The file is already on the user's screen: answer with its address, not its megabytes.
+    return jsonOk({ ...message, attachmentUrl: message.attachmentUrl ? messageAttachmentPath(conversation.id, message.id) : "" });
   } catch (error) {
     console.error("Conversation message send failed", error);
     if (error instanceof Error && error.message === "INVALID_ATTACHMENT") {

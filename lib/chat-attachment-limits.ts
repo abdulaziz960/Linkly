@@ -13,6 +13,10 @@ const MB = 1024 * 1024;
 
 export const CHAT_ATTACHMENT_MAX_BYTES = 20 * MB;
 
+/** A file sent as multipart/form-data: the message as JSON in one field, the file's raw bytes in the other. */
+export const CHAT_ATTACHMENT_PAYLOAD_FIELD = "payload";
+export const CHAT_ATTACHMENT_FILE_FIELD = "file";
+
 const MAX_BYTES_BY_TYPE: Record<ChatAttachmentType, number> = {
   image: 5 * MB,
   audio: 16 * MB,
