@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   byLongestWaiting, clearSentDraft, draftFor, waitingSince, holdAttachment, isGroupedMessage, keepNewestOnResize, releaseAttachment, restoreFailedText,
-  scrollAfterChange, setAttachmentSending, setDraft, settleAttachment, type HeldAttachments
+  scrollAfterChange, setAttachmentSending, setAttachmentUploaded, attachmentSendingLabel, setDraft, settleAttachment, type HeldAttachments
 } from "../lib/chat-ui";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 20, 9, 0) + minutes * 60_000).toISOString();
@@ -219,5 +219,31 @@ describe("grouping messages from the same side", () => {
     expect(isGroupedMessage({ ...base, source: { type: "system_assignment" } }, { ...base, createdAt: at(1) })).toBe(false);
     expect(isGroupedMessage(base, { ...base, createdAt: "" })).toBe(false);
     expect(isGroupedMessage(undefined, base)).toBe(false);
+  });
+});
+
+describe("upload progress of a waiting attachment", () => {
+  const file = { name: "a.pdf" };
+  const t = (ar: string) => ar;
+
+  it("is recorded only while that file is on its way, and never goes back", () => {
+    let held = holdAttachment({}, "c1", file);
+    expect(setAttachmentUploaded(held, "c1", file, .5)).toBe(held);
+    held = setAttachmentSending(held, "c1", file, true);
+    held = setAttachmentUploaded(held, "c1", file, .45);
+    expect(held.c1.uploaded).toBe(.45);
+    expect(setAttachmentUploaded(held, "c1", file, .3)).toBe(held);
+    expect(setAttachmentUploaded(held, "c1", { name: "other.pdf" }, .9)).toBe(held);
+    held = setAttachmentUploaded(held, "c1", file, 2);
+    expect(held.c1.uploaded).toBe(1);
+    // A failed send puts the card back with no progress left on it.
+    held = settleAttachment(held, "c1", file, false);
+    expect(held.c1).toEqual({ attachment: file, sending: false });
+  });
+
+  it("says uploading with a percentage, then sending to WhatsApp", () => {
+    expect(attachmentSendingLabel(undefined, t)).toBe("جارٍ الإرسال...");
+    expect(attachmentSendingLabel(.456, t)).toBe("جارٍ الرفع 45٪");
+    expect(attachmentSendingLabel(1, t)).toBe("جارٍ الإرسال لواتساب...");
   });
 });

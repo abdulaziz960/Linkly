@@ -9,6 +9,7 @@ import { confirmDialog, notify } from "../../lib/ui-dialogs";
 import { useConversationDrafts } from "./components/chat-experience";
 import type { HeldAttachments } from "../../lib/chat-ui";
 import { chatAttachmentTooLargeMessage } from "../../lib/chat-attachment-limits";
+import { attachmentFormData, dataUrlToBlob, postWithUploadProgress } from "./attachment-upload";
 import { FormEvent, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -1494,35 +1495,37 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
   }
 
   /** Returns false when the attachment did not go out, so the composer keeps it for another try. */
-  async function handleSendAttachment(attachment: MessageAttachment) {
+  async function handleSendAttachment(attachment: MessageAttachment, onUploaded?: (share: number) => void) {
     if (!activeConversation.id) return false;
     if (activeConversation.windowExpired || activeConversation.status === "closed") return false;
 
-    // A large file on a slow phone connection takes a while, but a request that never answers must not leave the
-    // card on "Sending..." for good: give up, and the card comes back for another try.
-    const abortUpload = new AbortController();
-    const timeoutId = window.setTimeout(() => abortUpload.abort(), ATTACHMENT_SEND_TIMEOUT_MS);
-    const response = await fetch(`/api/conversations/${activeConversation.id}/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: abortUpload.signal,
-      body: JSON.stringify({
+    const file = dataUrlToBlob(attachment.url);
+    if (!file) {
+      notify(t("ملف المرفق غير صالح", "The attachment file is not valid"), "error");
+      return false;
+    }
+    // The file goes up as raw bytes (a quarter smaller than base64), and the card shows how much has gone.
+    // A request that never answers must not leave the card on "Sending..." for good: after the timeout the card
+    // comes back for another try.
+    const result = await postWithUploadProgress(
+      `/api/conversations/${activeConversation.id}/messages`,
+      attachmentFormData({
         direction: "out",
         text: "",
-        attachment: {
-          type: attachment.type,
-          name: attachment.name,
-          dataUrl: attachment.url,
-          mimeType: attachment.mimeType
-        },
+        attachment: { type: attachment.type, name: attachment.name, mimeType: attachment.mimeType },
         conversation: activeConversationSnapshot
-      })
-    }).catch(() => null).finally(() => window.clearTimeout(timeoutId));
+      }, file, attachment.name),
+      (share) => onUploaded?.(share),
+      ATTACHMENT_SEND_TIMEOUT_MS
+    );
 
-    if (!response?.ok) {
+    if (result.status < 200 || result.status >= 300) {
+      const apiError = (result.body as { error?: string } | null)?.error;
       // Cloud Run answers an oversized request itself, without the JSON error the route gives.
-      const fallback = response?.status === 413 ? chatAttachmentTooLargeMessage(attachment.type, language) : undefined;
-      notify(response ? (fallback && !response.headers.get("content-type")?.includes("json") ? fallback : await readApiError(response, language)) : t("تعذر إرسال المرفق. تحقق من اتصالك وحاول مجددًا.", "Couldn't send the attachment. Check your connection and try again."), "error");
+      const message = apiError
+        || (result.status === 413 ? chatAttachmentTooLargeMessage(attachment.type, language) : "")
+        || (result.status === 0 ? t("تعذر إرسال المرفق. تحقق من اتصالك وحاول مجددًا.", "Couldn't send the attachment. Check your connection and try again.") : t("تعذر تنفيذ العملية", "Could not complete the operation"));
+      notify(message, "error");
       return false;
     }
 

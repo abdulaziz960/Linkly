@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { clearSentDraft, draftFor, keepNewestOnResize, scrollAfterChange, setDraft, type ConversationDrafts, type DraftMode } from "../../../lib/chat-ui";
+import { attachmentSendingLabel, clearSentDraft, draftFor, keepNewestOnResize, scrollAfterChange, setDraft, type ConversationDrafts, type DraftMode } from "../../../lib/chat-ui";
 import type { MessageAttachment } from "../types";
 
 type Translate = (ar: string, en: string) => string;
@@ -107,10 +107,12 @@ export function MessageTicks({ status, t }: { status?: string; t: Translate }) {
 }
 
 /** A picked file or a finished recording, shown for review before it goes to the customer. */
-export function PendingAttachmentBar({ attachment, customer, busy, blockedReason, focusRequest, onSend, onCancel, t }: {
+export function PendingAttachmentBar({ attachment, customer, busy, uploaded, blockedReason, focusRequest, onSend, onCancel, t }: {
   attachment: MessageAttachment;
   customer: string;
   busy: boolean;
+  /** How much of the file has gone up while it is on its way, from 0 to 1. */
+  uploaded?: number;
   /** Why it cannot go out now. It can still be cancelled. */
   blockedReason?: string;
   /** Holds the attachment that was just added here. Coming back to a waiting one must not move the focus. */
@@ -144,10 +146,18 @@ export function PendingAttachmentBar({ attachment, customer, busy, blockedReason
           <b dir="auto">{attachment.name}</b>
         )}
         <small>{blockedReason || t(`سيُرسل إلى ${customer}`, `Will be sent to ${customer}`)}</small>
+        {busy && uploaded !== undefined ? (
+          <progress
+            className="composer-attachment-progress"
+            max={1}
+            value={Math.min(uploaded, 1)}
+            aria-label={attachmentSendingLabel(uploaded, t)}
+          />
+        ) : null}
       </div>
       <div className="composer-attachment-actions">
         <button ref={sendRef} type="button" className="btn primary" disabled={busy || Boolean(blockedReason)} aria-busy={busy} onClick={onSend}>
-          {busy ? t("جارٍ الإرسال...", "Sending...") : t("إرسال المرفق", "Send attachment")}
+          {busy ? attachmentSendingLabel(uploaded, t) : t("إرسال المرفق", "Send attachment")}
         </button>
         <button type="button" className="btn soft" disabled={busy} onClick={onCancel}>{t("إلغاء", "Cancel")}</button>
       </div>

@@ -27,8 +27,12 @@ export function clearSentDraft(drafts: ConversationDrafts, conversationId: strin
   return Object.keys(change).length ? setDraft(drafts, conversationId, change) : drafts;
 }
 
-/** A picked file or a recording waiting for review, and whether it is on its way. One per conversation. */
-export type HeldAttachment<A> = { attachment: A; sending: boolean };
+/**
+ * A picked file or a recording waiting for review, and whether it is on its way. One per conversation.
+ * `uploaded` is the share of the file the server has received while it is sending, from 0 to 1; at 1 the server is
+ * passing it on to WhatsApp.
+ */
+export type HeldAttachment<A> = { attachment: A; sending: boolean; uploaded?: number };
 export type HeldAttachments<A> = Record<string, HeldAttachment<A>>;
 
 export function holdAttachment<A>(held: HeldAttachments<A>, conversationId: string, attachment: A): HeldAttachments<A> {
@@ -40,6 +44,23 @@ export function holdAttachment<A>(held: HeldAttachments<A>, conversationId: stri
 export function setAttachmentSending<A>(held: HeldAttachments<A>, conversationId: string, attachment: A, sending: boolean): HeldAttachments<A> {
   if (held[conversationId]?.attachment !== attachment) return held;
   return { ...held, [conversationId]: { attachment, sending } };
+}
+
+/** Changes nothing unless `attachment` is the one waiting there and on its way. Never goes back. */
+export function setAttachmentUploaded<A>(held: HeldAttachments<A>, conversationId: string, attachment: A, uploaded: number): HeldAttachments<A> {
+  const current = held[conversationId];
+  if (current?.attachment !== attachment || !current.sending) return held;
+  const share = Math.min(1, Math.max(current.uploaded ?? 0, uploaded));
+  if (share === current.uploaded) return held;
+  return { ...held, [conversationId]: { ...current, uploaded: share } };
+}
+
+/** What the send button says while the file is on its way. */
+export function attachmentSendingLabel(uploaded: number | undefined, t: (ar: string, en: string) => string): string {
+  if (uploaded === undefined) return t("جارٍ الإرسال...", "Sending...");
+  if (uploaded >= 1) return t("جارٍ الإرسال لواتساب...", "Sending to WhatsApp...");
+  const percent = Math.floor(uploaded * 100);
+  return t(`جارٍ الرفع ${percent}٪`, `Uploading ${percent}%`);
 }
 
 /** Removes `attachment` once it is sent or cancelled. A newer one, or another conversation's, stays. */
