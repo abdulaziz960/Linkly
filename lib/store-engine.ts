@@ -1,15 +1,17 @@
 import { createHash, randomUUID } from "crypto";
+import { Prisma } from "@prisma/client";
 import { sendBotText } from "./bot-engine";
 import { sendWhatsAppTemplate } from "./campaign-engine";
 import { prisma } from "./prisma";
 import { INTENT_NOTE_LABEL, INTENT_TAGS, detectOrderIntent, type OrderIntent } from "./order-intent";
 import { formatMessageTime } from "./time";
-import { fetchSallaOrder, findSallaOrderByReference, listSallaStatuses, sallaOrdersForCustomer, parseSallaWebhook, type SallaMessage, type StoreCart, type StoreEvent, type StoreOrder, sallaOrderTrackingUrl } from "./salla";
+import { fetchSallaOrder, findSallaOrderByReference, listSallaOrders, listSallaStatuses, sallaOrdersForCustomer, parseSallaWebhook, type SallaMessage, type StoreCart, type StoreEvent, type StoreOrder, sallaOrderTrackingUrl } from "./salla";
 import { isWhatsAppReplyWindowExpired, sendWhatsAppTextMessage } from "./whatsapp-send";
 import { whatsappThreadIds } from "./whatsapp-inbox";
 import { createZidCoupon, fetchZidCart, fetchZidOrder, findZidOrderByReference, parseZidWebhook, uniqueCouponCode } from "./zid";
 import { findShopifyOrderByReference, parseShopifyWebhook } from "./shopify";
-import { disconnectStore, disconnectMerchant, findTenantByMerchant, readStoreTokens } from "./store-connections";
+import { disconnectStore, disconnectMerchant, findTenantByMerchant, listConnectedTenants, readStoreTokens } from "./store-connections";
+import { isDemoTenant } from "./demo-mode";
 import { STORES, getStoreSettings, type OrderEvent, type StatusGroup, type StoreKey, type StoreSettings } from "./store-settings";
 
 /**
@@ -43,6 +45,15 @@ function ensureTables() {
       reference TEXT NOT NULL,
       attempts INTEGER NOT NULL DEFAULT 0,
       expires_at TEXT NOT NULL
+    )`);
+    // The last Salla status Linkly saw for each order, and the one the customer was last told about (or deliberately not).
+    await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS salla_order_status (
+      tenant_id TEXT NOT NULL,
+      order_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      notified TEXT NOT NULL DEFAULT '',
+      changed_at TEXT NOT NULL,
+      PRIMARY KEY (tenant_id, order_id)
     )`);
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS store_cart_reminders (
       id TEXT PRIMARY KEY,
@@ -309,31 +320,154 @@ async function lastFailure(tenantId: string, kind: string): Promise<string> {
  * them itself: with this status's "Order notifications" template when one is set, else the way Salla's own messages go
  * (plain text inside WhatsApp's 24 hours, the Salla messages template after). Never throws.
  */
-export async function notifyStatusChangedFromLinkly(tenantId: string, orderId: string, slug: string): Promise<StatusMessageOutcome> {
+/** Tells the customer an order's new status: this status's "Order notifications" template when set, else Salla's message route. */
+async function messageStatusChange(tenantId: string, order: StoreOrder, settings: StoreSettings): Promise<StatusMessageOutcome> {
   const outcome = (result: string, failure = ""): StatusMessageOutcome => ({ result, reason: statusMessageReason(result, failure) });
+  if (!order.customerPhone) return outcome("no-phone");
+  const notification = NOTIFICATION_FOR_GROUP[orderStatusGroup(order.statusSlug, order.statusLabel)];
+  const own = notification ? settings.orderNotifications[notification] : null;
+  if (notification && own?.enabled && own.template) {
+    const result = await sendOrderNotification(tenantId, "salla", notification, order, settings);
+    return outcome(result, result === "failed" ? await lastFailure(tenantId, "notify") : "");
+  }
+  const result = await sendSallaMessage(tenantId, { phones: [order.customerPhone], content: statusChangeText(order), kind: "order.status.updated", entity: `order:${order.id}` }, settings);
+  return outcome(result, result === "failed" ? await lastFailure(tenantId, "salla-order") : "");
+}
+
+/** Remembers that the customer was told about (or deliberately not messaged for) this status, so the status sync leaves it. */
+async function rememberStatusMessaged(tenantId: string, orderId: string, status: string): Promise<void> {
+  await ensureTables();
+  const stamp = new Date().toISOString();
+  await prisma.$executeRaw`INSERT INTO salla_order_status (tenant_id, order_id, status, notified, changed_at) VALUES (${tenantId}, ${orderId}, ${status}, ${status}, ${stamp}) ON CONFLICT (tenant_id, order_id) DO UPDATE SET status = ${status}, notified = ${status}, changed_at = ${stamp}`;
+}
+
+/**
+ * The team changed a Salla order's status from Linkly (through Salla's API). Salla sends the customer no message for a
+ * change an app makes, so Linkly tells them itself, right away. Never throws.
+ */
+export async function notifyStatusChangedFromLinkly(tenantId: string, orderId: string, slug: string): Promise<StatusMessageOutcome> {
   try {
     const fetched = await fetchSallaOrder(tenantId, orderId);
-    if (!fetched) return outcome("no-order");
-    if (!fetched.customerPhone) return outcome("no-phone");
+    if (!fetched) return { result: "no-order", reason: statusMessageReason("no-order") };
     let order = fetched;
     // Salla may still answer with the status from before the change: name the one that was set.
     if (slug && order.statusSlug !== slug) {
       const label = (await listSallaStatuses(tenantId).catch(() => [])).find((status) => status.slug === slug)?.label ?? slug;
       order = { ...order, statusSlug: slug, statusLabel: label };
     }
+    // When Salla still showed the old status, the sync reads the new one later and would message again: remember both.
+    await rememberStatusMessaged(tenantId, order.id, order === fetched ? sallaStatusKey(order) : `slug:${slug}`);
     const { settings } = await getStoreSettings(tenantId, "salla");
-    const notification = NOTIFICATION_FOR_GROUP[orderStatusGroup(order.statusSlug, order.statusLabel)];
-    const own = notification ? settings.orderNotifications[notification] : null;
-    if (notification && own?.enabled && own.template) {
-      const result = await sendOrderNotification(tenantId, "salla", notification, order, settings);
-      return outcome(result, result === "failed" ? await lastFailure(tenantId, "notify") : "");
-    }
-    const result = await sendSallaMessage(tenantId, { phones: [order.customerPhone], content: statusChangeText(order), kind: "order.status.updated", entity: `order:${order.id}` }, settings);
-    return outcome(result, result === "failed" ? await lastFailure(tenantId, "salla-order") : "");
+    return await messageStatusChange(tenantId, order, settings);
   } catch (error) {
     console.error("Status change message failed", error);
-    return outcome("error");
+    return { result: "error", reason: statusMessageReason("error") };
   }
+}
+
+// ---------- Salla status sync ----------
+
+/**
+ * Salla tells an app nothing when the merchant changes a status in Salla's dashboard unless the app is subscribed to
+ * order events, and its own WhatsApp text goes out only for statuses that have one. So the cron reads each store's
+ * latest orders and messages the customer about a status that changed. A change waits this long first: if Salla sends
+ * its own message for it in the meantime (it arrives within a minute or two), Linkly sends nothing.
+ */
+export const SALLA_STATUS_SETTLE_MS = 3 * 60_000;
+const SALLA_SYNC_ORDERS = 30;
+
+/** What makes two statuses different: the status id, else slug and name (sub-statuses can share a slug). */
+export function sallaStatusKey(order: Pick<StoreOrder, "statusSlug" | "statusLabel" | "statusId">): string {
+  return order.statusId ? `id:${order.statusId}` : `${order.statusSlug}:${order.statusLabel}`;
+}
+
+/** Linkly delivered a message to this number (Salla's own text, or an order notification) since `since`. */
+async function customerMessagedSince(tenantId: string, phone: string, since: string): Promise<boolean> {
+  if (!phone) return false;
+  await ensureTables();
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM store_event_log WHERE tenant_id = ${tenantId} AND store = 'salla' AND kind IN ('salla-order', 'notify') AND phone = ${phone} AND ok = 1 AND created_at >= ${since} LIMIT 1`;
+  return rows.length > 0;
+}
+
+function statusMessagesOn(settings: StoreSettings): boolean {
+  return settings.sallaMessages.enabled || Object.values(settings.orderNotifications).some((item) => item.enabled && item.template);
+}
+
+/**
+ * Records the status Salla shows for an order. `previous` is the stored one (undefined: never seen). A first sight is the
+ * starting point, except when Salla's status event says it just changed: then it waits to be messaged like any change.
+ */
+async function noteSallaStatus(tenantId: string, order: StoreOrder, previous: string | undefined, stamp: string, firstSightIsChange: boolean): Promise<void> {
+  const key = sallaStatusKey(order);
+  if (previous === undefined) {
+    const notified = firstSightIsChange ? "" : key;
+    await prisma.$executeRaw`INSERT INTO salla_order_status (tenant_id, order_id, status, notified, changed_at) VALUES (${tenantId}, ${order.id}, ${key}, ${notified}, ${stamp}) ON CONFLICT (tenant_id, order_id) DO NOTHING`;
+  } else if (previous === `slug:${order.statusSlug}`) {
+    // Set from Linkly while Salla still showed the old status: this is that status, and the customer was told.
+    await prisma.$executeRaw`UPDATE salla_order_status SET status = ${key}, notified = ${key} WHERE tenant_id = ${tenantId} AND order_id = ${order.id}`;
+  } else if (previous !== key) {
+    await prisma.$executeRaw`UPDATE salla_order_status SET status = ${key}, changed_at = ${stamp} WHERE tenant_id = ${tenantId} AND order_id = ${order.id}`;
+  }
+}
+
+/** Salla's order.status.updated event: the change is recorded and messaged by the next sync once settled (so Salla's own text can win). */
+async function queueSallaStatusChange(tenantId: string, order: StoreOrder): Promise<string> {
+  if (!order.id || !(order.statusId || order.statusSlug)) return "no-status";
+  await ensureTables();
+  const rows = await prisma.$queryRaw<Array<{ status: string }>>`SELECT status FROM salla_order_status WHERE tenant_id = ${tenantId} AND order_id = ${order.id} LIMIT 1`;
+  await noteSallaStatus(tenantId, order, rows[0]?.status, new Date().toISOString(), true);
+  return "queued";
+}
+
+/** One store: records status changes seen in its latest orders and messages the customers whose change has settled. Returns messages sent. */
+export async function syncSallaOrderStatuses(tenantId: string, now = new Date()): Promise<number> {
+  const { settings } = await getStoreSettings(tenantId, "salla");
+  if (!statusMessagesOn(settings)) return 0;
+  const listed = await listSallaOrders(tenantId, 1, SALLA_SYNC_ORDERS);
+  if (!listed.ok) return 0;
+  await ensureTables();
+  const stamp = now.toISOString();
+  const orders = listed.orders.filter((order) => order.id && (order.statusId || order.statusSlug));
+  if (orders.length) {
+    const known = await prisma.$queryRaw<Array<{ order_id: string; status: string }>>`SELECT order_id, status FROM salla_order_status WHERE tenant_id = ${tenantId} AND order_id IN (${Prisma.join(orders.map((order) => order.id))})`;
+    const seen = new Map(known.map((row) => [row.order_id, row.status]));
+    for (const order of orders) await noteSallaStatus(tenantId, order, seen.get(order.id), stamp, false);
+  }
+
+  const settled = new Date(now.getTime() - SALLA_STATUS_SETTLE_MS).toISOString();
+  const due = await prisma.$queryRaw<Array<{ order_id: string; status: string; changed_at: string }>>`SELECT order_id, status, changed_at FROM salla_order_status WHERE tenant_id = ${tenantId} AND status <> notified AND changed_at <= ${settled} ORDER BY changed_at ASC LIMIT 10`;
+  let sent = 0;
+  for (const row of due) {
+    // Marked first: a send that throws must not repeat on every run.
+    await prisma.$executeRaw`UPDATE salla_order_status SET notified = ${row.status} WHERE tenant_id = ${tenantId} AND order_id = ${row.order_id}`;
+    const order = await fetchSallaOrder(tenantId, row.order_id);
+    // Changed again since: the next run sees the new status.
+    if (!order || sallaStatusKey(order) !== row.status) continue;
+    const salla = new Date(new Date(row.changed_at).getTime() - SALLA_STATUS_SETTLE_MS).toISOString();
+    if (await customerMessagedSince(tenantId, order.customerPhone, salla)) continue;
+    const result = await messageStatusChange(tenantId, order, settings);
+    if (result.result === "sent") sent += 1;
+  }
+  return sent;
+}
+
+/** The cron step: every connected Salla store, within a time budget. Never throws. */
+export async function syncAllSallaOrderStatuses(deadlineAt: number): Promise<number> {
+  let sent = 0;
+  try {
+    for (const tenantId of await listConnectedTenants("salla", 100)) {
+      if (Date.now() > deadlineAt) break;
+      if (await isDemoTenant(tenantId)) continue;
+      try {
+        sent += await syncSallaOrderStatuses(tenantId);
+      } catch (error) {
+        console.error("Salla status sync failed", tenantId, error);
+      }
+    }
+  } catch (error) {
+    console.error("Salla status sync failed", error);
+  }
+  return sent;
 }
 
 export type WebhookOutcome = { handled: boolean; status: number; detail?: string };
@@ -351,7 +485,8 @@ export async function applyStoreEvent(tenantId: string, store: StoreKey, event: 
     if (event.type === "order.status.updated") {
       const group = orderStatusGroup(event.order.statusSlug, event.order.statusLabel);
       const notification = NOTIFICATION_FOR_GROUP[group];
-      if (store === "salla" && (await sallaAlreadySends(tenantId, "order", settings))) return "salla-sends";
+      // Salla: one path for every status change, whether seen by this event or by the sync, so a change is messaged once.
+      if (store === "salla") return statusMessagesOn(settings) ? queueSallaStatusChange(tenantId, event.order) : "off";
       return notification ? sendOrderNotification(tenantId, store, notification, event.order, settings) : "no-notification";
     }
     if (event.type === "abandoned.cart") {

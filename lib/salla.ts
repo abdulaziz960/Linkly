@@ -29,6 +29,11 @@ export type StoreOrder = {
   reference: string;
   statusSlug: string;
   statusLabel: string;
+  /**
+   * Salla: the id of the exact status, sub-status included. Statuses under one main status (e.g. "delivering" and
+   * "delivered" under "completed") can share its slug, so only the id tells them apart.
+   */
+  statusId?: string;
   customerName: string;
   customerPhone: string;
   total: number;
@@ -87,6 +92,8 @@ export function normalizeSallaOrder(raw: unknown): StoreOrder | null {
   const id = str(order.id);
   if (!id) return null;
   const status = obj(order.status);
+  // A store's own (sub-)status sits in "customized": its name is what the merchant and customer see.
+  const customized = obj(status.customized);
   const customer = obj(order.customer);
   const total = obj(order.total);
   const shipments = Array.isArray(order.shipments) ? obj(order.shipments[0]) : {};
@@ -98,7 +105,8 @@ export function normalizeSallaOrder(raw: unknown): StoreOrder | null {
     id,
     reference: str(order.reference_id) || id,
     statusSlug: str(status.slug) || str(status.name).toLowerCase(),
-    statusLabel: str(status.name) || str(status.slug),
+    statusLabel: str(customized.name) || str(status.name) || str(status.slug),
+    statusId: str(customized.id) || str(status.id),
     customerName: name,
     customerPhone: storePhone(customer.mobile_code, customer.mobile),
     total: num(total.amount) || num(order.amount) || num(order.total),
