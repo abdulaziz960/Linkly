@@ -19,7 +19,7 @@ import { processWebhookRetries } from "../../../../lib/webhooks";
 import { ensureEmailPromotionsSchema } from "../../../../lib/email-promotions-schema";
 import { activateDueEmailCampaigns, processEmailCampaignBatch } from "../../../../lib/email-promotions";
 import { runCustomerCare } from "../../../../lib/customer-care";
-import { processStoreCartReminders, tenantsWithDueCartReminders } from "../../../../lib/store-engine";
+import { processStoreCartReminders, syncAllSallaOrderStatuses, tenantsWithDueCartReminders } from "../../../../lib/store-engine";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -114,6 +114,9 @@ export async function GET(request: NextRequest) {
     console.error("Store cart reminders failed", error);
   }
 
+  // Salla statuses changed in Salla's own dashboard: Salla tells Linkly nothing, so read them and message the customer.
+  const sallaStatusMessages = await syncAllSallaOrderStatuses(Date.now() + 10_000);
+
   const xResults = await Promise.allSettled(xTenantIds.map(async (tenantId) => {
     const settings = await getIntegrationSettings("x", tenantId);
     return syncXTenant(settings);
@@ -201,5 +204,5 @@ export async function GET(request: NextRequest) {
     return null;
   });
 
-  return NextResponse.json({ ok: true, stuckRecipients, storeCartRemindersSent, zidProducts, orderPayments, tenantsProcessed: tenantIds.length, xTenantsProcessed: xTenantIds.length, xSynced, paymentsReconciled, ownersSynced, shopifyBilling, autoRenewals, trialReminders, trialFollowUps, renewalReminders, lowBalanceAlerts, reengagementReminders, visitReminders, escalations, productFeeds, webhookRetries, openerTemplates, customerCare });
+  return NextResponse.json({ ok: true, stuckRecipients, storeCartRemindersSent, sallaStatusMessages, zidProducts, orderPayments, tenantsProcessed: tenantIds.length, xTenantsProcessed: xTenantIds.length, xSynced, paymentsReconciled, ownersSynced, shopifyBilling, autoRenewals, trialReminders, trialFollowUps, renewalReminders, lowBalanceAlerts, reengagementReminders, visitReminders, escalations, productFeeds, webhookRetries, openerTemplates, customerCare });
 }

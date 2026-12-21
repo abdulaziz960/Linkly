@@ -19,6 +19,6 @@ describe("Salla communication messages", () => {
   });
 
   it("is on by default with no template", () => {
-    expect(normalizeStoreSettings({}).sallaMessages).toEqual({ enabled: true, template: "" });
+    expect(normalizeStoreSettings({}).sallaMessages).toEqual({ enabled: true, template: "", statusNow: false });
   });
 });

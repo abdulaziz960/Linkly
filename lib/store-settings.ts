@@ -72,6 +72,11 @@ export type StoreSettings = {
     enabled: boolean;
     /** Approved template with one variable {{1}}, used outside WhatsApp's 24h window. */
     template: string;
+    /**
+     * Linkly messages every status change the moment Salla reports it, instead of first waiting to see whether Salla
+     * sends its own text. For stores that removed the texts from Salla's order statuses.
+     */
+    statusNow: boolean;
   };
   /** Most store messages per day across all events. 0 = no cap. */
   dailyCap: number;
@@ -121,7 +126,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     templates: ["", "", ""],
     skipIfOrderedDays: 7
   },
-  sallaMessages: { enabled: true, template: "" },
+  sallaMessages: { enabled: true, template: "", statusNow: false },
   dailyCap: 0,
   checkout: { enabled: false, shippingMethodId: 0, paymentMethodId: 0, linkValidHours: 24 }
 };
@@ -235,7 +240,8 @@ export function normalizeStoreSettings(input: unknown): StoreSettings {
     },
     sallaMessages: {
       enabled: typeof sallaSource.enabled === "boolean" ? sallaSource.enabled : defaults.sallaMessages.enabled,
-      template: templateName(sallaSource.template)
+      template: templateName(sallaSource.template),
+      statusNow: sallaSource.statusNow === true
     },
     dailyCap: clampInt(source.dailyCap, 0, 100_000, defaults.dailyCap),
     checkout: {

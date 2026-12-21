@@ -59,6 +59,11 @@ describe("pure helpers", () => {
     expect(orderStatusGroup("completed", "تم التنفيذ")).toBe("other");
     expect(orderStatusGroup("canceled", "ملغي")).toBe("cancelled");
     expect(orderStatusGroup("weird", "شيء آخر")).toBe("other");
+    // Salla's sub-statuses under "تم التنفيذ" share its slug "completed": their name decides.
+    expect(orderStatusGroup("completed", "جاري التوصيل")).toBe("shipped");
+    expect(orderStatusGroup("completed", "جاهز للاستلام من الفرع")).toBe("other");
+    expect(orderStatusGroup("completed", "تم الاستلام من الفرع")).toBe("delivered");
+    expect(orderStatusGroup("completed", "ملغي")).toBe("cancelled");
   });
 
   it("finds an order number and tells a question from small talk", async () => {
@@ -133,20 +138,17 @@ async function connect(tenantId: string, merchantId: string) {
 }
 
 describe("order notifications and cart reminders", () => {
-  it("sends the notification for a status change once, with the order's variables", async () => {
+  it("queues a Salla status change for the status sync instead of sending at once", async () => {
     await connect("ten-notify", "m-1");
     const { saveStoreSettings } = await import("../lib/store-settings");
     await saveStoreSettings("ten-notify", "salla", { orderNotifications: { shipped: { enabled: true, template: "order_shipped" }, created: { enabled: false, template: "" } } });
     const { handleSallaWebhook } = await import("../lib/store-engine");
 
+    // Salla's own text may follow within a minute: the sync sends Linkly's after the change settles (tests/salla-status-sync).
     const body = { event: "order.status.updated", merchant: "m-1", data: order() };
-    expect(await handleSallaWebhook(body)).toMatchObject({ handled: true, detail: "sent" });
-    expect(sendTemplate).toHaveBeenCalledTimes(1);
-    expect(sendTemplate.mock.calls[0].slice(0, 3)).toEqual(["ten-notify", "966500000111", "order_shipped"]);
-    expect(sendTemplate.mock.calls[0][8]).toEqual(["سارة العتيبي", "100245", "جاري التوصيل", "https://track.example/TRK123"]);
-
-    expect(await handleSallaWebhook(body)).toMatchObject({ detail: "duplicate" });
-    expect(sendTemplate).toHaveBeenCalledTimes(1);
+    expect(await handleSallaWebhook(body)).toMatchObject({ handled: true, detail: "queued" });
+    expect(await handleSallaWebhook(body)).toMatchObject({ detail: "queued" });
+    expect(sendTemplate).not.toHaveBeenCalled();
     expect(await handleSallaWebhook({ event: "order.created", merchant: "m-1", data: order() })).toMatchObject({ detail: "off" });
     expect(await handleSallaWebhook({ event: "order.created", merchant: "unknown", data: order() })).toMatchObject({ handled: false, status: 202 });
   });
