@@ -8,6 +8,7 @@ import DialogHost from "../components/DialogHost";
 import { confirmDialog, notify } from "../../lib/ui-dialogs";
 import { useConversationDrafts } from "./components/chat-experience";
 import type { HeldAttachments } from "../../lib/chat-ui";
+import { chatAttachmentTooLargeMessage } from "../../lib/chat-attachment-limits";
 import { FormEvent, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -97,6 +98,9 @@ function statusLabel(status: string, t: (ar: string, en: string) => string) {
   if (status === "مشغول") return t("مشغول", "Busy");
   return t("غير متصل", "Offline");
 }
+
+/** How long one attachment may take to reach the customer before the card offers another try. */
+const ATTACHMENT_SEND_TIMEOUT_MS = 300_000;
 
 async function readApiError(response: Response, language: "ar" | "en" = "ar") {
   const payload = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -1494,9 +1498,14 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
     if (!activeConversation.id) return false;
     if (activeConversation.windowExpired || activeConversation.status === "closed") return false;
 
+    // A large file on a slow phone connection takes a while, but a request that never answers must not leave the
+    // card on "Sending..." for good: give up, and the card comes back for another try.
+    const abortUpload = new AbortController();
+    const timeoutId = window.setTimeout(() => abortUpload.abort(), ATTACHMENT_SEND_TIMEOUT_MS);
     const response = await fetch(`/api/conversations/${activeConversation.id}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: abortUpload.signal,
       body: JSON.stringify({
         direction: "out",
         text: "",
@@ -1508,10 +1517,12 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
         },
         conversation: activeConversationSnapshot
       })
-    }).catch(() => null);
+    }).catch(() => null).finally(() => window.clearTimeout(timeoutId));
 
     if (!response?.ok) {
-      notify(response ? await readApiError(response, language) : t("تعذر إرسال المرفق. تحقق من اتصالك وحاول مجددًا.", "Couldn't send the attachment. Check your connection and try again."), "error");
+      // Cloud Run answers an oversized request itself, without the JSON error the route gives.
+      const fallback = response?.status === 413 ? chatAttachmentTooLargeMessage(attachment.type, language) : undefined;
+      notify(response ? (fallback && !response.headers.get("content-type")?.includes("json") ? fallback : await readApiError(response, language)) : t("تعذر إرسال المرفق. تحقق من اتصالك وحاول مجددًا.", "Couldn't send the attachment. Check your connection and try again."), "error");
       return false;
     }
 

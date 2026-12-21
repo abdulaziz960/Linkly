@@ -88,4 +88,35 @@ describe("POST /api/conversations/[id]/messages", () => {
     expect(database.transaction.message.create).toHaveBeenCalledTimes(1);
     expect(database.transaction.conversation.update).toHaveBeenCalledTimes(1);
   });
+
+  function sendAttachment(type: "image" | "document", bytes: number, mimeType: string) {
+    const dataUrl = `data:${mimeType};base64,${Buffer.alloc(bytes, 1).toString("base64")}`;
+    const request = new NextRequest("http://localhost/api/conversations/conv-website/messages", {
+      method: "POST",
+      body: JSON.stringify({ direction: "out", text: "", attachment: { type, name: "الملف التعريفي.pdf", dataUrl, mimeType } }),
+      headers: { "Content-Type": "application/json" }
+    });
+    return POST(request, { params: Promise.resolve({ id: "conv-website" }) });
+  }
+
+  it("lets an 11.4 MB PDF past the size check", async () => {
+    const response = await sendAttachment("document", Math.round(11.4 * 1024 * 1024), "application/pdf");
+    const payload = await response.json();
+    // The website widget then turns attachments away: that is the next check, after the size one.
+    expect(payload.error).not.toContain("الحد المسموح");
+    expect(payload.error).toContain("ودجت الموقع");
+  });
+
+  it("refuses a document over 20 MB and says the limit", async () => {
+    const response = await sendAttachment("document", 20 * 1024 * 1024 + 1, "application/pdf");
+    expect(response.status).toBe(413);
+    expect((await response.json()).error).toContain("20 ميجابايت");
+    expect(database.transaction.message.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses an image over WhatsApp's 5 MB image limit and says it", async () => {
+    const response = await sendAttachment("image", 5 * 1024 * 1024 + 1, "image/jpeg");
+    expect(response.status).toBe(413);
+    expect((await response.json()).error).toContain("5 ميجابايت");
+  });
 });
