@@ -59,6 +59,11 @@ describe("pure helpers", () => {
     expect(orderStatusGroup("completed", "تم التنفيذ")).toBe("other");
     expect(orderStatusGroup("canceled", "ملغي")).toBe("cancelled");
     expect(orderStatusGroup("weird", "شيء آخر")).toBe("other");
+    // Salla's sub-statuses under "تم التنفيذ" share its slug "completed": their name decides.
+    expect(orderStatusGroup("completed", "جاري التوصيل")).toBe("shipped");
+    expect(orderStatusGroup("completed", "جاهز للاستلام من الفرع")).toBe("other");
+    expect(orderStatusGroup("completed", "تم الاستلام من الفرع")).toBe("delivered");
+    expect(orderStatusGroup("completed", "ملغي")).toBe("cancelled");
   });
 
   it("finds an order number and tells a question from small talk", async () => {

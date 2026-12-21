@@ -219,6 +219,31 @@ describe("the status's own order-notification template", () => {
   });
 });
 
+describe("one notification per event, Salla's own messages off", () => {
+  it("sends the status's template at once, since Salla sends nothing to wait for", async () => {
+    const { handleSallaWebhook } = await import("../lib/store-engine");
+    const { saveStoreTokens } = await import("../lib/store-connections");
+    const { saveStoreSettings } = await import("../lib/store-settings");
+    await saveStoreTokens({ tenantId: "ten-events", store: "salla", accessToken: "a", refreshToken: "r", expiresAt: new Date(Date.now() + 3600_000).toISOString(), merchantId: "m-events", merchantName: "متجر" });
+    await saveStoreSettings("ten-events", "salla", { sallaMessages: { enabled: false, template: "" }, orderNotifications: { shipped: { enabled: true, template: "salla_order_shipped" }, delivered: { enabled: true, template: "salla_order_delivered" } } });
+    const event = (statusId: string, name: string) => ({ event: "order.status.updated", merchant: "m-events", data: { id: 800, reference_id: 800, status: { id: 1, slug: "completed", name: "تم التنفيذ", customized: { id: statusId, name } }, customer: { first_name: "نورة", mobile_code: "+966", mobile: "544444444" } } });
+    const sub = (statusId: string, name: string) => ({ ...order("800", "completed", name, "966544444444"), statusId });
+
+    storeOrders = [sub("31", "جاري التوصيل")];
+    expect(await handleSallaWebhook(event("31", "جاري التوصيل"))).toMatchObject({ detail: "sent" });
+    expect(sendTemplate.mock.calls[0][2]).toBe("salla_order_shipped");
+
+    // Ready for pickup is not a delivery: no message, and the delivered one is kept for later.
+    storeOrders = [sub("32", "جاهز للاستلام من الفرع")];
+    expect(await handleSallaWebhook(event("32", "جاهز للاستلام من الفرع"))).toMatchObject({ detail: "off" });
+
+    storeOrders = [sub("33", "تم الاستلام من الفرع")];
+    expect(await handleSallaWebhook(event("33", "تم الاستلام من الفرع"))).toMatchObject({ detail: "sent" });
+    expect(sendTemplate.mock.calls[1][2]).toBe("salla_order_delivered");
+    expect(sendTemplate).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("reading Salla's order status", () => {
   it("uses the store's own sub-status name and id", async () => {
     const { normalizeSallaOrder } = await import("../lib/salla");

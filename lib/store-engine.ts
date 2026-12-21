@@ -80,18 +80,28 @@ function ensureTables() {
 
 // ---------- pure helpers ----------
 
-/** Store status (Salla slug or label) -> the group the customer-facing texts are written for. */
-export function orderStatusGroup(slug: string, label = ""): StatusGroup {
-  const key = `${slug} ${label}`.toLowerCase();
+function statusGroupOf(key: string): StatusGroup {
   if (/cancel|ملغ|restor|مسترج/.test(key)) return "cancelled";
   // Zid's "indelivery" (on its way) contains "deliver" and must not read as delivered.
   if (/in_?delivery|shipp|delivering|out_for|جاري التوصيل|تم الشحن|قيد التوصيل/.test(key)) return "shipped";
-  // Salla's "تم التنفيذ" (slug "completed") comes BEFORE "جاري التوصيل": the order is prepared, not delivered, so it must not use up the delivered message.
-  if (/تم التنفيذ/.test(label)) return "other";
-  if (/deliver|complet|تم التسليم|مكتمل|تم التوصيل/.test(key) && !/delivering|جاري/.test(key)) return "delivered";
+  // "تم الاستلام من الفرع": the customer picked the order up, which is its delivery.
+  if (/deliver|complet|تم التسليم|مكتمل|تم التوصيل|تم الاستلام/.test(key) && !/delivering|جاري/.test(key)) return "delivered";
   if (/in_progress|processing|prepar|قيد التنفيذ|قيد التجهيز|جاري التجهيز/.test(key)) return "processing";
   if (/under_review|review|pending|قيد المراجعة|بانتظار/.test(key)) return "review";
   return "other";
+}
+
+/**
+ * Store status (Salla slug or label) -> the group the customer-facing texts are written for. The name the merchant
+ * sees decides first: Salla's sub-statuses under "تم التنفيذ" (ready for pickup, picked up from the branch...) share
+ * its slug "completed", which alone would read as delivered and use up the delivered message too early.
+ */
+export function orderStatusGroup(slug: string, label = ""): StatusGroup {
+  const byName = statusGroupOf(label.toLowerCase());
+  if (byName !== "other") return byName;
+  // "تم التنفيذ" is prepared, not delivered; "جاهز للاستلام" is waiting for the customer, not a delivery either.
+  if (/تم التنفيذ|جاهز/.test(label)) return "other";
+  return statusGroupOf(`${slug} ${label}`.toLowerCase());
 }
 
 const NOTIFICATION_FOR_GROUP: Partial<Record<StatusGroup, OrderEvent>> = {
@@ -389,6 +399,11 @@ async function customerMessagedSince(tenantId: string, phone: string, since: str
   return rows.length > 0;
 }
 
+/** No reason to wait for Salla's own text: the store removed the texts, or does not deliver Salla's messages at all. */
+function sallaStatusAtOnce(settings: StoreSettings): boolean {
+  return settings.sallaMessages.statusNow || !settings.sallaMessages.enabled;
+}
+
 function statusMessagesOn(settings: StoreSettings): boolean {
   return settings.sallaMessages.enabled || Object.values(settings.orderNotifications).some((item) => item.enabled && item.template);
 }
@@ -461,7 +476,7 @@ export async function syncSallaOrderStatuses(tenantId: string, now = new Date())
   }
 
   // With no texts left in Salla there is nothing to wait for.
-  const settled = new Date(now.getTime() - (settings.sallaMessages.statusNow ? 0 : SALLA_STATUS_SETTLE_MS)).toISOString();
+  const settled = new Date(now.getTime() - (sallaStatusAtOnce(settings) ? 0 : SALLA_STATUS_SETTLE_MS)).toISOString();
   const due = await prisma.$queryRaw<Array<{ order_id: string; status: string; changed_at: string }>>`SELECT order_id, status, changed_at FROM salla_order_status WHERE tenant_id = ${tenantId} AND status <> notified AND changed_at <= ${settled} ORDER BY changed_at ASC LIMIT 10`;
   let sent = 0;
   for (const row of due) {
@@ -515,7 +530,7 @@ export async function applyStoreEvent(tenantId: string, store: StoreKey, event: 
       // Salla: one path for every status change, whether seen by this event or by the sync, so a change is messaged once.
       if (store === "salla") {
         if (!statusMessagesOn(settings)) return "off";
-        return settings.sallaMessages.statusNow ? sendSallaStatusNow(tenantId, event.order, settings) : queueSallaStatusChange(tenantId, event.order);
+        return sallaStatusAtOnce(settings) ? sendSallaStatusNow(tenantId, event.order, settings) : queueSallaStatusChange(tenantId, event.order);
       }
       return notification ? sendOrderNotification(tenantId, store, notification, event.order, settings) : "no-notification";
     }
