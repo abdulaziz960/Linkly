@@ -111,7 +111,7 @@ describe("a status changed from Linkly", () => {
     windowExpired.mockResolvedValueOnce(false);
     sendText.mockClear();
     fetchOrder.mockResolvedValueOnce(sallaOrder("completed", "تم التنفيذ", "966500000666"));
-    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "completed")).toBe("sent");
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "completed")).toEqual({ result: "sent", reason: "" });
     expect(sendText.mock.calls[0][0]).toMatchObject({ tenantId: "ten-linkly", to: "966500000666", text: "أصبحت حالة طلبك رقم 555: تم التنفيذ" });
   });
 
@@ -122,7 +122,7 @@ describe("a status changed from Linkly", () => {
     sendTemplate.mockClear();
     fetchOrder.mockResolvedValueOnce(sallaOrder("completed", "تم التنفيذ"));
 
-    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "completed")).toBe("sent");
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "completed")).toEqual({ result: "sent", reason: "" });
     expect(fetchOrder).toHaveBeenLastCalledWith("ten-linkly", "1719580747");
     expect(sendTemplate.mock.calls[0].slice(0, 3)).toEqual(["ten-linkly", "966500000333", "salla_message"]);
     expect(sendTemplate.mock.calls[0][8]).toEqual(["أصبحت حالة طلبك رقم 555: تم التنفيذ"]);
@@ -132,7 +132,7 @@ describe("a status changed from Linkly", () => {
     const { notifyStatusChangedFromLinkly } = await import("../lib/store-engine");
     sendTemplate.mockClear();
     fetchOrder.mockResolvedValueOnce(sallaOrder("in_progress", "قيد التنفيذ", "966500000444"));
-    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "delivering")).toBe("sent");
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "delivering")).toEqual({ result: "sent", reason: "" });
     expect(sendTemplate.mock.calls[0][8]).toEqual(["أصبحت حالة طلبك رقم 555: جاري التوصيل"]);
   });
 
@@ -142,7 +142,7 @@ describe("a status changed from Linkly", () => {
     await saveStoreSettings("ten-linkly", "salla", { sallaMessages: { enabled: true, template: "salla_message" }, orderNotifications: { shipped: { enabled: true, template: "order_shipped" } } });
     sendTemplate.mockClear();
     fetchOrder.mockResolvedValueOnce(sallaOrder("delivering", "جاري التوصيل", "966500000555"));
-    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "delivering")).toBe("sent");
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "delivering")).toEqual({ result: "sent", reason: "" });
     expect(sendTemplate.mock.calls[0][2]).toBe("order_shipped");
     expect(sendTemplate.mock.calls[0][8]).toEqual(["نورة", "555", "جاري التوصيل", "-"]);
   });
@@ -151,11 +151,18 @@ describe("a status changed from Linkly", () => {
     const { notifyStatusChangedFromLinkly } = await import("../lib/store-engine");
     sendTemplate.mockClear();
     fetchOrder.mockResolvedValueOnce(null);
-    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1", "completed")).toBe("no-order");
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1", "completed")).toEqual({ result: "no-order", reason: "تعذر قراءة الطلب من سلة." });
     fetchOrder.mockResolvedValueOnce(sallaOrder("completed", "تم التنفيذ", ""));
-    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1", "completed")).toBe("no-phone");
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1", "completed")).toEqual({ result: "no-phone", reason: "الطلب ليس فيه رقم جوال للعميل." });
     fetchOrder.mockRejectedValueOnce(new Error("network"));
-    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1", "completed")).toBe("error");
+    expect((await notifyStatusChangedFromLinkly("ten-linkly", "1", "completed")).result).toBe("error");
     expect(sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it("says why when WhatsApp refuses the message", async () => {
+    const { notifyStatusChangedFromLinkly } = await import("../lib/store-engine");
+    sendTemplate.mockResolvedValueOnce({ ok: false, error: "قالب واتساب غير موجود أو غير معتمد" });
+    fetchOrder.mockResolvedValueOnce(sallaOrder("completed", "تم التنفيذ", "966500000777"));
+    expect(await notifyStatusChangedFromLinkly("ten-linkly", "1719580747", "completed")).toEqual({ result: "failed", reason: "رفض واتساب الإرسال: قالب واتساب غير موجود أو غير معتمد" });
   });
 });

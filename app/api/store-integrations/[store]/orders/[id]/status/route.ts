@@ -32,6 +32,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   if (!result.ok) return jsonError(result.error, result.status === 400 ? 400 : result.status === 401 || result.status === 403 ? 400 : 502);
 
   await logAdminAction(user.tenantId, await getTenantCompanyName(user.tenantId), `تم تغيير حالة طلب سلة ${body?.reference || id} إلى "${status}" بواسطة ${user.name}.`, "معلومة", "المتجر");
-  const notified = await notifyStatusChangedFromLinkly(user.tenantId, id, status);
-  return jsonOk({ id, status, notified });
+  const message = await notifyStatusChangedFromLinkly(user.tenantId, id, status);
+  console.info("Salla status changed from Linkly", { tenantId: user.tenantId, orderId: id, status, result: message.result, reason: message.reason });
+  return jsonOk({ id, status, notified: message.result, reason: message.reason });
 }

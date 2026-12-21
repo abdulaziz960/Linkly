@@ -283,11 +283,38 @@ export function statusChangeText(order: StoreOrder): string {
  * them itself: with this status's "Order notifications" template when one is set, else the way Salla's own messages go
  * (plain text inside WhatsApp's 24 hours, the Salla messages template after). Never throws.
  */
-export async function notifyStatusChangedFromLinkly(tenantId: string, orderId: string, slug: string): Promise<string> {
+export type StatusMessageOutcome = { result: string; reason: string };
+
+/** Pure: why the customer got no message, in words the store's team can act on ("" when they did). */
+export function statusMessageReason(result: string, failure = ""): string {
+  if (result === "sent" || result === "duplicate") return "";
+  if (result === "no-order") return "تعذر قراءة الطلب من سلة.";
+  if (result === "no-phone") return "الطلب ليس فيه رقم جوال للعميل.";
+  if (result === "off") return "رسائل سلة متوقفة في إعدادات المتجر في Linkly.";
+  if (result === "daily-cap") return "وصل المتجر للحد اليومي للرسائل.";
+  if (result === "failed") return failure ? `رفض واتساب الإرسال: ${failure}` : "رفض واتساب الإرسال.";
+  return "حدث خطأ أثناء الإرسال.";
+}
+
+/** The error of the newest failed send of this kind, for telling the team why. */
+async function lastFailure(tenantId: string, kind: string): Promise<string> {
+  await ensureTables();
+  const rows = await prisma.$queryRaw<Array<{ detail: string }>>`SELECT detail FROM store_event_log WHERE tenant_id = ${tenantId} AND store = 'salla' AND kind = ${kind} AND ok = 0 ORDER BY created_at DESC LIMIT 1`;
+  return rows[0]?.detail ?? "";
+}
+
+/**
+ * The team changed a Salla order's status from Linkly (through Salla's API). Salla sends the customer no message for a
+ * change an app makes, and sends Linkly no status event either, so without this the customer hears nothing. Linkly tells
+ * them itself: with this status's "Order notifications" template when one is set, else the way Salla's own messages go
+ * (plain text inside WhatsApp's 24 hours, the Salla messages template after). Never throws.
+ */
+export async function notifyStatusChangedFromLinkly(tenantId: string, orderId: string, slug: string): Promise<StatusMessageOutcome> {
+  const outcome = (result: string, failure = ""): StatusMessageOutcome => ({ result, reason: statusMessageReason(result, failure) });
   try {
     const fetched = await fetchSallaOrder(tenantId, orderId);
-    if (!fetched) return "no-order";
-    if (!fetched.customerPhone) return "no-phone";
+    if (!fetched) return outcome("no-order");
+    if (!fetched.customerPhone) return outcome("no-phone");
     let order = fetched;
     // Salla may still answer with the status from before the change: name the one that was set.
     if (slug && order.statusSlug !== slug) {
@@ -297,11 +324,15 @@ export async function notifyStatusChangedFromLinkly(tenantId: string, orderId: s
     const { settings } = await getStoreSettings(tenantId, "salla");
     const notification = NOTIFICATION_FOR_GROUP[orderStatusGroup(order.statusSlug, order.statusLabel)];
     const own = notification ? settings.orderNotifications[notification] : null;
-    if (notification && own?.enabled && own.template) return await sendOrderNotification(tenantId, "salla", notification, order, settings);
-    return await sendSallaMessage(tenantId, { phones: [order.customerPhone], content: statusChangeText(order), kind: "order.status.updated", entity: `order:${order.id}` }, settings);
+    if (notification && own?.enabled && own.template) {
+      const result = await sendOrderNotification(tenantId, "salla", notification, order, settings);
+      return outcome(result, result === "failed" ? await lastFailure(tenantId, "notify") : "");
+    }
+    const result = await sendSallaMessage(tenantId, { phones: [order.customerPhone], content: statusChangeText(order), kind: "order.status.updated", entity: `order:${order.id}` }, settings);
+    return outcome(result, result === "failed" ? await lastFailure(tenantId, "salla-order") : "");
   } catch (error) {
     console.error("Status change message failed", error);
-    return "error";
+    return outcome("error");
   }
 }
 

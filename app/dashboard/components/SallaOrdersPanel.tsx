@@ -59,7 +59,7 @@ export default function SallaOrdersPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status, reference: order.reference })
       });
-      const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string; notified?: string } | null;
+      const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string; notified?: string; reason?: string } | null;
       if (!response.ok || !result?.ok) {
         setNote({ id: order.id, ok: false, text: result?.error || t("تعذر تغيير الحالة", "Could not change the status") });
         return;
@@ -72,7 +72,7 @@ export default function SallaOrdersPanel() {
         ok: true,
         text: told
           ? t("تم تغيير الحالة في سلة، وأُرسلت للعميل رسالة واتساب بالحالة الجديدة.", "Status changed in Salla, and the customer got a WhatsApp message with the new status.")
-          : t("تم تغيير الحالة في سلة، لكن لم تُرسل رسالة للعميل. تأكد من رقم العميل ومن قالب رسائل سلة في إعدادات المتجر.", "Status changed in Salla, but no message reached the customer. Check the customer's number and the Salla messages template in the store settings.")
+          : `${t("تم تغيير الحالة في سلة، لكن لم تُرسل رسالة للعميل.", "Status changed in Salla, but no message reached the customer.")} ${result.reason || ""}`.trim()
       });
     } catch {
       setNote({ id: order.id, ok: false, text: t("تعذر الاتصال بالخادم", "Could not reach the server") });
