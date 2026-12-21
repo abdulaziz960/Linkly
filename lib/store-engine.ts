@@ -410,12 +410,38 @@ async function noteSallaStatus(tenantId: string, order: StoreOrder, previous: st
   }
 }
 
+/**
+ * The order as the status sync and the orders screen read it (the API's detail), when it still has the event's status:
+ * so the same status gets the same key whichever way it was seen, and the message gets the shipment's tracking link.
+ */
+async function sallaOrderAsRead(tenantId: string, order: StoreOrder): Promise<StoreOrder> {
+  const full = await fetchSallaOrder(tenantId, order.id).catch(() => null);
+  return full && full.statusSlug === order.statusSlug ? { ...full, customerPhone: full.customerPhone || order.customerPhone } : order;
+}
+
+/** Salla's order.status.updated event while the store asked for status messages at once: sent now, once per status. */
+async function sendSallaStatusNow(tenantId: string, event: StoreOrder, settings: StoreSettings): Promise<string> {
+  if (!event.id || !(event.statusId || event.statusSlug)) return "no-status";
+  await ensureTables();
+  const order = await sallaOrderAsRead(tenantId, event);
+  const key = sallaStatusKey(order);
+  const rows = await prisma.$queryRaw<Array<{ status: string; notified: string }>>`SELECT status, notified FROM salla_order_status WHERE tenant_id = ${tenantId} AND order_id = ${order.id} LIMIT 1`;
+  // Already told (by the sync, an earlier copy of this event, or a change made from Linkly).
+  if (rows[0] && (rows[0].notified === key || rows[0].status === `slug:${order.statusSlug}`)) {
+    if (rows[0].status !== key) await rememberStatusMessaged(tenantId, order.id, key);
+    return "duplicate";
+  }
+  await rememberStatusMessaged(tenantId, order.id, key);
+  return (await messageStatusChange(tenantId, order, settings)).result;
+}
+
 /** Salla's order.status.updated event: the change is recorded and messaged by the next sync once settled (so Salla's own text can win). */
 async function queueSallaStatusChange(tenantId: string, order: StoreOrder): Promise<string> {
   if (!order.id || !(order.statusId || order.statusSlug)) return "no-status";
   await ensureTables();
+  const read = await sallaOrderAsRead(tenantId, order);
   const rows = await prisma.$queryRaw<Array<{ status: string }>>`SELECT status FROM salla_order_status WHERE tenant_id = ${tenantId} AND order_id = ${order.id} LIMIT 1`;
-  await noteSallaStatus(tenantId, order, rows[0]?.status, new Date().toISOString(), true);
+  await noteSallaStatus(tenantId, read, rows[0]?.status, new Date().toISOString(), true);
   return "queued";
 }
 
@@ -434,7 +460,8 @@ export async function syncSallaOrderStatuses(tenantId: string, now = new Date())
     for (const order of orders) await noteSallaStatus(tenantId, order, seen.get(order.id), stamp, false);
   }
 
-  const settled = new Date(now.getTime() - SALLA_STATUS_SETTLE_MS).toISOString();
+  // With no texts left in Salla there is nothing to wait for.
+  const settled = new Date(now.getTime() - (settings.sallaMessages.statusNow ? 0 : SALLA_STATUS_SETTLE_MS)).toISOString();
   const due = await prisma.$queryRaw<Array<{ order_id: string; status: string; changed_at: string }>>`SELECT order_id, status, changed_at FROM salla_order_status WHERE tenant_id = ${tenantId} AND status <> notified AND changed_at <= ${settled} ORDER BY changed_at ASC LIMIT 10`;
   let sent = 0;
   for (const row of due) {
@@ -486,7 +513,10 @@ export async function applyStoreEvent(tenantId: string, store: StoreKey, event: 
       const group = orderStatusGroup(event.order.statusSlug, event.order.statusLabel);
       const notification = NOTIFICATION_FOR_GROUP[group];
       // Salla: one path for every status change, whether seen by this event or by the sync, so a change is messaged once.
-      if (store === "salla") return statusMessagesOn(settings) ? queueSallaStatusChange(tenantId, event.order) : "off";
+      if (store === "salla") {
+        if (!statusMessagesOn(settings)) return "off";
+        return settings.sallaMessages.statusNow ? sendSallaStatusNow(tenantId, event.order, settings) : queueSallaStatusChange(tenantId, event.order);
+      }
       return notification ? sendOrderNotification(tenantId, store, notification, event.order, settings) : "no-notification";
     }
     if (event.type === "abandoned.cart") {

@@ -24,7 +24,7 @@ type Settings = {
     templates: [string, string, string];
     skipIfOrderedDays: number;
   };
-  sallaMessages: { enabled: boolean; template: string };
+  sallaMessages: { enabled: boolean; template: string; statusNow: boolean };
   dailyCap: number;
   checkout: { enabled: boolean; shippingMethodId: number; paymentMethodId: number; linkValidHours: number };
 };
@@ -417,6 +417,12 @@ export default function StoreSettings({ store, onSaved }: { store: "salla" | "zi
           {sallaPending ? <span style={hint}>{t("أُرسل القالب إلى Meta وهو قيد المراجعة. اضغط «حفظ» لتثبيت الاختيار.", "The template was sent to Meta and is under review. Press Save to keep the selection.")}</span> : null}
           {settings.sallaMessages.enabled && !settings.sallaMessages.template ? <p className="form-error">{t("بدون قالب لن تصل الرسالة لمن لم يراسلك خلال 24 ساعة.", "Without a template, customers who have not written in 24 hours get nothing.")}</p> : null}
           <p>{t("حتى ترسل سلة: من لوحة سلة اختر Linkly لتنبيهات واتساب (تطبيقاتي ← الإعدادات ← إعدادات تطبيقات التواصل)، واكتب نص رسالة لكل حالة تريد إشعار العميل بها (الطلبات ← حالات الطلب). الحالة بدون نص لا تُرسل.", "For Salla to send: in Salla choose Linkly for WhatsApp alerts (My apps → Settings → Communication apps) and write a message for every status the customer should hear about (Orders → Order statuses). A status with no text sends nothing.")}</p>
+          <label style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12 }}>
+            <input type="checkbox" checked={settings.sallaMessages.statusNow} onChange={(event) => setSettings({ ...settings, sallaMessages: { ...settings.sallaMessages, statusNow: event.target.checked } })} style={{ width: 18, height: 18 }} />
+            <strong>{t("Linkly يرسل تحديث حالة الطلب فورًا", "Linkly sends order status updates at once")}</strong>
+          </label>
+          <p>{t("فعّله إذا حذفت نصوص حالات الطلب من سلة: يرسل Linkly للعميل «أصبحت حالة طلبك رقم … : …» لحظة تغيير الحالة. إذا بقي نص لحالة في سلة سيستلم العميل رسالتين لها.", "Turn it on if you removed the order status texts from Salla: Linkly sends the customer “Your order … is now …” the moment the status changes. A status that still has a text in Salla would reach the customer twice.")}</p>
+          {!settings.sallaMessages.statusNow ? <small>{t("بدونه ينتظر Linkly 3 دقائق بعد تغيير الحالة، فإن لم تصل رسالة سلة أرسل رسالته، حتى لا يستلم العميل رسالتين.", "Without it Linkly waits 3 minutes after a status change and sends its message only if Salla's did not arrive, so the customer is not messaged twice.")}</small> : null}
           <small>{t("عند وصول رسائل الطلبات أو السلة من سلة يتوقف إشعار Linkly المشابه حتى لا يستلم العميل رسالتين.", "While Salla sends order or cart messages, Linkly's matching notification stops so the customer is not messaged twice.")}</small>
         </section>
       ) : section === "manage" && store === "salla" ? (

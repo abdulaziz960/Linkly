@@ -165,6 +165,45 @@ describe("Salla's order.status.updated event", () => {
   });
 });
 
+describe("status messages at once (no texts left in Salla)", () => {
+  const event = (id: number, slug: string, name: string) => ({ event: "order.status.updated", merchant: "m-now", data: { id, reference_id: id, status: { id: slug, slug, name }, customer: { first_name: "نورة", mobile_code: "+966", mobile: "522222222" } } });
+
+  beforeAll(async () => {
+    const { saveStoreTokens } = await import("../lib/store-connections");
+    await saveStoreTokens({ tenantId: "ten-now", store: "salla", accessToken: "a", refreshToken: "r", expiresAt: new Date(Date.now() + 3600_000).toISOString(), merchantId: "m-now", merchantName: "متجر" });
+    const { saveStoreSettings } = await import("../lib/store-settings");
+    await saveStoreSettings("ten-now", "salla", { sallaMessages: { enabled: true, template: "salla_message", statusNow: true } });
+  });
+
+  it("messages the customer the moment Salla reports the change, once", async () => {
+    const { handleSallaWebhook, syncSallaOrderStatuses } = await import("../lib/store-engine");
+    storeOrders = [{ ...order("700", "delivering", "جاري التوصيل", "966522222222"), trackingUrl: "https://track.example/T7" }];
+    expect(await handleSallaWebhook(event(700, "delivering", "جاري التوصيل"))).toMatchObject({ detail: "sent" });
+    expect(sendTemplate.mock.calls[0].slice(0, 3)).toEqual(["ten-now", "966522222222", "salla_message"]);
+    expect(sendTemplate.mock.calls[0][8]).toEqual(["أصبحت حالة طلبك رقم R700: جاري التوصيل"]);
+
+    expect(await handleSallaWebhook(event(700, "delivering", "جاري التوصيل"))).toMatchObject({ detail: "duplicate" });
+    expect(await syncSallaOrderStatuses("ten-now", later(10))).toBe(0);
+    expect(sendTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not repeat a change made from Linkly when Salla's event follows", async () => {
+    const { handleSallaWebhook, notifyStatusChangedFromLinkly } = await import("../lib/store-engine");
+    storeOrders = [order("701", "completed", "تم التنفيذ", "966522222222")];
+    expect((await notifyStatusChangedFromLinkly("ten-now", "701", "completed")).result).toBe("sent");
+    expect(await handleSallaWebhook(event(701, "completed", "تم التنفيذ"))).toMatchObject({ detail: "duplicate" });
+    expect(sendTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets the sync send a change it sees first without waiting", async () => {
+    const { syncSallaOrderStatuses } = await import("../lib/store-engine");
+    storeOrders = [order("702", "in_progress", "قيد التنفيذ", "966533333333")];
+    expect(await syncSallaOrderStatuses("ten-now")).toBe(0);
+    storeOrders = [order("702", "delivered", "تم التوصيل", "966533333333")];
+    expect(await syncSallaOrderStatuses("ten-now", later(1))).toBe(1);
+  });
+});
+
 describe("the status's own order-notification template", () => {
   it("is used by the sync with the order's variables", async () => {
     const { syncSallaOrderStatuses } = await import("../lib/store-engine");
