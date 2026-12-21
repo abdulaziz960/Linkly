@@ -244,6 +244,36 @@ describe("one notification per event, Salla's own messages off", () => {
   });
 });
 
+describe("a new order whose status changes before Linkly first reads it", () => {
+  it("still messages that first change", async () => {
+    const { handleSallaWebhook, syncSallaOrderStatuses } = await import("../lib/store-engine");
+    const { saveStoreTokens } = await import("../lib/store-connections");
+    const { saveStoreSettings } = await import("../lib/store-settings");
+    await saveStoreTokens({ tenantId: "ten-race", store: "salla", accessToken: "a", refreshToken: "r", expiresAt: new Date(Date.now() + 3600_000).toISOString(), merchantId: "m-race", merchantName: "متجر" });
+    await saveStoreSettings("ten-race", "salla", { sallaMessages: { enabled: false, template: "" }, orderNotifications: { created: { enabled: true, template: "salla_order_created" }, shipped: { enabled: true, template: "salla_order_shipped" } } });
+    const data = (slug: string, name: string) => ({ id: 900, reference_id: 900, status: { id: slug, slug, name }, customer: { first_name: "نورة", mobile_code: "+966", mobile: "555555555" } });
+
+    expect(await handleSallaWebhook({ event: "order.created", merchant: "m-race", data: data("under_review", "بانتظار المراجعة") })).toMatchObject({ detail: "sent" });
+    // The merchant moves it on at once; the sync reads it before Salla's status event arrives.
+    storeOrders = [{ ...order("900", "delivering", "جاري التوصيل", "966555555555"), statusId: "delivering" }];
+    listOrders.mockResolvedValueOnce({ ok: true, status: 200, orders: storeOrders });
+    expect(await syncSallaOrderStatuses("ten-race")).toBe(1);
+    expect(sendTemplate.mock.calls.at(-1)![2]).toBe("salla_order_shipped");
+    expect(await handleSallaWebhook({ event: "order.status.updated", merchant: "m-race", data: data("delivering", "جاري التوصيل") })).toMatchObject({ detail: "duplicate" });
+    expect(sendTemplate).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not message a new order still awaiting review", async () => {
+    const { handleSallaWebhook, syncSallaOrderStatuses } = await import("../lib/store-engine");
+    const data = { id: 901, reference_id: 901, status: { id: "under_review", slug: "under_review", name: "بانتظار المراجعة" }, customer: { first_name: "نورة", mobile_code: "+966", mobile: "555555556" } };
+    await handleSallaWebhook({ event: "order.created", merchant: "m-race", data });
+    sendTemplate.mockClear();
+    storeOrders = [{ ...order("901", "under_review", "بانتظار المراجعة", "966555555556"), statusId: "under_review" }];
+    expect(await syncSallaOrderStatuses("ten-race", later(5))).toBe(0);
+    expect(sendTemplate).not.toHaveBeenCalled();
+  });
+});
+
 describe("reading Salla's order status", () => {
   it("uses the store's own sub-status name and id", async () => {
     const { normalizeSallaOrder } = await import("../lib/salla");

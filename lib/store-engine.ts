@@ -408,6 +408,12 @@ function statusMessagesOn(settings: StoreSettings): boolean {
   return settings.sallaMessages.enabled || Object.values(settings.orderNotifications).some((item) => item.enabled && item.template);
 }
 
+/** Salla's order.created event for this order reached Linkly. */
+async function announcedAsNew(tenantId: string, orderId: string): Promise<boolean> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM store_event_log WHERE tenant_id = ${tenantId} AND store = 'salla' AND kind = 'order' AND ref = ${orderId} LIMIT 1`;
+  return rows.length > 0;
+}
+
 /**
  * Records the status Salla shows for an order. `previous` is the stored one (undefined: never seen). A first sight is the
  * starting point, except when Salla's status event says it just changed: then it waits to be messaged like any change.
@@ -415,7 +421,11 @@ function statusMessagesOn(settings: StoreSettings): boolean {
 async function noteSallaStatus(tenantId: string, order: StoreOrder, previous: string | undefined, stamp: string, firstSightIsChange: boolean): Promise<void> {
   const key = sallaStatusKey(order);
   if (previous === undefined) {
-    const notified = firstSightIsChange ? "" : key;
+    // A first sight is the starting point for an order that was already there, not for one Salla just announced as new:
+    // its first status after "awaiting review" may have been set before Linkly read it, and must still be messaged.
+    const isNew = !firstSightIsChange && (await announcedAsNew(tenantId, order.id));
+    const startingPoint = !firstSightIsChange && (!isNew || orderStatusGroup(order.statusSlug, order.statusLabel) === "review");
+    const notified = startingPoint ? key : "";
     await prisma.$executeRaw`INSERT INTO salla_order_status (tenant_id, order_id, status, notified, changed_at) VALUES (${tenantId}, ${order.id}, ${key}, ${notified}, ${stamp}) ON CONFLICT (tenant_id, order_id) DO NOTHING`;
   } else if (previous === `slug:${order.statusSlug}`) {
     // Set from Linkly while Salla still showed the old status: this is that status, and the customer was told.
@@ -486,7 +496,8 @@ export async function syncSallaOrderStatuses(tenantId: string, now = new Date())
     // Changed again since: the next run sees the new status.
     if (!order || sallaStatusKey(order) !== row.status) continue;
     const salla = new Date(new Date(row.changed_at).getTime() - SALLA_STATUS_SETTLE_MS).toISOString();
-    if (await customerMessagedSince(tenantId, order.customerPhone, salla)) continue;
+    // Salla's own text for it went out meanwhile (only possible while Linkly delivers Salla's messages and waits for them).
+    if (!sallaStatusAtOnce(settings) && (await customerMessagedSince(tenantId, order.customerPhone, salla))) continue;
     const result = await messageStatusChange(tenantId, order, settings);
     if (result.result === "sent") sent += 1;
   }
