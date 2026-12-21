@@ -13,6 +13,7 @@ import CustomerCarOrders from "../components/CustomerCarOrders";
 import { usePlanAccess } from "../plan-access-context";
 import { JumpToLatest, MessageTicks, PendingAttachmentBar, RecordingBar, useAutoGrow, useChatScroll, type ActiveRecording } from "../components/chat-experience";
 import { byLongestWaiting, holdAttachment, isGroupedMessage, releaseAttachment, restoreFailedText, setAttachmentSending, settleAttachment, waitingSince, type ConversationDrafts, type HeldAttachments } from "../../../lib/chat-ui";
+import { chatAttachmentTooLargeMessage, isChatAttachmentTooLarge } from "../../../lib/chat-attachment-limits";
 import { ChangeEvent, CSSProperties, Dispatch, Fragment, FormEvent, SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { messageDayLabel, riyadhDayKey } from "../../../lib/time";
@@ -884,9 +885,18 @@ export default function InboxView({
     window.setTimeout(() => messageInputRef.current?.focus(), 0);
   }
 
+  /** Refuses a file over the chat limit before it is read, rather than after a long upload. */
+  function refuseOversizedFile(event: ChangeEvent<HTMLInputElement>, type: "image" | "document", file: File) {
+    if (!isChatAttachmentTooLarge(type, file.size)) return false;
+    notify(chatAttachmentTooLargeMessage(type, language === "en" ? "en" : "ar"), "error");
+    event.target.value = "";
+    return true;
+  }
+
   async function handleImageChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (refuseOversizedFile(event, "image", file)) return;
 
     const dataUrl = await readFileAsDataUrl(file).catch(() => "");
     if (!dataUrl) {
@@ -907,6 +917,7 @@ export default function InboxView({
   async function handleDocumentChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (refuseOversizedFile(event, "document", file)) return;
 
     const dataUrl = await readFileAsDataUrl(file).catch(() => "");
     if (!dataUrl) {
@@ -1644,7 +1655,7 @@ export default function InboxView({
             <AdSourceBanner conversationId={activeConversation.id} />
             {activeConversation.isEscalated && onNudgeAssignee ? (
               <EscalationNudge
-                key={activeConversation.id}
+                key={`nudge:${activeConversation.id}`}
                 assignee={activeConversation.assignee}
                 currentUserName={currentUserName}
                 onNudge={() => onNudgeAssignee(activeConversation.id)}
@@ -1876,7 +1887,7 @@ export default function InboxView({
             <RecordingBar recording={recording} onStop={() => stopRecording(false)} onCancel={() => stopRecording(true)} t={t} />
             {heldHere ? (
               <PendingAttachmentBar
-                key={activeConversation.id}
+                key={`attachment:${activeConversation.id}`}
                 attachment={heldHere.attachment}
                 customer={activeConversation.customer}
                 busy={heldHere.sending}
@@ -1909,7 +1920,7 @@ export default function InboxView({
                   : t("مرّت أكثر من 7 أيام على آخر رسالة من العميل، ولن يقبل انستقرام الرد حتى يراسلك من جديد.", "More than 7 days have passed since the customer's last message. Instagram won't accept a reply until they message you again.")}
               </p>
             ) : null}
-            {hasActiveConversation && !googleAiDisabled ? <ConversationSummaryCard key={activeConversation.id} conversationId={activeConversation.id} lastMessageId={activeConversation.messages[activeConversation.messages.length - 1]?.id || ""} /> : null}
+            {hasActiveConversation && !googleAiDisabled ? <ConversationSummaryCard key={`summary:${activeConversation.id}`} conversationId={activeConversation.id} lastMessageId={activeConversation.messages[activeConversation.messages.length - 1]?.id || ""} /> : null}
             {templatePanelOpen && composerMode !== "note" ? (
               <TemplatePickerDialog
                 templates={reopenTemplates}

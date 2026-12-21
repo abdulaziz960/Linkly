@@ -25,6 +25,7 @@ import { sendXDirectMessage, sendXPostReply, XApiError } from "../../../../../li
 import { resolveXPostReplyTarget } from "../../../../../lib/x-reply-target";
 import { jsonError, jsonOk } from "../../../_utils/json";
 import { firstChar } from "../../../../../lib/first-char";
+import { chatAttachmentMaxBytes, chatAttachmentMaxDataUrlLength, chatAttachmentTooLargeMessage, isChatAttachmentTooLarge } from "../../../../../lib/chat-attachment-limits";
 
 type RouteContext = {
   params: Promise<{
@@ -147,7 +148,7 @@ async function normalizeAudioAttachment(attachment: AttachmentPayload) {
 async function uploadWhatsAppMedia(phoneNumberId: string, accessToken: string, attachment: Required<Pick<AttachmentPayload, "type" | "name" | "dataUrl">> & AttachmentPayload) {
   const parsed = parseDataUrl(attachment.dataUrl);
   if (!parsed) throw new Error("INVALID_ATTACHMENT");
-  if (parsed.buffer.length > 8 * 1024 * 1024) throw new Error("ATTACHMENT_TOO_LARGE");
+  if (isChatAttachmentTooLarge(attachment.type, parsed.buffer.length)) throw new Error("ATTACHMENT_TOO_LARGE");
 
   const mimeType = (attachment.mimeType || parsed.mimeType).replace(/\s+/g, "");
   if (attachment.type === "audio" && !isSupportedWhatsAppAudio(mimeType)) {
@@ -423,9 +424,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (!text) return jsonError("نص الرسالة مطلوب");
   if (text.length > 4_000) return jsonError("نص الرسالة يتجاوز الحد المسموح");
   if (attachment) {
-    if (attachment.name.length > 180 || attachment.dataUrl.length > 12 * 1024 * 1024) return jsonError("المرفق أكبر من الحد المسموح");
+    if (attachment.name.length > 180) return jsonError("اسم المرفق طويل جدًا");
+    if (attachment.dataUrl.length > chatAttachmentMaxDataUrlLength(chatAttachmentMaxBytes(attachment.type))) return jsonError(chatAttachmentTooLargeMessage(attachment.type), 413);
     const parsedAttachment = parseDataUrl(attachment.dataUrl);
-    if (!parsedAttachment || parsedAttachment.buffer.length > 8 * 1024 * 1024) return jsonError("المرفق غير صالح أو أكبر من 8 ميجابايت");
+    if (!parsedAttachment) return jsonError("ملف المرفق غير صالح");
+    if (isChatAttachmentTooLarge(attachment.type, parsedAttachment.buffer.length)) return jsonError(chatAttachmentTooLargeMessage(attachment.type), 413);
     const mimeType = getBaseMimeType(attachment.mimeType || parsedAttachment.mimeType);
     const allowedMimeTypes = attachment.type === "image"
       ? ["image/jpeg", "image/png", "image/webp"]
@@ -1220,7 +1223,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return jsonError("ملف المرفق غير صالح", 400);
     }
     if (error instanceof Error && error.message === "ATTACHMENT_TOO_LARGE") {
-      return jsonError("حجم المرفق كبير، الحد الأقصى 8 ميجا", 400);
+      return jsonError(chatAttachmentTooLargeMessage(attachment?.type), 413);
     }
     if (error instanceof Error && error.message === "UNSUPPORTED_AUDIO_FORMAT") {
       return jsonError("صيغة التسجيل الصوتي غير مدعومة في واتساب. جرّب التسجيل من متصفح يدعم audio/ogg أو audio/mp4.", 400);
