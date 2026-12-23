@@ -1,4 +1,5 @@
 import { purgeExpiredLinkedinComments } from "../../../lib/linkedin-data";
+import { withLinkedinNames } from "../../../lib/linkedin-names";
 import { NextRequest } from "next/server";
 import { createHash } from "crypto";
 import { getConversations } from "../../../lib/database";
@@ -57,7 +58,7 @@ export async function GET(request: NextRequest) {
     return new Response(cached.body, { status: 200, headers: { ...headers, "Content-Type": "application/json" } });
   }
 
-  const body = JSON.stringify({ ok: true, data: await getConversations(user.tenantId, assigneeNames) });
+  const body = JSON.stringify({ ok: true, data: await withLinkedinNames(user.tenantId, await getConversations(user.tenantId, assigneeNames)) });
 
   // The dashboard re-fetches this every few seconds and the body is the whole
   // inbox (about 2 MB), which made it ~90% of the site's outbound traffic. The

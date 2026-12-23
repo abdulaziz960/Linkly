@@ -1163,13 +1163,15 @@ export default function InboxView({
   }
 
 
+  const isLinkedinConversation = activeConversation.channel === "linkedin";
   const sideInner = hasActiveConversation ? (
     <div className="inbox-side">
         <div className="inbox-side-head"><span className="avatar">{activeConversation.initial}</span><b>{activeConversation.customer}</b><small className={`channel-pill ${activeConversation.channel || "whatsapp"}`}><i />{getChannelLabel(activeConversation, language)}</small></div>
         <dl className="side-rows">
-          <div><dt>{t("الجوال", "Phone")}</dt><dd dir="ltr">{activeConversation.phone}</dd></div>
+          {/* A LinkedIn commenter has no phone (the field holds their LinkedIn id) and is never a lead (lib/linkedin-data.ts). */}
+          {isLinkedinConversation ? null : <div><dt>{t("الجوال", "Phone")}</dt><dd dir="ltr">{activeConversation.phone}</dd></div>}
           <div><dt>{t("المسؤول", "Assigned to")}</dt><dd>{activeConversation.assignee}</dd></div>
-          {isCarShowroom ? null : <div><dt>{t("الحالة", "Lead status")}</dt><dd><LeadStatusControl conversationId={activeConversation.id} /></dd></div>}
+          {isCarShowroom || isLinkedinConversation ? null : <div><dt>{t("الحالة", "Lead status")}</dt><dd><LeadStatusControl conversationId={activeConversation.id} /></dd></div>}
         </dl>
         {isCarShowroom ? <CustomerCarOrders conversationId={activeConversation.id} /> : null}
         {activeConversation.attrPageId ? <section className="side-source" aria-label={t("مصدر العميل", "Customer attribution")}>
