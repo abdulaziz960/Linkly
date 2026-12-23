@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { channelUsedByOtherProject } from "../../../../lib/workspaces/channels";
 import { getIntegrationSettings } from "../../../../lib/database";
 import { getCurrentUser } from "../../../../lib/auth";
 import { userHasViewPermission } from "../../../../lib/permissions-server";
-import { getLinkedinRedirectUri, linkedinClientId, linkedinClientSecret, getMyOrganizationInfo } from "../../../../lib/linkedin";
+import { getLinkedinRedirectUri, linkedinClientId, linkedinClientSecret, listMyLinkedinPages } from "../../../../lib/linkedin";
+import { selectLinkedinPage, waitForLinkedinPage } from "../../../../lib/linkedin-pages";
 import { prisma } from "../../../../lib/prisma";
 import { encryptSecret } from "../../../../lib/secret-storage";
 import { getAppOrigin } from "../../../../lib/app-url";
@@ -95,28 +95,18 @@ export async function GET(request: NextRequest) {
   let channelInUse = false;
   try {
     const refreshedSettings = await getIntegrationSettings("linkedin", user.tenantId);
-    const organization = await getMyOrganizationInfo(refreshedSettings);
-    if (organization) {
-      const usedBy = await channelUsedByOtherProject(user.tenantId, { linkedinOrgId: organization.id });
-      if (usedBy) {
-        // One channel belongs to one project of a multi-project account.
-        channelInUse = true;
-      } else {
-        await prisma.integrationSetting.updateMany({
-          where: { id: settings.id, tenantId: user.tenantId },
-          data: {
-            status: "connected",
-            linkedinOrgId: organization.id,
-            linkedinOrgName: organization.name,
-            businessName: organization.name,
-            updatedAt: updatedAt()
-          }
-        });
-        status = "connected";
-      }
+    const pages = await listMyLinkedinPages(refreshedSettings);
+    // One Page connects by itself; with several, the connected one stays, else the member chooses (LinkedinPagePicker).
+    const page = pages.length === 1 ? pages[0] : pages.find((item) => item.id === refreshedSettings.linkedinOrgId);
+    if (page) {
+      // One channel belongs to one project of a multi-project account.
+      if ((await selectLinkedinPage(refreshedSettings, page)).ok) status = "connected";
+      else channelInUse = true;
+    } else {
+      await waitForLinkedinPage(refreshedSettings);
     }
   } catch (error) {
-    console.error("LinkedIn callback: failed to read organization info", error);
+    console.error("LinkedIn callback: failed to read the Pages", error);
   }
 
   if (status === "connected") {

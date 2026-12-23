@@ -16,6 +16,7 @@ import WhatsAppGrowthGuide from "../components/WhatsAppGrowthGuide";
 import { isValidChannelKey, type ChannelKey } from "../../../lib/channel-catalog";
 import { channelNames } from "../../channel-names";
 import InstagramCommentSync from "../components/InstagramCommentSync";
+import LinkedinPagePicker from "../components/LinkedinPagePicker";
 import { WhatsAppConnectChoice, WhatsAppBusinessAppStatus } from "../components/WhatsAppBusinessApp";
 
 type MetaSignupData = {
@@ -385,7 +386,8 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
   const [xChatBusy, setXChatBusy] = useState(false);
   const [xChatEnabled, setXChatEnabled] = useState<boolean | null>(null);
   const [copied, setCopied] = useState("");
-  const [wizardStep, setWizardStep] = useState(1);
+  // Back from LinkedIn's consent with several Pages: open on the step that asks which one.
+  const [wizardStep, setWizardStep] = useState(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("linkedin") ? 3 : 1));
   const [testRecipient, setTestRecipient] = useState("");
   const [testTemplateName, setTestTemplateName] = useState("");
   const [testTemplates, setTestTemplates] = useState<Array<{ name: string; message: string }>>([]);
@@ -794,7 +796,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
         if (data.status === "connected") {
           setWizardStep(4);
         } else if (!isFirstLoad) {
-          setWizardStep(selectedChannel === "instagram" || selectedChannel === "facebook" || selectedChannel === "telegram" || selectedChannel === "x" || selectedChannel === "tiktok" || selectedChannel === "sms" || selectedChannel === "whatsapp" ? 3 : selectedChannel === "google_maps" || selectedChannel === "gmail" || selectedChannel === "zapier" || selectedChannel === "website" ? 4 : 2);
+          setWizardStep(selectedChannel === "instagram" || selectedChannel === "facebook" || selectedChannel === "telegram" || selectedChannel === "x" || selectedChannel === "tiktok" || selectedChannel === "sms" || selectedChannel === "whatsapp" || selectedChannel === "linkedin" ? 3 : selectedChannel === "google_maps" || selectedChannel === "gmail" || selectedChannel === "zapier" || selectedChannel === "website" ? 4 : 2);
         }
         onIntegrationChange?.(data);
       })
@@ -1036,7 +1038,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
     const data = await response.json() as IntegrationResponse;
     setSettings(data);
     onIntegrationChange?.(data);
-    setWizardStep(selectedChannel === "instagram" || selectedChannel === "facebook" || selectedChannel === "telegram" || selectedChannel === "x" || selectedChannel === "tiktok" || selectedChannel === "sms" || selectedChannel === "whatsapp" ? 3 : selectedChannel === "google_maps" || selectedChannel === "zapier" || selectedChannel === "website" ? 4 : 2);
+    setWizardStep(selectedChannel === "instagram" || selectedChannel === "facebook" || selectedChannel === "telegram" || selectedChannel === "x" || selectedChannel === "tiktok" || selectedChannel === "sms" || selectedChannel === "whatsapp" || selectedChannel === "linkedin" ? 3 : selectedChannel === "google_maps" || selectedChannel === "zapier" || selectedChannel === "website" ? 4 : 2);
     setSaveFeedback({ type: "error", text: data.connectionMessage || t("تم مسح بيانات الربط", "The connection data was cleared") });
     setSaving(false);
   }
@@ -1470,7 +1472,9 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
                       `الحساب المتصل: ${settings.wabaName}${settings.phoneNumber ? ` · ${Number(settings.phoneNumber).toLocaleString("en-US")} متابع` : ""}`,
                       `Connected account: ${settings.wabaName}${settings.phoneNumber ? ` · ${Number(settings.phoneNumber).toLocaleString("en-US")} followers` : ""}`
                     )
-                  : t("يمكنك تعديل البيانات أو مسح الربط من قسم بيانات الربط والويبهوك بالأسفل.", "You can edit the data or clear the connection from the connection and webhook section below.")}
+                  : isLinkedin && settings.linkedinOrgName
+                    ? t(`الصفحة المربوطة: ${settings.linkedinOrgName}`, `Connected Page: ${settings.linkedinOrgName}`)
+                    : t("يمكنك تعديل البيانات أو مسح الربط من قسم بيانات الربط والويبهوك بالأسفل.", "You can edit the data or clear the connection from the connection and webhook section below.")}
             </span>
             {!isEmail && !isGoogleMaps && !isYoutube && !isLinkedin && !isSnapchat && !isX && !isTelegram && !isWebsite && !isSms ? (
               isWhatsApp ? <WhatsAppConnectChoice compact onConnect={(mode) => void openMetaWindow(undefined, mode)} /> : <button type="button" onClick={() => isTikTok ? connectTikTokAccount() : openMetaWindow()}>
@@ -1481,6 +1485,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
           {isWhatsApp ? <WhatsAppBusinessAppStatus connected={isConnected} /> : null}
           {isInstagram ? <InstagramCommentSync /> : null}
           {isTikTok ? <InstagramCommentSync channel="tiktok" /> : null}
+          {isLinkedin ? <LinkedinPagePicker connected onSelected={() => setSettingsRetry((value) => value + 1)} /> : null}
           {botSupportedChannels.includes(selectedChannel) ? (
             <div className="channel-bot-picker">
               <span>{t("وكيل الرد التلقائي لهذه القناة", "Auto-reply agent for this channel")}</span>
@@ -1650,6 +1655,7 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
                 </div>
                 <p>{t("اضغط ربط لينكد إن وسجّل الدخول بحساب يدير صفحة الشركة.", "Click Connect LinkedIn and sign in with an account that administers the Company Page.")}</p>
               </div>
+              <LinkedinPagePicker connected={false} onSelected={() => setSettingsRetry((value) => value + 1)} />
               <button type="button" onClick={connectLinkedin}>
                 {t("ربط لينكد إن", "Connect LinkedIn")}
               </button>

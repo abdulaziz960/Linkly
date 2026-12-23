@@ -27,3 +27,25 @@ test("LinkedIn stays locked for every other account", async ({ page }) => {
   const card = await openChannels(page, "owner@browser.test");
   await expect(card.getByRole("button", { name: "قريباً" })).toBeDisabled();
 });
+
+test("with several LinkedIn Pages the owner chooses which one is connected", async ({ page }) => {
+  let sent = "";
+  await page.route("**/api/linkedin/pages", async (route) => {
+    if (route.request().method() === "POST") {
+      sent = route.request().postData() || "";
+      await route.fulfill({ json: { ok: true, data: { id: "22", name: "Linkly" } } });
+      return;
+    }
+    await route.fulfill({ json: { ok: true, data: { pages: [{ id: "11", name: "Rafad" }, { id: "22", name: "Linkly" }], selectedId: "" } } });
+  });
+  await openChannels(page, "linkedin-reviewer@browser.test");
+  // Where LinkedIn's consent screen sends the owner back to.
+  await page.goto("/dashboard?view=settings&channel=linkedin&linkedin=pending");
+  const dialog = page.getByRole("dialog");
+  const choose = dialog.getByRole("button", { name: "اعتماد الصفحة", exact: true });
+  await expect(choose).toBeDisabled();
+  await dialog.getByLabel("صفحة لينكد إن المربوطة").selectOption({ label: "Linkly" });
+  await page.screenshot({ path: "test-results/linkedin-page-picker.png" });
+  await choose.click();
+  await expect.poll(() => sent).toBe('{"pageId":"22"}');
+});
