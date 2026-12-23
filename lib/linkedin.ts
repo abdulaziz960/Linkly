@@ -10,7 +10,10 @@ import type { IntegrationSettings } from "../app/dashboard/types";
 // approved per-app in the LinkedIn Developer Portal, tied to a verified
 // Company Page. There is no LinkedIn equivalent of DMs for third parties at
 // all - only comments on the page's own posts are reachable here.
-const linkedinVersion = "202401"; // LinkedIn REST APIs require a YYYYMM version header - bump periodically per LinkedIn's release notes.
+// LinkedIn REST APIs require a YYYYMM version header, and each version is only supported for about a year: after
+// that every call fails. 202611 is supported until 2027-11-16 - move to a newer one before then
+// (https://learn.microsoft.com/en-us/linkedin/marketing/versioning).
+export const linkedinVersion = "202611";
 export const linkedinScope = "r_organization_social w_organization_social rw_organization_admin";
 
 export function getLinkedinRedirectUri(request: NextRequest) {
