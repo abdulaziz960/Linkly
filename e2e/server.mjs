@@ -15,6 +15,7 @@ process.env.META_APP_SECRET = "browser-test-meta-secret";
 process.env.ATTRIBUTION_TENANT_ID = "browser-workspace";
 process.env.NEXT_PUBLIC_SALES_WHATSAPP_NUMBER = "966555000000";
 process.env.GEMINI_API_KEY = "";
+process.env.LINKEDIN_PREVIEW_EMAILS = "linkedin-reviewer@browser.test";
 // No real Google calls from the browser tests (meetings are booked without a Meet link there).
 process.env.GOOGLE_CLIENT_ID = "";
 process.env.GOOGLE_CLIENT_SECRET = "";
@@ -36,6 +37,11 @@ const passwordHash = `scrypt$${salt}$${scryptSync("Browser-only-Password-927!", 
 await prisma.userAccount.create({ data: {
   id: "browser-owner", name: "Browser Owner", email: "owner@browser.test", passwordHash,
   role: "مالك الحساب", tenantId: "browser-workspace", createdAt: new Date().toISOString()
+} });
+// The account LinkedIn is opened early for (e2e/linkedin-preview.spec.ts).
+await prisma.userAccount.create({ data: {
+  id: "browser-linkedin-reviewer", name: "Browser LinkedIn Reviewer", email: "linkedin-reviewer@browser.test", passwordHash,
+  role: "مالك الحساب", tenantId: "browser-linkedin-workspace", createdAt: new Date().toISOString()
 } });
 // A platform admin, for the browser checks of the admin panel (e2e/admin-dialog-focus.spec.ts).
 await prisma.userAccount.create({ data: {

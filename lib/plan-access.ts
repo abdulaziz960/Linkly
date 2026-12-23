@@ -454,6 +454,8 @@ export type PlanAccessData = {
   recurringCampaigns: boolean;
   advancedSegments: boolean;
   activity?: BusinessActivity;
+  /** "Coming soon" channels this signed-in account may already connect (lib/channel-preview.ts). */
+  previewChannels?: string[];
 };
 
 export function buildPlanAccess(planName: string | null | undefined, allowedChannelsRaw: string | null | undefined, isTrial = false, grants: Grants = NO_GRANTS): PlanAccessData {

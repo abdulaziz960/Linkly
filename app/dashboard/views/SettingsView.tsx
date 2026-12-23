@@ -331,7 +331,7 @@ export function ChannelIcon({ id }: { id: ChannelId }) {
 
 export default function SettingsView({ onIntegrationChange }: SettingsViewProps) {
   const { t, language } = useLanguage();
-  const { isChannelLocked, promptForChannel } = usePlanAccess();
+  const { access, isChannelLocked, promptForChannel } = usePlanAccess();
   // "Check the connection": asks Meta why WhatsApp sending may be refused (see lib/whatsapp-diagnose.ts).
   const [growthGuideOpen, setGrowthGuideOpen] = useState(false);
   const [diagnose, setDiagnose] = useState<{ loading: boolean; error: string; result: { ok: boolean; advice: string; checks: Array<{ id: string; label: string; status: "ok" | "fail" | "warn"; detail: string }> } | null } | null>(null);
@@ -603,14 +603,15 @@ export default function SettingsView({ onIntegrationChange }: SettingsViewProps)
   // underlying integrations stay intact, they're just hidden from new
   // connections for now.
   // YouTube and SMS are being finished too (lib/product-availability.ts); a workspace that already connected one keeps its card.
-  const temporarilyLockedChannelIds = new Set<ChannelId>(["google_maps", "linkedin", ...(["youtube", "sms"] as const).filter((id) => !isChannelConnected(id))]);
+  // An account named for a review (lib/channel-preview.ts) can connect its channel before everyone else.
+  const temporarilyLockedChannelIds = new Set<ChannelId>((["google_maps", "linkedin", ...(["youtube", "sms"] as const).filter((id) => !isChannelConnected(id))] as ChannelId[]).filter((id) => !access.previewChannels?.includes(id)));
   // Google Business Profile and YouTube are out of sight for now (lib/product-availability.ts); one already connected keeps its card.
   const shownChannels = channels.filter((channel) => !(DASHBOARD_HIDDEN_CHANNELS.includes(channel.id) && !isChannelConnected(channel.id)));
 
   function goToChannelSetup(channelId: SelectableChannelId) {
     setSelectedChannel(channelId);
     setWizardStep(
-      channelId === "instagram" || channelId === "facebook" || channelId === "telegram" || channelId === "x" || channelId === "tiktok" || channelId === "sms" || channelId === "whatsapp" || channelId === "google_maps"
+      channelId === "instagram" || channelId === "facebook" || channelId === "telegram" || channelId === "x" || channelId === "tiktok" || channelId === "sms" || channelId === "whatsapp" || channelId === "google_maps" || channelId === "linkedin"
         ? 3
         : 4
     );
