@@ -7,6 +7,7 @@ import { getCurrentUser } from "../../lib/auth";
 import { getSubscriptionForTenant, getInvoicesForTenant } from "../../lib/subscriptions";
 import { getCampaignBalance } from "../../lib/campaign-engine";
 import { getPlanAccessForTenant } from "../../lib/plan-access-server";
+import { previewChannelsFor } from "../../lib/channel-preview";
 import type { Metadata } from "next";
 import { loadWorkspaceViewer } from "../../lib/workspaces/service";
 import { buildWorkspaceState } from "../../lib/workspaces/state";
@@ -35,5 +36,5 @@ export default async function DashboardPage() {
   const workspaces = viewer ? await buildWorkspaceState(viewer) : null;
   const workspacesLocked = !viewer && user.role === "مالك الحساب";
 
-  return <DashboardClient initialUser={user} subscription={subscription} invoices={invoices} campaignBalance={campaignBalance} planAccess={planAccess} workspaces={workspaces} workspacesLocked={workspacesLocked} />;
+  return <DashboardClient initialUser={user} subscription={subscription} invoices={invoices} campaignBalance={campaignBalance} planAccess={{ ...planAccess, previewChannels: previewChannelsFor(user.email) }} workspaces={workspaces} workspacesLocked={workspacesLocked} />;
 }
