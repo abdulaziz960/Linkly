@@ -14,7 +14,8 @@ import type { IntegrationSettings } from "../app/dashboard/types";
 // that every call fails. 202611 is supported until 2027-11-16 - move to a newer one before then
 // (https://learn.microsoft.com/en-us/linkedin/marketing/versioning).
 export const linkedinVersion = "202611";
-export const linkedinScope = "r_organization_social w_organization_social rw_organization_admin";
+// The Posts API reads the page's posts with r_organization_social; the Comments API lists only the "_feed" ones.
+export const linkedinScope = "r_organization_social w_organization_social r_organization_social_feed w_organization_social_feed rw_organization_admin";
 
 export function getLinkedinRedirectUri(request: NextRequest) {
   return `${getAppOrigin(request)}/api/linkedin/callback`;
