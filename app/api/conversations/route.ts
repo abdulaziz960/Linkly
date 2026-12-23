@@ -1,3 +1,4 @@
+import { purgeExpiredLinkedinComments } from "../../../lib/linkedin-data";
 import { NextRequest } from "next/server";
 import { createHash } from "crypto";
 import { getConversations } from "../../../lib/database";
@@ -28,6 +29,8 @@ async function assigneeScopeFor(user: { role: string; email: string; tenantId: s
 const MAX_AGE_MS = 30_000;
 // Each entry is about 2 MB: 30 keeps the cache near 60 MB per server copy (200 could reach 400 MB).
 const MAX_ENTRIES = 30;
+const LINKEDIN_PURGE_EVERY_MS = 60_000;
+const linkedinPurgedAt = new Map<string, number>();
 const builtInboxes = new Map<string, { version: string; etag: string; body: string; at: number }>();
 
 export async function GET(request: NextRequest) {
@@ -36,6 +39,13 @@ export async function GET(request: NextRequest) {
   processDueAutomations(user.tenantId).catch((error) => {
     console.error("Automation queue processing failed", error);
   });
+  // Before the inbox is built, so an expired comment is not served. Once a minute is enough: every open tab polls this.
+  if (Date.now() - (linkedinPurgedAt.get(user.tenantId) ?? 0) >= LINKEDIN_PURGE_EVERY_MS) {
+    linkedinPurgedAt.set(user.tenantId, Date.now());
+    await purgeExpiredLinkedinComments(user.tenantId).catch((error) => {
+      console.error("Deleting expired LinkedIn comments failed", error);
+    });
+  }
   const assigneeNames = await assigneeScopeFor(user);
 
   const cacheKey = `${user.tenantId}|${Array.isArray(assigneeNames) ? [...assigneeNames].sort().join(",") : assigneeNames ?? "*"}`;

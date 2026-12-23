@@ -40,7 +40,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const employee = await getEmployeeForUser(user);
     if (!employee || employee.name !== conversation.assignee) return jsonError("المحادثة غير موجودة", 404);
   }
-  if (isGoogleAiExcludedChannel(conversation.channel)) return jsonError("الذكاء الاصطناعي غير متاح لمحادثات Google", 403);
+  if (isGoogleAiExcludedChannel(conversation.channel)) return jsonError("الذكاء الاصطناعي غير متاح لهذه القناة", 403);
 
   const message = await prisma.message.findFirst({ where: { id: messageId, conversationId: id } });
   if (!message) return jsonError("الرسالة غير موجودة", 404);

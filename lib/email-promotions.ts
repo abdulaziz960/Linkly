@@ -1,3 +1,4 @@
+import { notLinkedinCustomer } from "./linkedin-data";
 import { addPurchasedCredit, updateCredit } from "./message-credit";
 import { randomUUID } from "crypto";
 import ExcelJS from "exceljs";
@@ -165,7 +166,7 @@ export function validateEmailCampaignInput(input: EmailCampaignCreateInput): str
 export async function resolveEmailRecipients(tenantId: string, audience: EmailAudienceInput): Promise<EmailRecipientTarget[]> {
   await ensureEmailPromotionsSchema();
   const customers = await prisma.customer.findMany({
-    where: { tenantId, marketingOptOut: 0 },
+    where: { tenantId, marketingOptOut: 0, ...notLinkedinCustomer },
     include: { conversations: { include: { tags: true } } }
   });
   const optedOut = await prisma.emailMarketingOptOut.findMany({ where: { tenantId }, select: { email: true } });

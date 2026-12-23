@@ -1,3 +1,4 @@
+import { isLinkedinCustomer } from "../../../../../lib/linkedin-data";
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "../../../../../lib/auth";
 import { userHasViewPermission } from "../../../../../lib/permissions-server";
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         tx.customer.findFirst({ where: { id, tenantId: user.tenantId } }),
         tx.customer.findFirst({ where: { id: sourceId, tenantId: user.tenantId } })
       ]);
-      if (!target || !source) throw new Error("not-found");
+      if (!target || !source || isLinkedinCustomer(target) || isLinkedinCustomer(source)) throw new Error("not-found");
 
       await tx.conversation.updateMany({
         where: { customerId: sourceId, tenantId: user.tenantId },

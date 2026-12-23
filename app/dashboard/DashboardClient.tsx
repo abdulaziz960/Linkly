@@ -1263,7 +1263,9 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
         : t(`تمت إعادة فتح ${targets.length} محادثة.`, `${targets.length} conversations reopened.`);
     if (failed) notify(t(`تعذر تنفيذ ${failed} من ${targets.length} محادثة. ${firstError}`, `Could not update ${failed} of ${targets.length} conversations. ${firstError}`), "error");
     else notify(doneLabel, "success");
-    await loadDashboardData();
+    // Not awaited: the inbox clears its selection once this returns, and waiting for the reload would wipe whatever the
+    // person selected in the meantime.
+    void loadDashboardData();
   }
 
   async function handleConversationTagsChange(nextTags: string[]) {
@@ -1365,7 +1367,9 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
     const failed = targets.length - deleted.length;
     if (failed) notify(t(`تعذر حذف ${failed} من ${targets.length} محادثة. ${firstError}`, `Could not delete ${failed} of ${targets.length} conversations. ${firstError}`), "error");
     else notify(t(`تم حذف ${deleted.length} محادثة.`, `${deleted.length} conversations deleted.`), "success");
-    await loadDashboardData();
+    // Not awaited: the inbox clears its selection once this returns, and waiting for the reload would wipe whatever the
+    // person selected in the meantime.
+    void loadDashboardData();
   }
 
   async function handleDeleteConversationById(conversationId: string) {

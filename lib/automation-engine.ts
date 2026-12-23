@@ -402,6 +402,8 @@ export async function runAutomations(trigger: AutomationTrigger, ctx: RunContext
 
   const conversation = await loadConversationContext(ctx.conversationId, ctx.tenantId);
   if (!conversation) return;
+  // A LinkedIn comment is only answered by the Page's team, and never feeds an automated flow (lib/linkedin-data.ts).
+  if (conversation.channel === "linkedin") return;
 
   const rules = await prisma.automationRule.findMany({
     where: { tenantId: ctx.tenantId, trigger, enabled: 1 }

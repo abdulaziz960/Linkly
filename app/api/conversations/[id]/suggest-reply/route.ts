@@ -34,7 +34,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const employee = await getEmployeeForUser(user);
     if (!employee || employee.name !== conversation.assignee) return jsonError("المحادثة غير موجودة", 404);
   }
-  if (isGoogleAiExcludedChannel(conversation.channel)) return jsonError("الذكاء الاصطناعي غير متاح لمحادثات Google", 403);
+  if (isGoogleAiExcludedChannel(conversation.channel)) return jsonError("الذكاء الاصطناعي غير متاح لهذه القناة", 403);
 
   const body = (await request.json().catch(() => null)) as { language?: "ar" | "en"; operation?: AiOperation; draft?: string } | null;
   if (body?.operation !== undefined && (body.operation === "analyze" || !aiOperations.includes(body.operation))) return jsonError("عملية غير معروفة", 400);

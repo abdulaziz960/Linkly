@@ -1,3 +1,4 @@
+import { linkedinCommentCutoff, purgeExpiredLinkedinComments } from "../../../../lib/linkedin-data";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "../../../../lib/prisma";
 import { ensureSchema, getIntegrationSettings } from "../../../../lib/database";
@@ -14,6 +15,11 @@ export async function GET(request: NextRequest) {
   }
 
   await ensureSchema();
+  const purged = await purgeExpiredLinkedinComments().catch((error) => {
+    console.error("Deleting expired LinkedIn comments failed", error);
+    return { deleted: 0 };
+  });
+  const cutoff = linkedinCommentCutoff();
 
   const integrations = await prisma.integrationSetting.findMany({
     where: { provider: "linkedin", status: "connected" },
@@ -41,6 +47,8 @@ export async function GET(request: NextRequest) {
         const comments = await listPostComments(settings, postUrn, 20);
         for (const comment of comments) {
           if (sinceIso && comment.createdAt && comment.createdAt <= sinceIso) continue;
+          // Already past the time LinkedIn allows it to be stored.
+          if (comment.createdAt && comment.createdAt < cutoff) continue;
           await storeLinkedinComment({ tenantId, comment });
           synced += 1;
           if (!latestSeen || comment.createdAt > latestSeen) latestSeen = comment.createdAt;
@@ -63,5 +71,5 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: errors.length === 0, tenantsProcessed, synced, errors });
+  return NextResponse.json({ ok: errors.length === 0, tenantsProcessed, synced, deleted: purged.deleted, errors });
 }

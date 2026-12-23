@@ -1,3 +1,4 @@
+import { notLinkedinCustomer } from "./linkedin-data";
 import { randomUUID } from "crypto";
 import { prisma } from "./prisma";
 import { ensureEmailPromotionsSchema } from "./email-promotions-schema";
@@ -83,7 +84,7 @@ function validEmail(value: string) {
 /** Customers (their email is stored in the phone field) that match the criteria. Opt-outs are NOT removed here - the campaign send does that. */
 export async function resolveEmailSegmentMembers(tenantId: string, criteria: EmailSegmentCriteria): Promise<EmailSegmentMember[]> {
   await ensureEmailPromotionsSchema();
-  const customers = await prisma.customer.findMany({ where: { tenantId }, include: { conversations: { include: { tags: true } } } });
+  const customers = await prisma.customer.findMany({ where: { tenantId, ...notLinkedinCustomer }, include: { conversations: { include: { tags: true } } } });
 
   let engaged: Map<string, string> | null = null;
   if (criteria.engagementBucket) {

@@ -1922,6 +1922,9 @@ export default function InboxView({
                   : t("مرّت أكثر من 7 أيام على آخر رسالة من العميل، ولن يقبل انستقرام الرد حتى يراسلك من جديد.", "More than 7 days have passed since the customer's last message. Instagram won't accept a reply until they message you again.")}
               </p>
             ) : null}
+            {hasActiveConversation && activeConversation.channel === "linkedin" ? (
+              <p className="ig-window-note" role="status">{t("تُحذف تعليقات لينكد إن من لنكلي بعد 48 ساعة من كتابتها حسب شروط لينكد إن، وتبقى ردود فريقك.", "LinkedIn comments are deleted from Linkly 48 hours after they were written, as LinkedIn requires. Your team's replies stay.")}</p>
+            ) : null}
             {hasActiveConversation && !googleAiDisabled ? <ConversationSummaryCard key={`summary:${activeConversation.id}`} conversationId={activeConversation.id} lastMessageId={activeConversation.messages[activeConversation.messages.length - 1]?.id || ""} /> : null}
             {templatePanelOpen && composerMode !== "note" ? (
               <TemplatePickerDialog
@@ -2100,7 +2103,7 @@ export default function InboxView({
                     )}
                   </button>
                   {googleAiDisabled ? (
-                    <span className="ai-channel-restriction">{t("الذكاء الاصطناعي غير متاح لمحادثات Google", "AI is unavailable for Google conversations")}</span>
+                    <span className="ai-channel-restriction">{activeConversation.channel === "linkedin" ? t("الذكاء الاصطناعي غير متاح لتعليقات لينكد إن", "AI is unavailable for LinkedIn comments") : t("الذكاء الاصطناعي غير متاح لمحادثات Google", "AI is unavailable for Google conversations")}</span>
                   ) : !aiEnabled ? null : (
                     <>
                       <button
