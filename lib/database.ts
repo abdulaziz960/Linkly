@@ -1,3 +1,4 @@
+import { notLinkedinCustomer } from "./linkedin-data";
 import { isStillEscalated } from "./needs-reply";
 import { loadCampaignStats } from "./campaign-stats";
 import { emailBodyToText } from "./email-text";
@@ -3156,7 +3157,7 @@ function parseAutomationActions(value: string): AutomationRule["actions"] {
 export async function getCustomers(tenantId = "tenant-demo"): Promise<Customer[]> {
   await ensureSeeded();
   const customers = await prisma.customer.findMany({
-    where: { tenantId },
+    where: { tenantId, ...notLinkedinCustomer },
     include: {
       conversations: {
         orderBy: {

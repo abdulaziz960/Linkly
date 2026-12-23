@@ -1,3 +1,4 @@
+import { notLinkedinCustomer } from "./linkedin-data";
 import { leadWhatsappNumber } from "./phone-format";
 import { whatsappThreadIds } from "./whatsapp-inbox";
 import { randomBytes, randomUUID, createHash } from "crypto";
@@ -188,7 +189,7 @@ export async function sendApiMessage(tenantId: string, input: { conversationId: 
 
 export async function listApiCustomers(tenantId: string, options: { limit: number; cursor?: string }) {
   const rows = await prisma.customer.findMany({
-    where: { tenantId },
+    where: { tenantId, ...notLinkedinCustomer },
     orderBy: { id: "asc" },
     take: options.limit,
     ...(options.cursor ? { cursor: { id: options.cursor }, skip: 1 } : {})

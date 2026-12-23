@@ -76,6 +76,8 @@ export async function loadConversationExport(tenantId: string, assigneeNames: st
   const rows = await prisma.conversation.findMany({
     where: {
       tenantId,
+      // LinkedIn does not allow members' comments to leave the app (lib/linkedin-data.ts).
+      channel: { not: "linkedin" },
       ...(assigneeNames ? { assignee: { in: assigneeNames } } : {}),
       messages: { some: { createdAt: { gte: period.start, lte: period.end }, ...(options.includeNotes ? {} : { direction: { not: "note" } }) } }
     },

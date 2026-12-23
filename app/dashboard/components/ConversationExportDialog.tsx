@@ -70,7 +70,7 @@ export default function ConversationExportDialog({ canSeeNotes, onClose }: { can
     <div className="export-modal" role="dialog" aria-modal="true" aria-label={t("تصدير المحادثات", "Export conversations")} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <form className="export-card" onSubmit={submit}>
         <h2>{t("تصدير المحادثات", "Export conversations")}</h2>
-        <p>{t("كل المحادثات التي فيها نشاط خلال الفترة، مع العميل والوسوم والمسؤول عن كل محادثة.", "Every conversation with activity in the period, with its customer, tags and assignee.")}</p>
+        <p>{t("كل المحادثات التي فيها نشاط خلال الفترة، مع العميل والوسوم والمسؤول عن كل محادثة. تعليقات لينكد إن لا تُصدَّر.", "Every conversation with activity in the period, with its customer, tags and assignee. LinkedIn comments are not exported.")}</p>
         <div className="export-dates">
           <label>{t("من", "From")}<input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} required /></label>
           <label>{t("إلى", "To")}<input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} required /></label>

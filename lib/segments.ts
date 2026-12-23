@@ -1,3 +1,4 @@
+import { notLinkedinCustomer } from "./linkedin-data";
 import { randomUUID } from "crypto";
 import { prisma } from "./prisma";
 import { normalizeWhatsAppPhone } from "./whatsapp-inbox";
@@ -306,7 +307,7 @@ export type SegmentRecipientDetail = { name: string; phone: string; campaignName
 /** Same matching as resolveSegmentRecipients, plus which campaign (if any) produced each row's engagement match - "" for a segment with no campaign-engagement condition, or a phone matched only by tags/inactivity. */
 export async function getSegmentRecipientDetails(tenantId: string, criteria: SegmentCriteria): Promise<SegmentRecipientDetail[]> {
   const [customers, engagementMatches] = await Promise.all([
-    prisma.customer.findMany({ where: { tenantId }, include: { conversations: { include: { tags: true } } } }),
+    prisma.customer.findMany({ where: { tenantId, ...notLinkedinCustomer }, include: { conversations: { include: { tags: true } } } }),
     resolveCampaignEngagementMatches(tenantId, criteria)
   ]);
 

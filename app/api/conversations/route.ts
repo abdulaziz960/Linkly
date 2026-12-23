@@ -1,3 +1,4 @@
+import { purgeExpiredLinkedinComments } from "../../../lib/linkedin-data";
 import { NextRequest } from "next/server";
 import { createHash } from "crypto";
 import { getConversations } from "../../../lib/database";
@@ -35,6 +36,10 @@ export async function GET(request: NextRequest) {
   if (!user) return jsonError("غير مصرح", 401);
   processDueAutomations(user.tenantId).catch((error) => {
     console.error("Automation queue processing failed", error);
+  });
+  // Before the inbox is built, so an expired comment is never served.
+  await purgeExpiredLinkedinComments(user.tenantId).catch((error) => {
+    console.error("Deleting expired LinkedIn comments failed", error);
   });
   const assigneeNames = await assigneeScopeFor(user);
 

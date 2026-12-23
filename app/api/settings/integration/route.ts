@@ -1,3 +1,4 @@
+import { deleteLinkedinData } from "../../../../lib/linkedin-data";
 import { NextRequest, NextResponse } from "next/server";
 import { whatsappApiNumberBlockedMessage } from "../../../../lib/plan-access-server";
 import { isBusinessAppNumber } from "../../../../lib/whatsapp-coexistence";
@@ -594,6 +595,7 @@ export async function PATCH(request: NextRequest) {
     data: {
       ...data,
       ...leadAdsEnabledUpdate,
+      ...(channel === "linkedin" && body.reset === true ? { linkedinOrgId: "", linkedinOrgName: "", linkedinRefreshToken: "", linkedinTokenExpiresAt: "", linkedinCommentsSyncedAt: "" } : {}),
       provider: channel === "instagram" ? "instagram" : channel === "facebook" ? "facebook" : channel === "telegram" ? "telegram" : channel === "x" ? "x" : channel === "google_maps" ? "google_maps" : channel === "email" ? "email" : channel === "tiktok" ? "tiktok" : channel === "sms" ? "taqnyat" : data.provider,
       status: connectionCheck.status,
       updatedAt: new Intl.DateTimeFormat("ar-SA-u-nu-latn", {
@@ -605,6 +607,8 @@ export async function PATCH(request: NextRequest) {
       }).format(new Date())
     }
   });
+  // Disconnecting the Page also deletes what was read from it.
+  if (channel === "linkedin" && body.reset === true) await deleteLinkedinData(user.tenantId);
   const settings = await prisma.integrationSetting.findFirst({ where: { id: integrationId, tenantId: user.tenantId } });
   if (!settings) return NextResponse.json({ error: "تعذر تحديث إعدادات الربط" }, { status: 404 });
 

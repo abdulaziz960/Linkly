@@ -1,3 +1,4 @@
+import { purgeExpiredLinkedinComments } from "../../../../lib/linkedin-data";
 import { NextRequest, NextResponse } from "next/server";
 import { activateDueScheduledCampaigns, activateDueRecurringCampaigns, processCampaignBatch, releaseStuckCampaignRecipients } from "../../../../lib/campaign-engine";
 import { prisma } from "../../../../lib/prisma";
@@ -34,6 +35,11 @@ export async function GET(request: NextRequest) {
 
   await ensureSchema();
   await ensureEmailPromotionsSchema();
+
+  // First, so nothing later in the run can use up its time.
+  await purgeExpiredLinkedinComments().catch((error) => {
+    console.error("Deleting expired LinkedIn comments failed", error);
+  });
 
   // Only tenants with work due now: a campaign scheduled for later must not take one of the 50 places.
   const now = new Date().toISOString();

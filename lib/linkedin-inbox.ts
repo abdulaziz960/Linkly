@@ -1,7 +1,7 @@
 import { prisma } from "./prisma";
 import { ensureSchema } from "./database";
 import { formatMessageTime } from "./time";
-import { runInboundMessageAutomations } from "./automation-engine";
+import { notifyTenant } from "./push-notifications";
 import { restartBotFlowIfClosed } from "./conversation-lifecycle";
 import { shouldStartConversationClosed } from "./bot-engine";
 import type { LinkedinComment } from "./linkedin";
@@ -114,7 +114,16 @@ export async function storeLinkedinComment(input: StoreLinkedinCommentInput) {
     return { conversationId, message };
   });
 
-  await runInboundMessageAutomations(result.conversationId, tenantId, text);
+  // Only the team is told, without the comment's text: no automation, auto-reply or webhook may use what a LinkedIn
+  // member wrote (lib/linkedin-data.ts).
+  await notifyTenant(tenantId, {
+    title: "لينكد إن",
+    body: "تعليق جديد على منشور صفحتك",
+    url: "/dashboard?view=inbox",
+    tag: `conversation-${result.conversationId}`
+  }).catch((error) => {
+    console.error(`Push notification failed for conversation ${result.conversationId}`, error);
+  });
 
   return result;
 }

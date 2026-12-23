@@ -328,8 +328,10 @@ export async function notifyStageChange(input: { tenantId: string; conversationI
 export async function setLeadStatus(input: { tenantId: string; conversationId: string; status: unknown; actor: string; dealValue?: unknown }): Promise<{ ok: true; status: LeadStatus; event: SendResult } | { ok: false; error: string; code: number }> {
   if (typeof input.status !== "string" || !(await isTenantStage(input.tenantId, input.status))) return { ok: false, error: "حالة غير صالحة", code: 400 };
   const status = input.status as LeadStatus;
-  const conversation = await prisma.conversation.findFirst({ where: { id: input.conversationId, tenantId: input.tenantId }, select: { id: true, dealValue: true, pipelineStage: true, customer: { select: { phone: true } } } });
+  const conversation = await prisma.conversation.findFirst({ where: { id: input.conversationId, tenantId: input.tenantId }, select: { id: true, channel: true, dealValue: true, pipelineStage: true, customer: { select: { phone: true } } } });
   if (!conversation) return { ok: false, error: "المحادثة غير موجودة", code: 404 };
+  // LinkedIn commenters may not be handled as leads (lib/linkedin-data.ts).
+  if (conversation.channel === "linkedin") return { ok: false, error: "تعليقات لينكد إن لا تُسجَّل كعملاء محتملين", code: 400 };
 
   let dealValue = conversation.dealValue;
   if (input.dealValue !== undefined && input.dealValue !== null && input.dealValue !== "") {

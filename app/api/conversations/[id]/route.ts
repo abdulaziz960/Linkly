@@ -67,7 +67,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const conversation = await prisma.$transaction(async (tx) => {
       const existing = await tx.conversation.findFirst({
         where: { id, tenantId: user.tenantId },
-        select: { id: true, assignee: true, pipelineStage: true, customer: { select: { name: true, phone: true } } }
+        select: { id: true, channel: true, assignee: true, pipelineStage: true, customer: { select: { name: true, phone: true } } }
       });
 
       if (!existing) throw new Error("not-found");
@@ -76,6 +76,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       customerName = existing.customer.name;
       previousStage = existing.pipelineStage;
       customerPhone = existing.customer.phone;
+
+      // LinkedIn commenters may not be handled as leads (lib/linkedin-data.ts).
+      if (existing.channel === "linkedin") {
+        delete body.pipelineStage;
+        delete body.dealValue;
+      }
 
       if (body.tags) {
         await tx.conversationTag.deleteMany({ where: { conversationId: id, conversation: { tenantId: user.tenantId } } });
@@ -143,7 +149,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       await enqueueConversationSummary(id, user.tenantId).catch((error) => {
         console.error(`Queuing AI summary failed for conversation ${id}`, error);
       });
-      await triggerWebhookEvent(user.tenantId, "conversation.closed", { conversationId: id }).catch((error) => {
+      if (conversation.channel !== "linkedin") await triggerWebhookEvent(user.tenantId, "conversation.closed", { conversationId: id }).catch((error) => {
         console.error(`Webhook delivery failed for conversation ${id}`, error);
       });
     }
