@@ -7690,6 +7690,22 @@ body:has(.dashboard-shell)::-webkit-scrollbar {
   font-weight: 700;
 }
 
+.linkedin-page-picker label {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.linkedin-page-picker select {
+  height: 42px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0 12px;
+  font: inherit;
+}
+
 .communication-channels-page {
   gap: 20px;
 }

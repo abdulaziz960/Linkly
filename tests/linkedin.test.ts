@@ -45,4 +45,25 @@ describe("LinkedIn client", () => {
     expect(init.headers).toMatchObject({ "LinkedIn-Version": linkedinVersion, "Content-Type": "application/json" });
     expect(JSON.parse(String(init.body))).toMatchObject({ actor: "urn:li:organization:1", parentComment: "urn:li:comment:1" });
   });
+
+  it("posts a reply under the comment, with its URN fully encoded", async () => {
+    const fetchMock = mockFetch({});
+    const urn = "urn:li:comment:(urn:li:activity:63,65)";
+    await postCommentReply(settings, "urn:li:organization:1", "urn:li:share:1", urn, "شكرا");
+    expect(String(fetchMock.mock.calls[0][0])).toBe("https://api.linkedin.com/rest/socialActions/urn%3Ali%3Acomment%3A%28urn%3Ali%3Aactivity%3A63%2C65%29/comments");
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toMatchObject({ object: "urn:li:share:1", parentComment: urn });
+  });
+
+  it("reads the comment's id from commentUrn, and leaves out one without an id", async () => {
+    mockFetch({ elements: [{ commentUrn: "urn:li:comment:(urn:li:activity:63,65)", actor: "urn:li:person:a", message: { text: "hi" } }, { id: "66", actor: "urn:li:person:b", message: { text: "x" } }] });
+    expect((await listPostComments(settings, "urn:li:share:1")).map((item) => item.commentId)).toEqual(["urn:li:comment:(urn:li:activity:63,65)"]);
+  });
+
+  it("logs a refused read instead of hiding it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ message: "Not enough permissions" }), { status: 403 })));
+    expect(await listPostComments(settings, "urn:li:share:1")).toEqual([]);
+    expect(JSON.stringify(warn.mock.calls)).toContain("Not enough permissions");
+    warn.mockRestore();
+  });
 });

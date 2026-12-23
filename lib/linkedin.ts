@@ -122,21 +122,14 @@ export async function fetchLinkedinWithAutoRefresh(settings: IntegrationSettings
   });
 }
 
-type LinkedinOrganizationInfo = {
-  id: string;
-  urn: string;
-  name: string;
-};
+export type LinkedinPage = { id: string; urn: string; name: string };
 
 /**
- * Lists Company Pages the authenticated member administers, then reads the
- * first one's display name. rw_organization_admin is what grants access to
- * organizationAcls; verify the exact query params against the live
- * Developer Portal docs once the app is approved - LinkedIn has changed
- * this endpoint's shape across API versions before.
+ * The Company Pages the signed-in member administers, with their names. rw_organization_admin is what grants access to
+ * organizationAcls. A Page whose name cannot be read keeps its number, so it can still be chosen.
  */
-export async function getMyOrganizationInfo(settings: IntegrationSettings): Promise<LinkedinOrganizationInfo | null> {
-  const aclsUrl = "https://api.linkedin.com/rest/organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED";
+export async function listMyLinkedinPages(settings: IntegrationSettings): Promise<LinkedinPage[]> {
+  const aclsUrl = "https://api.linkedin.com/rest/organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED&count=100";
   const aclsResponse = await fetchLinkedinWithAutoRefresh(settings, aclsUrl);
   const aclsPayload = await aclsResponse.json().catch(() => null) as {
     elements?: Array<{ organization?: string }>;
@@ -144,18 +137,13 @@ export async function getMyOrganizationInfo(settings: IntegrationSettings): Prom
   } | null;
   if (!aclsResponse.ok) throw new Error(aclsPayload?.message || "Unable to list managed LinkedIn Company Pages");
 
-  const orgUrn = aclsPayload?.elements?.[0]?.organization;
-  if (!orgUrn) return null;
-  const orgId = orgUrn.split(":").pop() || "";
-
-  const orgResponse = await fetchLinkedinWithAutoRefresh(settings, `https://api.linkedin.com/rest/organizations/${orgId}`);
-  const orgPayload = await orgResponse.json().catch(() => null) as {
-    localizedName?: string;
-    message?: string;
-  } | null;
-  if (!orgResponse.ok) throw new Error(orgPayload?.message || "Unable to read the LinkedIn Company Page");
-
-  return { id: orgId, urn: orgUrn, name: orgPayload?.localizedName || "" };
+  const urns = [...new Set((aclsPayload?.elements || []).map((item) => item.organization || "").filter(Boolean))];
+  return Promise.all(urns.map(async (urn) => {
+    const id = urn.split(":").pop() || "";
+    const response = await fetchLinkedinWithAutoRefresh(settings, `https://api.linkedin.com/rest/organizations/${id}`).catch(() => null);
+    const payload = response?.ok ? await response.json().catch(() => null) as { localizedName?: string } | null : null;
+    return { id, urn, name: payload?.localizedName || `LinkedIn ${id}` };
+  }));
 }
 
 export async function listRecentPostUrns(settings: IntegrationSettings, orgUrn: string, count = 10): Promise<string[]> {
@@ -163,7 +151,7 @@ export async function listRecentPostUrns(settings: IntegrationSettings, orgUrn: 
   url.searchParams.set("q", "author");
   url.searchParams.set("author", orgUrn);
   url.searchParams.set("count", String(count));
-  const response = await fetchLinkedinWithAutoRefresh(settings, url);
+  const response = await fetchLinkedinWithAutoRefresh(settings, url, { headers: { "X-RestLi-Method": "FINDER" } });
   const payload = await response.json().catch(() => null) as {
     elements?: Array<{ id?: string }>;
     message?: string;
@@ -188,6 +176,7 @@ export async function listPostComments(settings: IntegrationSettings, postUrn: s
   const response = await fetchLinkedinWithAutoRefresh(settings, url);
   const payload = await response.json().catch(() => null) as {
     elements?: Array<{
+      commentUrn?: string;
       $URN?: string;
       object?: string;
       actor?: string;
@@ -198,13 +187,16 @@ export async function listPostComments(settings: IntegrationSettings, postUrn: s
   } | null;
   // Comments can be disabled per-post, or a post can have none yet - both
   // are normal states, not failures (mirrors the YouTube 403/404 handling).
+  // A 403 is also what a missing permission looks like, so it is logged: otherwise comments just never arrive.
   if (!response.ok) {
+    if (response.status === 403) console.warn("LinkedIn refused the comments of a post", { postUrn, message: payload?.message });
     if (response.status === 403 || response.status === 404) return [];
     throw new Error(payload?.message || "Unable to list LinkedIn comments");
   }
 
-  return (payload?.elements || []).map((item) => ({
-    commentId: item.$URN || "",
+  // Without its URN a comment can be neither stored apart from the others nor replied to.
+  return (payload?.elements || []).filter((item) => item.commentUrn || item.$URN).map((item) => ({
+    commentId: item.commentUrn || item.$URN || "",
     actorUrn: item.actor || "",
     actorName: "", // Resolving a member/org display name needs a separate lookup by actorUrn - not fetched eagerly to keep the polling cron cheap.
     text: item.message?.text || "",
@@ -214,10 +206,11 @@ export async function listPostComments(settings: IntegrationSettings, postUrn: s
 }
 
 export async function postCommentReply(settings: IntegrationSettings, orgUrn: string, postUrn: string, parentCommentUrn: string, text: string) {
-  const encodedPostUrn = encodeURIComponent(postUrn);
+  // A reply is posted under the comment itself. Its URN has parentheses, which Rest.li reads as syntax unless encoded.
+  const encodedCommentUrn = encodeURIComponent(parentCommentUrn).replace(/\(/g, "%28").replace(/\)/g, "%29");
   const response = await fetchLinkedinWithAutoRefresh(
     settings,
-    `https://api.linkedin.com/rest/socialActions/${encodedPostUrn}/comments`,
+    `https://api.linkedin.com/rest/socialActions/${encodedCommentUrn}/comments`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
