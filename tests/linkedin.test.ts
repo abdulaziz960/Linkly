@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("../lib/prisma", () => ({ prisma: {} }));
 vi.mock("../lib/secret-storage", () => ({ decryptSecret: (value: string) => value, encryptSecret: (value: string) => value }));
 
-import { linkedinVersion, listPostComments, postCommentReply } from "../lib/linkedin";
+import { linkedinScope, linkedinVersion, listPostComments, postCommentReply } from "../lib/linkedin";
 import type { IntegrationSettings } from "../app/dashboard/types";
 
 const settings = {
@@ -25,6 +25,10 @@ describe("LinkedIn client", () => {
   it("uses a version LinkedIn still supports (202511 and older are retired)", () => {
     expect(linkedinVersion).toMatch(/^20\d{2}(0[1-9]|1[0-2])$/);
     expect(Number(linkedinVersion)).toBeGreaterThanOrEqual(202611);
+  });
+
+  it("asks for posts, comments and replies, and for no member data", () => {
+    expect(linkedinScope.split(" ").sort()).toEqual(["r_organization_social", "r_organization_social_feed", "rw_organization_admin", "w_organization_social", "w_organization_social_feed"]);
   });
 
   it("sends the version when it reads comments", async () => {
