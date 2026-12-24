@@ -39,7 +39,10 @@ test.describe("on a phone", () => {
     await expect(box).toHaveValue("السطر الأول\nالسطر الثاني");
     expect((await box.boundingBox())!.height).toBeGreaterThan(oneLine);
     expect(sent).toHaveLength(0);
-    await page.locator('.composer button[type="submit"]').click();
+    const send = page.locator('.composer button[type="submit"]');
+    // One paper plane: an older phone icon used to be drawn under the current one.
+    expect(await send.evaluate((button) => [getComputedStyle(button, "::before").content, getComputedStyle(button, "::after").content])).toEqual(["none", '""']);
+    await send.click();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toContain("السطر الأول\\nالسطر الثاني");
   });
