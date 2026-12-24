@@ -27,8 +27,8 @@ describe("LinkedIn client", () => {
     expect(Number(linkedinVersion)).toBeGreaterThanOrEqual(202611);
   });
 
-  it("asks for posts, comments and replies, and for no member data", () => {
-    expect(linkedinScope.split(" ").sort()).toEqual(["r_organization_social", "r_organization_social_feed", "rw_organization_admin", "w_organization_social", "w_organization_social_feed"]);
+  it("asks for posts, comments, replies and the profile permission, and nothing more", () => {
+    expect(linkedinScope.split(" ").sort()).toEqual(["r_basicprofile", "r_organization_social", "r_organization_social_feed", "rw_organization_admin", "w_organization_social", "w_organization_social_feed"]);
   });
 
   it("sends the version when it reads comments", async () => {

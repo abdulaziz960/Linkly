@@ -15,7 +15,8 @@ import type { IntegrationSettings } from "../app/dashboard/types";
 // (https://learn.microsoft.com/en-us/linkedin/marketing/versioning).
 export const linkedinVersion = "202611";
 // The Posts API reads the page's posts with r_organization_social; the Comments API lists only the "_feed" ones.
-export const linkedinScope = "r_organization_social w_organization_social r_organization_social_feed w_organization_social_feed rw_organization_admin";
+// r_basicprofile is the Profile API's permission, for the commenter's name (getMemberName).
+export const linkedinScope = "r_organization_social w_organization_social r_organization_social_feed w_organization_social_feed rw_organization_admin r_basicprofile";
 
 export function getLinkedinRedirectUri(request: NextRequest) {
   return `${getAppOrigin(request)}/api/linkedin/callback`;
@@ -203,6 +204,18 @@ export async function listPostComments(settings: IntegrationSettings, postUrn: s
     createdAt: item.created?.time ? new Date(item.created.time).toISOString() : "",
     postUrn
   }));
+}
+
+/** A member's display name, or "" when they limit who sees their profile. Never store it (lib/linkedin-names.ts). */
+export async function getMemberName(settings: IntegrationSettings, memberUrn: string): Promise<string> {
+  const id = memberUrn.replace(/^urn:li:person:/, "");
+  if (!/^[\w-]+$/.test(id)) return "";
+  const response = await fetchLinkedinWithAutoRefresh(settings, `https://api.linkedin.com/v2/people/(id:${id})`, { signal: AbortSignal.timeout(8_000) });
+  const payload = await response.json().catch(() => null) as { localizedFirstName?: string; localizedLastName?: string; message?: string } | null;
+  if (!response.ok) throw new Error(`${response.status} ${payload?.message || ""}`.trim());
+  // LinkedIn answers "private" for a member who hides their name.
+  const parts = [payload?.localizedFirstName, payload?.localizedLastName].map((part) => part?.trim() || "").filter((part) => part && part.toLowerCase() !== "private");
+  return parts.join(" ");
 }
 
 export async function postCommentReply(settings: IntegrationSettings, orgUrn: string, postUrn: string, parentCommentUrn: string, text: string) {
