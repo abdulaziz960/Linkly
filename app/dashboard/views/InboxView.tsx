@@ -34,6 +34,7 @@ import type {
   Tag
 } from "../types";
 import { statusLabel } from "../utils/conversation";
+import { enterAddsNewLine } from "../utils/enter-key";
 import { ChannelIcon } from "./SettingsView";
 import ConversationExportDialog from "../components/ConversationExportDialog";
 import { ConversationSummaryCard } from "../components/ConversationSummaryCard";
@@ -1827,7 +1828,7 @@ export default function InboxView({
                           value={commentReplyText}
                           onChange={(event) => setCommentReplyText(event.target.value)}
                           onKeyDown={(event) => {
-                            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || enterAddsNewLine()) return;
                             event.preventDefault();
                             void handleCommentReplySubmit(item.id);
                           }}
@@ -2156,7 +2157,7 @@ export default function InboxView({
                           return;
                         }
 
-                        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || enterAddsNewLine()) return;
 
                         event.preventDefault();
                         event.currentTarget.form?.requestSubmit();
