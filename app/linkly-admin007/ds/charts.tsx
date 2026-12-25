@@ -32,12 +32,15 @@ function niceMax(value: number) {
 }
 
 function ChartTable({ caption, labels, series, format }: { caption: string; labels: string[]; series: Series[]; format: (value: number) => string }) {
+  // The hiding is on a box around the table: a table ignores a 1px height and would stretch the page below the chart.
   return (
-    <table className="ds-sr-only">
-      <caption>{caption}</caption>
-      <thead><tr><th>الفترة</th>{series.map((item) => <th key={item.name}>{item.name}</th>)}</tr></thead>
-      <tbody>{labels.map((label, index) => <tr key={label + index}><th>{label}</th>{series.map((item) => <td key={item.name}>{item.values[index] == null ? "—" : format(item.values[index] as number)}</td>)}</tr>)}</tbody>
-    </table>
+    <div className="ds-sr-only">
+      <table>
+        <caption>{caption}</caption>
+        <thead><tr><th>الفترة</th>{series.map((item) => <th key={item.name}>{item.name}</th>)}</tr></thead>
+        <tbody>{labels.map((label, index) => <tr key={label + index}><th>{label}</th>{series.map((item) => <td key={item.name}>{item.values[index] == null ? "—" : format(item.values[index] as number)}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
   );
 }
 
