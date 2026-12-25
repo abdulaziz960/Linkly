@@ -69,6 +69,21 @@ describe("the dates of a report", () => {
     expect(visitPeriod({ range: "7d" }, now)).toMatchObject({ from: "2026-12-19", to: "2026-12-25", days: 7, start: "2026-12-18T21:00:00.000Z", end: "2026-12-25T09:00:00.001Z", previousStart: "2026-12-11T21:00:00.000Z", previousEnd: "2026-12-18T09:00:00.001Z" });
     expect(visitPeriod({ from: "2026-12-01", to: "2026-12-10" }, now)).toMatchObject({ range: "custom", days: 10, end: "2026-12-10T21:00:00.000Z" });
   });
+  it("turns each quick choice into Riyadh days", () => {
+    const span = (query: object, at = now) => { const { range, from, to, days } = visitPeriod(query, at); return [range, from, to, days]; };
+    expect(span({ range: "today" })).toEqual(["today", "2026-12-25", "2026-12-25", 1]);
+    expect(span({ range: "yesterday" })).toEqual(["yesterday", "2026-12-24", "2026-12-24", 1]);
+    expect(span({ range: "month" })).toEqual(["month", "2026-12-01", "2026-12-25", 25]);
+    expect(span({ range: "last-month" })).toEqual(["last-month", "2026-11-01", "2026-11-30", 30]);
+    expect(span({ range: "last-month" }, new Date("2027-01-05T09:00:00Z"))).toEqual(["last-month", "2026-12-01", "2026-12-31", 31]);
+    // 21:00 UTC is midnight in Riyadh: the day and the month change there, not at UTC midnight.
+    expect(span({ range: "today" }, new Date("2026-12-31T20:59:59Z"))[1]).toBe("2026-12-31");
+    expect(span({ range: "month" }, new Date("2026-12-31T21:00:00Z"))).toEqual(["month", "2027-01-01", "2027-01-01", 1]);
+  });
+  it("covers one chosen day from midnight to midnight, against the day before", () => {
+    expect(visitPeriod({ day: "2026-12-10" }, now)).toMatchObject({ range: "day", days: 1, start: "2026-12-09T21:00:00.000Z", end: "2026-12-10T21:00:00.000Z", previousStart: "2026-12-08T21:00:00.000Z", previousEnd: "2026-12-09T21:00:00.000Z" });
+    expect(visitPeriod({ day: "2026-12-26" }, now).range).toBe("30d"); // tomorrow
+  });
   it("falls back to 30 days and keeps custom dates within bounds", () => {
     for (const query of [{}, { range: "x" }, { from: "2026-12-10", to: "2026-12-01" }, { from: "2026-02-31", to: "2026-03-02" }, { from: "2027-01-01", to: "2027-01-02" }]) expect(visitPeriod(query, now)).toMatchObject({ range: "30d", days: 30 });
     expect(visitPeriod({ from: "2020-01-01", to: "2030-01-01" }, now)).toMatchObject({ to: "2026-12-25", days: 366 });
@@ -158,7 +173,7 @@ describe("counting and totals", () => {
     const week = await loadVisitReport(visitPeriod({ range: "7d" }, now), now);
     expect(week.totals).toEqual({ visits: 4, visitors: 3, views: 5 });
     expect(week.previous).toEqual({ visits: 1, visitors: 1, views: 1 });
-    expect(week).toMatchObject({ comparable: true, activeNow: 1 });
+    expect(week).toMatchObject({ comparable: true });
     expect(week.timeline.map((point) => point.current?.visits)).toEqual([0, 2, 0, 0, 0, 0, 2]);
     expect(week.timeline[6].previous.visits).toBe(1);
     expect(week.pages).toEqual([{ name: "/", count: 3 }, { name: "/pricing", count: 2 }]);
@@ -177,9 +192,31 @@ describe("counting and totals", () => {
     expect(month.timeline.slice(3, 6).map((point) => point.current?.visits ?? null)).toEqual([null, null, 1]); // 1 December
   });
 
+  it("counts who is on the site now once each, on the page they opened last", async () => {
+    const { loadVisitorsNow } = await import("../lib/visit-store");
+    const { prisma } = await import("../lib/prisma");
+    const { GET } = await import("../app/api/admin/visits/now/route");
+    const now = new Date();
+    const row = (id: string, minutesAgo: number, visitor: string, path: string) => ({ id, at: new Date(now.getTime() - minutesAgo * 60_000).toISOString(), day: "", hour: 0, visitor, path });
+    await prisma.siteVisit.createMany({ data: [row("1", 4, "a", "/"), row("2", 1, "a", "/pricing"), row("3", 2, "b", "/pricing"), row("4", 3, "c", "/faq"), row("5", 6, "gone", "/")] });
+    const live = { visitors: 3, pages: [{ name: "/pricing", count: 2 }, { name: "/faq", count: 1 }] };
+    expect(await loadVisitorsNow(now)).toEqual(live);
+
+    user = null;
+    expect((await GET()).status).toBe(403);
+    user = { id: "customer", isPlatformAdmin: 0 };
+    expect((await GET()).status).toBe(403);
+    user = { id: "live-accountant", isPlatformAdmin: 1 };
+    await prisma.platformAdminPermission.create({ data: { userId: "live-accountant", permissions: "billing", updatedAt: "", updatedBy: "" } });
+    expect((await GET()).status).toBe(403);
+    user = { id: "live-writer", isPlatformAdmin: 1 };
+    await prisma.platformAdminPermission.create({ data: { userId: "live-writer", permissions: "content", updatedAt: "", updatedBy: "" } });
+    expect((await (await GET()).json()).data).toEqual(live);
+  });
+
   it("reports nothing, not invented numbers, before the first visit", async () => {
     const { loadVisitReport } = await import("../lib/visit-store");
-    expect(await loadVisitReport(visitPeriod({}, new Date()))).toMatchObject({ since: null, comparable: false, activeNow: 0, totals: { visits: 0, visitors: 0, views: 0 }, pages: [], cities: [] });
+    expect(await loadVisitReport(visitPeriod({}, new Date()))).toMatchObject({ since: null, comparable: false, totals: { visits: 0, visitors: 0, views: 0 }, pages: [], cities: [] });
   });
 });
 

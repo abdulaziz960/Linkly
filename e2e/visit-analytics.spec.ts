@@ -6,8 +6,8 @@ import { skipPwaInstallPopup } from "./support";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
 
 /** Automated browsers are not counted, so the visitor here introduces itself as a phone. */
-async function visitor(browser: Browser, consent?: string) {
-  const context = await browser.newContext({ userAgent: IPHONE, viewport: { width: 390, height: 844 }, extraHTTPHeaders: { "x-linkly-country": "SA", "x-linkly-city": "Jeddah" } });
+async function visitor(browser: Browser, consent?: string, build = "Safari/604.1") {
+  const context = await browser.newContext({ userAgent: IPHONE.replace("Safari/604.1", build), viewport: { width: 390, height: 844 }, extraHTTPHeaders: { "x-linkly-country": "SA", "x-linkly-city": "Jeddah" } });
   await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false }));
   if (consent) await context.addCookies([{ name: "linkly_consent", value: consent, url: "http://127.0.0.1:3217" }, { name: "linkly_consent", value: consent, url: "http://localhost:3217" }]);
   return context;
@@ -50,11 +50,38 @@ test("a visit to the website shows on the analytics page, on a computer and a ph
   await expect(panel("المدن").getByText("جدة", { exact: true })).toBeVisible();
   await expect(panel("الأجهزة").getByText("جوال", { exact: true })).toBeVisible();
 
+  // The live count refreshes by itself: another visitor arrives while the page is open. Two tabs are one visitor.
+  const live = page.getByRole("region", { name: "الموجودون في الموقع الآن" });
+  await expect(live.locator("strong")).toHaveText("1");
+  const second = await visitor(browser, undefined, "Safari/604.2");
+  for (const path of ["/", "/faq"]) {
+    const tab = await second.newPage();
+    const counted = tab.waitForResponse((response) => response.url().endsWith("/api/visit"));
+    await tab.goto(path);
+    await counted;
+  }
+  await expect(live.locator("strong")).toHaveText("2", { timeout: 25000 });
+  await second.close();
+
   const shots = process.env.QUOTE_SHOTS_DIR;
   if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, "analytics-desktop.png"), fullPage: true }); }
   await page.getByRole("radio", { name: "اليوم", exact: true }).click();
   await expect(page).toHaveURL(/range=today/);
   await expect(page.getByRole("heading", { name: "الحركة خلال اليوم" })).toBeVisible();
+
+  // One day, then a range: both apply to the whole page and survive in its address.
+  const riyadhDay = (daysAgo: number) => new Date(Date.now() + 3 * 3600_000 - daysAgo * 86400_000).toISOString().slice(0, 10);
+  await page.getByRole("radio", { name: "يوم محدد" }).click();
+  await page.getByLabel("اليوم", { exact: true }).and(page.locator("input")).fill(riyadhDay(1));
+  await page.getByRole("button", { name: "عرض", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`day=${riyadhDay(1)}`));
+  await expect(page.getByText("لا توجد زيارات في هذه الفترة")).toBeVisible();
+  await page.getByRole("radio", { name: "من – إلى" }).click();
+  await page.getByLabel("من", { exact: true }).fill(riyadhDay(3));
+  await page.getByLabel("إلى", { exact: true }).fill(riyadhDay(0));
+  await page.getByRole("button", { name: "عرض", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`from=${riyadhDay(3)}&to=${riyadhDay(0)}`));
+  await expect(panel("المدن").getByText("جدة", { exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

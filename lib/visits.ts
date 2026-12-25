@@ -109,9 +109,31 @@ export const cityName = (city: string) => CITY_NAMES[city.toLowerCase().replace(
 
 // ---------- Which dates a report covers ----------
 
-export const VISIT_RANGES = [{ value: "today", label: "اليوم", days: 1 }, { value: "7d", label: "7 أيام", days: 7 }, { value: "30d", label: "30 يومًا", days: 30 }, { value: "90d", label: "90 يومًا", days: 90 }, { value: "12m", label: "سنة", days: 365 }] as const;
-export type VisitRange = (typeof VISIT_RANGES)[number]["value"] | "custom";
+export const VISIT_RANGES = [
+  { value: "today", label: "اليوم" }, { value: "yesterday", label: "أمس" }, { value: "7d", label: "آخر 7 أيام" }, { value: "30d", label: "آخر 30 يومًا" },
+  { value: "month", label: "هذا الشهر" }, { value: "last-month", label: "الشهر الماضي" }, { value: "90d", label: "آخر 90 يومًا" }, { value: "12m", label: "آخر سنة" }
+] as const;
+type Preset = (typeof VISIT_RANGES)[number]["value"];
+/** "day" is one chosen day, "custom" a chosen from-to. */
+export type VisitRange = Preset | "day" | "custom";
 export type VisitPeriod = { range: VisitRange; from: string; to: string; days: number; start: string; end: string; previousStart: string; previousEnd: string };
+/** "On the website now" means a page was opened within this many minutes. */
+export const NOW_MINUTES = 5;
+
+function presetDays(range: Preset, today: string): [string, string] {
+  const yesterday = shiftDay(today, -1);
+  const lastMonthEnd = shiftDay(`${today.slice(0, 8)}01`, -1);
+  switch (range) {
+    case "today": return [today, today];
+    case "yesterday": return [yesterday, yesterday];
+    case "7d": return [shiftDay(today, -6), today];
+    case "30d": return [shiftDay(today, -29), today];
+    case "month": return [`${today.slice(0, 8)}01`, today];
+    case "last-month": return [`${lastMonthEnd.slice(0, 8)}01`, lastMonthEnd];
+    case "90d": return [shiftDay(today, -89), today];
+    case "12m": return [shiftDay(today, -364), today];
+  }
+}
 const MAX_DAYS = 366;
 
 const isDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && dayOf(startOfDay(value) || 0) === value;
@@ -120,15 +142,13 @@ const isDay = (value: unknown): value is string => typeof value === "string" && 
  * The chosen dates and the same length of time just before them. A period that includes today stops at this moment,
  * and so does the one it is compared with, so a morning is never compared with a whole day.
  */
-export function visitPeriod(query: { range?: unknown; from?: unknown; to?: unknown }, now: Date): VisitPeriod {
+export function visitPeriod(query: { range?: unknown; day?: unknown; from?: unknown; to?: unknown }, now: Date): VisitPeriod {
   const today = dayOf(now);
-  let range: VisitRange = "30d";
-  let from = shiftDay(today, -29);
-  let to = today;
-  const preset = VISIT_RANGES.find((item) => item.value === query.range);
-  if (preset) {
-    range = preset.value;
-    from = shiftDay(today, 1 - preset.days);
+  let range: VisitRange = VISIT_RANGES.find((item) => item.value === query.range)?.value ?? "30d";
+  let [from, to] = presetDays(range, today);
+  if (isDay(query.day) && query.day <= today) {
+    range = "day";
+    from = to = query.day;
   } else if (isDay(query.from) && isDay(query.to) && query.from <= query.to && query.from <= today) {
     range = "custom";
     to = query.to > today ? today : query.to;

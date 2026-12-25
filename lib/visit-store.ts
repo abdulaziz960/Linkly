@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { ensureSchema } from "./database";
 import { prisma } from "./prisma";
-import { DAY_MS, dayOf, hourOf, shiftDay, type VisitPeriod } from "./visits";
+import { DAY_MS, dayOf, hourOf, NOW_MINUTES, shiftDay, type VisitPeriod } from "./visits";
 
 /** A visit ends after this much quiet; the next page opened starts a new one. */
 const VISIT_GAP_MS = 30 * 60_000;
@@ -40,7 +40,6 @@ export type VisitReport = {
   since: string | null;
   /** False when counting started after the previous period began, so a comparison would mislead. */
   comparable: boolean;
-  activeNow: number;
   totals: VisitTotals;
   previous: VisitTotals;
   /** One entry per day, or per hour for a single day. "current" is null for hours that have not come yet and days before counting began. */
@@ -56,6 +55,21 @@ export type VisitReport = {
   /** Page views in each hour of the day, 0-23. */
   hours: number[];
 };
+
+export type VisitorsNow = { visitors: number; pages: VisitCount[] };
+
+/** Everyone who opened a page in the last few minutes, once each however many tabs they have, and the page they opened last. */
+export async function loadVisitorsNow(now = new Date()): Promise<VisitorsNow> {
+  await ensureSchema();
+  const rows = await prisma.siteVisit.findMany({
+    where: { at: { gte: new Date(now.getTime() - NOW_MINUTES * 60_000).toISOString(), lte: now.toISOString() } },
+    orderBy: { at: "asc" }, select: { visitor: true, path: true }
+  });
+  const lastPage = new Map(rows.map((row) => [row.visitor, row.path]));
+  const pages = new Map<string, number>();
+  for (const path of lastPage.values()) pages.set(path, (pages.get(path) ?? 0) + 1);
+  return { visitors: lastPage.size, pages: [...pages].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 5) };
+}
 
 type Bucket = { bucket: string | number; views: bigint | number; visits: bigint | number; visitors: bigint | number };
 const none = (): VisitTotals => ({ visits: 0, visitors: 0, views: 0 });
@@ -89,11 +103,10 @@ export async function loadVisitReport(period: VisitPeriod, now = new Date()): Pr
     prisma.siteVisit.groupBy({ by: ["country", "city"], where: started, ...count }),
     prisma.siteVisit.groupBy({ by: ["device"], where: started, ...count })
   ]);
-  const [browsers, systems, hourRows, active] = await Promise.all([
+  const [browsers, systems, hourRows] = await Promise.all([
     prisma.siteVisit.groupBy({ by: ["browser"], where: started, ...count }),
     prisma.siteVisit.groupBy({ by: ["os"], where: started, ...count }),
-    prisma.siteVisit.groupBy({ by: ["hour"], where: within, ...count }),
-    prisma.siteVisit.groupBy({ by: ["visitor"], where: { at: { gte: new Date(now.getTime() - 5 * 60_000).toISOString() } } })
+    prisma.siteVisit.groupBy({ by: ["hour"], where: within, ...count })
   ]);
 
   // A single day's visitors are counted over the day itself; adding up its hours would count a long stay twice.
@@ -131,7 +144,7 @@ export async function loadVisitReport(period: VisitPeriod, now = new Date()): Pr
       });
 
   return {
-    period, since: first?.at ?? null, comparable: Boolean(first && first.at <= period.previousStart), activeNow: active.length, totals, previous: before, timeline,
+    period, since: first?.at ?? null, comparable: Boolean(first && first.at <= period.previousStart), totals, previous: before, timeline,
     pages: ranked(pages.map((row) => ({ name: row.path, count: row._count._all }))),
     sources: ranked(sources.map((row) => ({ name: row.source, count: row._count._all }))),
     countries: ranked([...countries].map(([name, amount]) => ({ name, count: amount }))),

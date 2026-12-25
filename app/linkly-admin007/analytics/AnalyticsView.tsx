@@ -48,8 +48,15 @@ export default function AnalyticsView({ report }: { report: VisitReport }) {
   const [loading, startLoading] = useTransition();
   const [metric, setMetric] = useState<Metric>("visits");
   const { period, totals, previous, comparable } = report;
-  const [picking, setPicking] = useState(period.range === "custom");
+  const chosen = period.range === "day" || period.range === "custom" ? period.range : null;
+  const [picking, setPicking] = useState<"day" | "custom" | null>(chosen);
   const today = dayOf(new Date());
+  // The two dates limit each other in the phone's calendar.
+  const [from, setFrom] = useState(period.from);
+  const [to, setTo] = useState(period.to);
+  // New dates arrived (also with the browser's back button): the control follows them.
+  const [shown, setShown] = useState(period);
+  if (shown !== period) { setShown(period); setPicking(chosen); setFrom(period.from); setTo(period.to); }
   const go = (query: string) => startLoading(() => router.push(`/linkly-admin007/analytics?${query}`, { scroll: false }));
 
   const share = (count: number, total: number) => `${total ? Math.round((count / total) * 100) : 0}%`;
@@ -57,11 +64,13 @@ export default function AnalyticsView({ report }: { report: VisitReport }) {
     items.map((item) => ({ label: label(item), value: item.count, hint: [share(item.count, total), hint?.(item)].filter(Boolean).join(" · ") }));
 
   function pick(range: VisitRange) {
-    setPicking(range === "custom");
-    if (range !== "custom") go(`range=${range}`);
+    const dates = range === "day" || range === "custom" ? range : null;
+    setPicking(dates);
+    if (!dates) go(`range=${range}`);
+    else { setFrom(period.from); setTo(period.to); }
   }
 
-  const hint = comparable ? (period.days === 1 ? "عن اليوم الذي قبله" : `عن ${period.days} يومًا قبلها`) : "لا توجد فترة سابقة للمقارنة";
+  const hint = comparable ? (period.days === 1 ? "عن اليوم الذي قبله" : period.days === 2 ? "عن اليومين قبلها" : `عن ${period.days} ${period.days <= 10 ? "أيام" : "يومًا"} قبلها`) : "لا توجد فترة سابقة للمقارنة";
   function stat(label: string, icon: IconName, value: string, now: number, before: number, definition: string) {
     const change = comparable ? visitChange(now, before) : null;
     return <StatCard label={label} icon={icon} value={<span dir="ltr">{value}</span>} hint={hint} delta={change === null ? null : { value: Math.round(change), goodWhen: "up" }} help={{ term: label, definition }} />;
@@ -73,20 +82,21 @@ export default function AnalyticsView({ report }: { report: VisitReport }) {
 
   return (
     <div className="va" aria-busy={loading || undefined}>
-      <div className="va-bar">
-        <div className="va-ranges">
-          <Segmented<VisitRange> label="الفترة" value={picking ? "custom" : period.range} onChange={pick} options={[...VISIT_RANGES, { value: "custom", label: "تاريخ محدد" }]} />
-        </div>
-        <span className="va-now" data-live={report.activeNow > 0 || undefined}><i aria-hidden="true" />في الموقع الآن: <b>{whole(report.activeNow)}</b></span>
+      <div className="va-ranges">
+        <Segmented<VisitRange> label="الفترة" value={picking ?? period.range} onChange={pick} options={[...VISIT_RANGES, { value: "day", label: "يوم محدد" }, { value: "custom", label: "من – إلى" }]} />
       </div>
       {picking ? (
-        <form className="va-dates" onSubmit={(event) => {
+        <form key={picking} className="va-dates" onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
-          go(`from=${form.get("from")}&to=${form.get("to")}`);
+          go(picking === "day" ? `day=${form.get("day")}` : `from=${form.get("from")}&to=${form.get("to")}`);
         }}>
-          <label>من<input className="ds-input" type="date" name="from" required defaultValue={period.from} max={today} /></label>
-          <label>إلى<input className="ds-input" type="date" name="to" required defaultValue={period.to} max={today} /></label>
+          {picking === "day" ? <label>اليوم<input className="ds-input" type="date" name="day" required defaultValue={period.to} max={today} /></label> : (
+            <>
+              <label>من<input className="ds-input" type="date" name="from" required defaultValue={period.from} max={to} onChange={(event) => setFrom(event.target.value)} /></label>
+              <label>إلى<input className="ds-input" type="date" name="to" required defaultValue={period.to} min={from} max={today} onChange={(event) => setTo(event.target.value || today)} /></label>
+            </>
+          )}
           <Button type="submit" variant="primary" loading={loading}>عرض</Button>
         </form>
       ) : null}
