@@ -110,7 +110,7 @@ function persistConsent(value: "accepted" | "rejected") {
 
 const copy = {
   ar: {
-    text: "نستخدم الكوكيز الضرورية، والتحليلات فقط بعد موافقتك.",
+    text: "نستخدم الكوكيز الضرورية، وكوكيز التحليلات فقط بعد موافقتك. ونحسب عدد الزيارات بدون كوكيز وبدون هويتك، إلا إذا رفضت.",
     learnMore: "سياسة الخصوصية",
     reject: "رفض",
     accept: "قبول",
@@ -118,7 +118,7 @@ const copy = {
     essential: "الكوكيز الضرورية",
     essentialDescription: "لازمة لتشغيل الموقع وحفظ تفضيلاتك، ولا يمكن تعطيلها هنا.",
     analytics: "كوكيز التحليلات",
-    analyticsDescription: "تساعدنا على فهم استخدام الموقع. لا تُحمّل أدوات التحليل إلا بعد موافقتك.",
+    analyticsDescription: "تساعدنا على فهم استخدام الموقع. لا تُحمّل أدوات التحليل الخارجية إلا بعد موافقتك، والرفض يوقف حساب زياراتك أيضًا.",
     currentChoice: "اختيارك الحالي",
     undecided: "لم تحدد بعد",
     accepted: "مفعّلة",
@@ -126,7 +126,7 @@ const copy = {
     close: "إغلاق"
   },
   en: {
-    text: "We use essential cookies. Analytics load only if you accept.",
+    text: "We use essential cookies, and analytics cookies only if you accept. We count visits without cookies or your identity, unless you reject.",
     learnMore: "Privacy Policy",
     reject: "Reject",
     accept: "Accept",
@@ -134,7 +134,7 @@ const copy = {
     essential: "Essential cookies",
     essentialDescription: "Needed to run the site and remember your preferences. They cannot be disabled here.",
     analytics: "Analytics cookies",
-    analyticsDescription: "Help us understand site usage. Analytics tools load only after you opt in.",
+    analyticsDescription: "Help us understand site usage. Third-party analytics tools load only after you opt in. Rejecting also stops us counting your visits.",
     currentChoice: "Current choice",
     undecided: "Not set yet",
     accepted: "Enabled",

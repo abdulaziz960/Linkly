@@ -90,7 +90,7 @@ export function LineChart({ labels, series, format, caption, height = 260, area 
               <text x={padding.left - 8} y={y(tick) + 4} textAnchor="end" className="ds-chart-axis">{format(tick)}</text>
             </g>
           ))}
-          {labels.map((label, index) => (index % labelEvery === 0 || index === count - 1) ? (
+          {labels.map((label, index) => ((index % labelEvery === 0 && count - 1 - index >= labelEvery) || index === count - 1) ? (
             <text key={label + index} x={x(index)} y={height - 8} textAnchor="middle" className="ds-chart-axis">{label}</text>
           ) : null)}
           {series.map((item, seriesIndex) => {

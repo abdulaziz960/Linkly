@@ -22,7 +22,7 @@ afterAll(async () => {
 });
 
 describe("the built-in text of the legal pages", () => {
-  // The fixtures are the text the pages showed when they were written in code: moving them into the admin panel must not change a word.
+  // The fixtures are the text the pages must show: moving them into the admin panel must not change a word. (Privacy also says how visits are counted since December 2026.)
   // (The contact page also shows its buttons box from code: its text is compared on the live page, in e2e/legal-pages.spec.ts.)
   for (const slug of LEGAL_SLUGS.filter((item) => item !== "contact")) {
     for (const lang of ["ar", "en"] as const) {

@@ -10,6 +10,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "الإدارة العامة",
     items: [
       { href: BASE, label: "نظرة عامة", icon: "dashboard" },
+      { href: `${BASE}/analytics`, label: "التحليلات", icon: "trendUp" },
       { href: "/dashboard?view=inbox", label: "المحادثات", icon: "message" }
     ]
   },
