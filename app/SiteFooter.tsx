@@ -18,7 +18,7 @@ const copy = {
   }
 } as const;
 
-/** The landing page's footer for pages outside it (anchors point back to the landing page). */
+/** The landing page's footer for pages outside it. */
 export default function SiteFooter({ lang = "ar" }: { lang?: "ar" | "en" }) {
   const text = copy[lang];
   const home = lang === "en" ? "/en" : "/";
@@ -32,8 +32,8 @@ export default function SiteFooter({ lang = "ar" }: { lang?: "ar" | "en" }) {
         </section>
         <nav>
           <b>{text.product}</b>
-          <a href={`${home}#features`}>{text.features}</a>
-          <a href={`${home}#how`}>{text.how}</a>
+          <Link href={prefix("/features")}>{text.features}</Link>
+          <Link href={prefix("/how-it-works")}>{text.how}</Link>
           <Link href={prefix("/solutions")}>{text.solutions}</Link>
           <Link href={prefix("/pricing")}>{text.pricing}</Link>
           <Link href={prefix("/faq")}>{text.faq}</Link>

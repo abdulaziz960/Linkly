@@ -124,7 +124,7 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
   return (
     <div className={s.page} dir={lang === "en" ? "ltr" : "rtl"} lang={lang}>
       <JsonLd data={jsonLd} />
-      <LandingNav lang={lang} anchorBase={lang === "en" ? "/en" : "/"} skipTo="main-content" />
+      <LandingNav lang={lang} skipTo="main-content" />
       <main id="main-content" tabIndex={-1}>
         <section className={`${s.section} ${s.pricing} ${c.dotGrid}`} id="pricing">
           <div className={s.intro}>

@@ -12,7 +12,7 @@ export const shiftDay = (day: string, days: number) => dayOf(startOfDay(day) + d
 // ---------- Which pages count ----------
 
 const PAGE_NAMES: Record<string, string> = {
-  "/": "الرئيسية", "/pricing": "الأسعار", "/signup": "إنشاء حساب", "/solutions": "الحلول", "/blog": "المدونة",
+  "/": "الرئيسية", "/features": "المميزات", "/how-it-works": "طريقة العمل", "/pricing": "الأسعار", "/signup": "إنشاء حساب", "/solutions": "الحلول", "/blog": "المدونة",
   "/faq": "الأسئلة الشائعة", "/contact": "تواصل معنا", "/meeting": "حجز اجتماع", "/developers": "المطورون", "/privacy": "سياسة الخصوصية",
   "/terms": "شروط الاستخدام", "/data-deletion": "حذف البيانات"
 };

@@ -17,6 +17,8 @@ export async function GET() {
     "## Main pages",
     `- [Home (Arabic)](${BASE}/): what Linkly does, channels, features and plans`,
     `- [Home (English)](${BASE}/en): the same, in English`,
+    `- [Features](${BASE}/features): what the product does, by area (${BASE}/en/features in English)`,
+    `- [How it works](${BASE}/how-it-works): the four start steps and what to prepare (${BASE}/en/how-it-works in English)`,
     `- [Pricing](${BASE}/pricing): plans, what each includes, and what the prices cover (${BASE}/en/pricing in English)`,
     `- [FAQ](${BASE}/faq): common questions on WhatsApp, plans, fees, security and the API`,
     `- [Blog](${BASE}/blog): guides for customer service and sales teams`,
