@@ -1642,3 +1642,32 @@ model WebhookRetry {
   @@index([webhookId])
   @@map("webhook_retries")
 }
+
+// One counted page view of the public website (see lib/visit-store.ts). "visitor" is an anonymous code that changes daily.
+model SiteVisit {
+  id      String @id
+  at      String
+  day     String
+  hour    Int
+  visitor String
+  entry   Int    @default(0)
+  path    String
+  source  String @default("")
+  country String @default("")
+  city    String @default("")
+  device  String @default("")
+  browser String @default("")
+  os      String @default("")
+
+  @@index([at])
+  @@index([visitor, at])
+  @@map("site_visits")
+}
+
+// Today's secret for making that code. Yesterday's is deleted, so old codes can never be traced back to anyone.
+model SiteVisitSalt {
+  day  String @id
+  salt String
+
+  @@map("site_visit_salts")
+}

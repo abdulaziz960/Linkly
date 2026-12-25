@@ -1,0 +1,35 @@
+.va { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; transition: opacity .15s ease; }
+.va > * { min-width: 0; }
+.va[aria-busy] { opacity: .6; }
+.va-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.va-ranges { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.va-ranges .ds-segmented { width: max-content; }
+.va-now { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 1px solid var(--ds-border); border-radius: 99px; background: var(--ds-surface); font-size: 13px; color: var(--ds-text-muted); }
+.va-now b { color: var(--ds-text); }
+.va-now i { width: 9px; height: 9px; border-radius: 50%; background: var(--ds-border-strong); }
+.va-now[data-live] i { background: #00b894; box-shadow: 0 0 0 4px color-mix(in srgb, #00b894 22%, transparent); }
+.va-dates { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.va-dates label { display: grid; gap: 4px; font-size: 13px; color: var(--ds-text-muted); }
+.va-period { margin: 0; font-size: 13px; color: var(--ds-text-muted); }
+.va-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.va-panel { min-width: 0; }
+.va-panel .ds-card-head { flex-wrap: wrap; }
+.va-panel .ds-barlist-head > span { min-width: 0; overflow-wrap: anywhere; font-weight: 700; unicode-bidi: plaintext; text-align: right; }
+/* In a right-to-left page "end" is the left side: without this the axis numbers lie over the chart. */
+.va .ds-chart text[text-anchor="end"] { direction: ltr; }
+.va-panel .ds-barlist small { unicode-bidi: plaintext; text-align: right; overflow-wrap: anywhere; }
+.va-wide { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; }
+.va-thirds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.va-note { margin: 14px 0 0; font-size: 13px; color: var(--ds-text-muted); }
+@media (max-width: 1100px) { .va-stats { grid-template-columns: 1fr 1fr; } .va-thirds { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 720px) {
+  .va-stats { gap: 10px; }
+  /* Two cards a row: the explanation opens under its card, inside the screen. */
+  .va-stats .ds-stat { position: relative; }
+  .va-stats .ds-tooltip { position: static; }
+  .va-stats .ds-tooltip .ds-tooltip-body { inset-inline: 0; top: calc(100% + 4px); bottom: auto; width: auto; max-width: none; translate: none !important; }
+  .va-stats .ds-stat { padding: 14px; }
+  .va-stats .ds-stat-value { font-size: 24px; }
+  .va-wide, .va-thirds { grid-template-columns: minmax(0, 1fr); }
+  .va-dates label { flex: 1 1 130px; } .va-dates .ds-btn { flex: 1 1 100%; }
+}

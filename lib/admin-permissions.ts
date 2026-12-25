@@ -8,9 +8,9 @@ export const PERMISSION_LABELS: Record<AdminPermission, { label: string; hint: s
   clients: { label: "العملاء", hint: "عرض العملاء وملفاتهم وتعديل اشتراكاتهم والملاحظات الداخلية." },
   billing: { label: "الإيرادات", hint: "المدفوعات والباقات وأكواد الخصم وإنشاء روابط الدفع." },
   support: { label: "الدعم والتطوير", hint: "تذاكر الدعم الفني واقتراحات التطوير، ودخول محادثات لنكلي ولوحة التحكم." },
-  content: { label: "المحتوى", hint: "المدونة، صفحات الحلول، الصفحات، الصفحات القانونية، الأسئلة الشائعة، نصوص الرئيسية، SEO الصفحات، والتحويلات." },
+  content: { label: "المحتوى", hint: "المدونة، صفحات الحلول، الصفحات، الصفحات القانونية، الأسئلة الشائعة، نصوص الرئيسية، SEO الصفحات، والتحويلات، وتحليلات زيارات الموقع." },
   team: { label: "الفريق والتدقيق", hint: "إدارة أعضاء الفريق وصلاحياتهم وسجل التدقيق، ودخول محادثات لنكلي ولوحة التحكم." },
-  tech: { label: "التقنية", hint: "سجلات النشاط التشغيلية، الاستخدام، وطلبات التطوير." }
+  tech: { label: "التقنية", hint: "سجلات النشاط التشغيلية، الاستخدام، وطلبات التطوير، وتحليلات زيارات الموقع." }
 };
 
 export const PERMISSION_PRESETS: { id: string; label: string; permissions: AdminPermission[] }[] = [
@@ -46,6 +46,7 @@ const BASE = "/linkly-admin007";
 const PATH_RULES: [string, AdminPermission | AdminPermission[]][] = [
   [`${BASE}/clients`, "clients"],
   [`${BASE}/alerts`, "clients"],
+  [`${BASE}/analytics`, ["content", "tech"]],
   [`${BASE}/usage`, ["clients", "tech"]],
   [`${BASE}/storage`, ["clients", "tech"]],
   [`${BASE}/payments`, "billing"],

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import CookieConsent from "./CookieConsent";
 import CustomJsonLd from "./CustomJsonLd";
 import MarketingMetrics from "./MarketingMetrics";
+import VisitCounter from "./VisitCounter";
 import "./globals.css";
 
 const appFont = localFont({
@@ -70,6 +71,7 @@ export default async function RootLayout({
         <CustomJsonLd />
         <CookieConsent />
         <MarketingMetrics />
+        <VisitCounter />
       </body>
     </html>
   );
