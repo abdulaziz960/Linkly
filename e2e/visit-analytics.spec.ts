@@ -85,5 +85,7 @@ test("a visit to the website shows on the analytics page, on a computer and a ph
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // Nothing hidden stretches the page: it ends where its content ends.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - Math.round(document.querySelector("main")!.getBoundingClientRect().height))).toBeLessThanOrEqual(1);
   if (shots) await page.screenshot({ path: join(shots, "analytics-phone.png"), fullPage: true });
 });
