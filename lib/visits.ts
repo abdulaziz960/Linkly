@@ -12,14 +12,15 @@ export const shiftDay = (day: string, days: number) => dayOf(startOfDay(day) + d
 // ---------- Which pages count ----------
 
 const PAGE_NAMES: Record<string, string> = {
-  "/": "الرئيسية", "/pricing": "الأسعار", "/signup": "إنشاء حساب", "/login": "تسجيل الدخول", "/solutions": "الحلول", "/blog": "المدونة",
+  "/": "الرئيسية", "/pricing": "الأسعار", "/signup": "إنشاء حساب", "/solutions": "الحلول", "/blog": "المدونة",
   "/faq": "الأسئلة الشائعة", "/contact": "تواصل معنا", "/meeting": "حجز اجتماع", "/developers": "المطورون", "/privacy": "سياسة الخصوصية",
   "/terms": "شروط الاستخدام", "/data-deletion": "حذف البيانات"
 };
 
 /**
  * The address to count, or null. Only public pages are listed: the dashboard, the admin panel and any address that
- * carries a private code (quotes, orders, invitations, payments) must never be saved. Query strings are dropped.
+ * carries a private code (quotes, orders, invitations, payments) must never be saved. The sign-in page is left out too:
+ * the people who open it are mostly existing customers, not visitors to the website. Query strings are dropped.
  */
 export function countedPath(raw: unknown): string | null {
   if (typeof raw !== "string" || !raw.startsWith("/") || raw.length > 600) return null;

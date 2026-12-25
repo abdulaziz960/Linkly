@@ -32,7 +32,7 @@ describe("which views count", () => {
     expect(countedPath("/pricing/?token=secret#x")).toBe("/pricing");
     expect(countedPath("/en/solutions/clinics")).toBe("/en/solutions/clinics");
     expect(countedPath("/blog/%D9%88%D8%A7%D8%AA%D8%B3%D8%A7%D8%A8")).toBe("/blog/واتساب");
-    for (const path of ["/dashboard", "/linkly-admin007/clients", "/q/secret-token", "/q/secret-token/pay", "/order/AB12", "/activate", "/billing/pay/1", "/join-workspace", "/blog/a/b", "/blog/<script>", "/constructor", "pricing", "/%E0%A4%A", null, 5]) expect(countedPath(path)).toBeNull();
+    for (const path of ["/login", "/dashboard", "/linkly-admin007/clients", "/q/secret-token", "/q/secret-token/pay", "/order/AB12", "/activate", "/billing/pay/1", "/join-workspace", "/blog/a/b", "/blog/<script>", "/constructor", "pricing", "/%E0%A4%A", null, 5]) expect(countedPath(path)).toBeNull();
     expect(pageName("/en")).toBe("الرئيسية (إنجليزي)");
     expect(pageName("/blog/x")).toBe("/blog/x");
   });
