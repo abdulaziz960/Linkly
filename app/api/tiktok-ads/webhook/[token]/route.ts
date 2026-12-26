@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { findTikTokLeadConnectionByToken, storeTikTokLead, type TikTokLeadEntry } from "../../../../../lib/tiktok-leads";
+import { findTikTokLeadConnectionByToken, parseTikTokWebhook, storeTikTokLead, type TikTokLeadEntry } from "../../../../../lib/tiktok-leads";
 
 export const runtime = "nodejs";
 
@@ -13,7 +13,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
   const connection = await findTikTokLeadConnectionByToken(token || "");
   if (!connection) return NextResponse.json({ ok: false }, { status: 404 });
 
-  const payload = await request.json().catch(() => null) as { object?: number; entry?: TikTokLeadEntry[] } | null;
+  const payload = parseTikTokWebhook(await request.text().catch(() => "")) as { object?: number; entry?: TikTokLeadEntry[] } | null;
   if (!payload || payload.object !== 1 || !Array.isArray(payload.entry)) return NextResponse.json({ ok: true, ignored: true });
 
   let stored = 0;

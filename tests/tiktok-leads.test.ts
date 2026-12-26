@@ -137,6 +137,25 @@ describe("TikTok lead webhook", () => {
     expect(await prisma.lead.count({ where: { id: "lead-90001" } })).toBe(1);
   });
 
+  it("keeps every digit of a long lead id, whether TikTok sends it as a number or as text", async () => {
+    const { getTikTokLeadConnection } = await import("../lib/tiktok-leads");
+    const { POST } = await import("../app/api/tiktok-ads/webhook/[token]/route");
+    const { prisma } = await import("../lib/prisma");
+    const token = (await getTikTokLeadConnection("ten-tt"))!.webhookToken;
+    for (const [id, raw] of [["7592656107378704393", "7592656107378704393"], ["7592656107378704395", '"7592656107378704395"']]) {
+      const body = JSON.stringify(leadPayload(1, "0500000223")).replace('"id":1,', `"id":${raw},`);
+      const response = await POST(new NextRequest(`https://linklysa.io/api/tiktok-ads/webhook/${token}`, { method: "POST", body }), { params: Promise.resolve({ token }) });
+      expect(response.status).toBe(200);
+      expect(await prisma.lead.findUnique({ where: { id: `lead-${id}` } })).toMatchObject({ sourceId: id });
+    }
+  });
+
+  it("ignores a body that is not JSON", async () => {
+    const { parseTikTokWebhook } = await import("../lib/tiktok-leads");
+    expect(parseTikTokWebhook("not json")).toBeNull();
+    expect(parseTikTokWebhook("")).toBeNull();
+  });
+
   it("ignores events that are not leads", async () => {
     const { getTikTokLeadConnection } = await import("../lib/tiktok-leads");
     const connection = (await getTikTokLeadConnection("ten-tt"))!;

@@ -216,7 +216,7 @@ function explainRejection(message: string): string {
   return message;
 }
 
-function buildPayload(settings: { eventSetId: string; eventSource: string; testEventCode: string }, event: { name: string; eventId: string; phone: string; clickId?: string; email?: string; properties?: Record<string, unknown> }) {
+function buildPayload(settings: { eventSetId: string; eventSource: string; testEventCode: string }, event: { name: string; eventId: string; phone: string; clickId?: string; email?: string; leadId?: string; properties?: Record<string, unknown> }) {
   return {
     event_source: settings.eventSource,
     event_source_id: settings.eventSetId,
@@ -228,6 +228,8 @@ function buildPayload(settings: { eventSetId: string; eventSource: string; testE
       // The hashed email, when the customer typed one in a form, makes the match stronger than the phone alone.
       user: { phone: hashPhone(event.phone), ...(hashEmail(event.email) ? { email: hashEmail(event.email) } : {}), ...(event.clickId ? { ttclid: event.clickId } : {}) },
       properties: event.properties ?? {},
+      // CRM events only: TikTok ties the event to the person who filled the form through the lead's own id.
+      ...(settings.eventSource === "crm" && event.leadId ? { lead: { lead_id: event.leadId, lead_event_source: "Linkly" } } : {}),
       // Web (Pixel) events carry the page they came from; for a conversation that is the platform's own site.
       ...(settings.eventSource === "web" ? { page: { url: process.env.TIKTOK_EVENTS_PAGE_URL || "https://linklysa.io" } } : {})
     }]
@@ -238,6 +240,19 @@ function buildPayload(settings: { eventSetId: string; eventSource: string; testE
 export const DEAL_CURRENCY = "SAR";
 function dealProperties(dealValue?: number): Record<string, unknown> {
   return typeof dealValue === "number" && Number.isFinite(dealValue) && dealValue > 0 ? { value: Math.round(dealValue * 100) / 100, currency: DEAL_CURRENCY } : {};
+}
+
+/**
+ * TikTok's id of the latest lead form behind this conversation, else "". Only ids TikTok itself gave (digits) count:
+ * a TikTok lead that came in another way carries an id TikTok does not know. Never throws; the event can go without it.
+ */
+async function tiktokFormLeadId(tenantId: string, conversationId: string): Promise<string> {
+  try {
+    const leads = await prisma.lead.findMany({ where: { tenantId, conversationId, source: "tiktok" }, orderBy: { createdAt: "desc" }, select: { sourceId: true } });
+    return leads.find((lead) => /^\d+$/.test(lead.sourceId))?.sourceId ?? "";
+  } catch {
+    return "";
+  }
 }
 
 /** Sends the event mapped to `status` for this conversation. Never throws; a failure is logged and returned. */
@@ -257,7 +272,8 @@ export async function sendLeadStatusEvent(input: { tenantId: string; conversatio
     if (already.length) return { sent: false, skipped: "duplicate", eventName };
 
     const url = process.env.TIKTOK_EVENTS_URL || DEFAULT_EVENTS_URL;
-    const result = await post(url, decryptSecret(row.access_token_enc), buildPayload({ eventSetId: row.event_set_id, eventSource: row.event_source || "crm", testEventCode: row.test_event_code }, { name: eventName, eventId, phone: input.phone, clickId: input.clickId, email: (await getLeadContact(input.tenantId, input.conversationId)).email, properties: { lead_status: input.status, ...dealProperties(input.dealValue) } }));
+    const [contact, leadId] = await Promise.all([getLeadContact(input.tenantId, input.conversationId), tiktokFormLeadId(input.tenantId, input.conversationId)]);
+    const result = await post(url, decryptSecret(row.access_token_enc), buildPayload({ eventSetId: row.event_set_id, eventSource: row.event_source || "crm", testEventCode: row.test_event_code }, { name: eventName, eventId, phone: input.phone, clickId: input.clickId, email: contact.email, leadId, properties: { lead_status: input.status, ...dealProperties(input.dealValue) } }));
     await logEvent({ tenantId: input.tenantId, conversationId: input.conversationId, status: input.status, eventName, eventId, ok: result.ok, httpStatus: result.httpStatus, message: result.message });
     return { sent: true, ok: result.ok, eventName, message: result.message };
   } catch (error) {
