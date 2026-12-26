@@ -54,12 +54,15 @@ test("several leads are selected and moved to a stage together, by the bar and b
   // Dragging one selected card takes the others with it.
   await page.getByRole("checkbox", { name: `تحديد ${leads[0].name}` }).check();
   await page.getByRole("checkbox", { name: `تحديد ${leads[1].name}` }).check();
-  const card = await column(page, "مؤهل للشراء").locator(".pipeline-card-last").first().boundingBox();
+  // By name: the column can hold leads that other specs made.
+  const dragged = page.locator(".pipeline-card", { hasText: leads[0].name }).locator(".pipeline-card-last");
+  await dragged.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  const card = await dragged.boundingBox();
   const target = await column(page, "مهتم بالمشروع").first().boundingBox();
   if (!card || !target) throw new Error("no boxes");
   await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
   await page.mouse.down();
-  await page.mouse.move(target.x + target.width / 2, target.y + 60, { steps: 12 });
+  await page.mouse.move(target.x + target.width / 2, card.y + card.height / 2, { steps: 12 });
   if (shots) await page.screenshot({ path: join(shots, "bulk-drag.png") });
   await page.mouse.up();
   await page.getByRole("button", { name: "تأكيد", exact: true }).click();
