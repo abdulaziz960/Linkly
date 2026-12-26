@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const testDbPath = join(process.cwd(), "tests", ".tmp-tiktok-leads.db");
-const sendTemplate = vi.fn(async (..._args: unknown[]) => ({ ok: true as boolean, error: "" }));
+const sendTemplate = vi.fn(async (..._args: unknown[]) => ({ ok: true as boolean, error: "", messageId: "" }));
 const settings = { leadAdsEnabled: 1, leadWelcomeTemplateName: "welcome_ar" };
 
 vi.mock("../lib/campaign-engine", () => ({ sendWhatsAppTemplate: (...args: unknown[]) => sendTemplate(...args) }));
@@ -135,6 +135,14 @@ describe("TikTok lead webhook", () => {
     await post(connection.webhookToken, leadPayload(90001));
     expect(sendTemplate).toHaveBeenCalledTimes(1);
     expect(await prisma.lead.count({ where: { id: "lead-90001" } })).toBe(1);
+  });
+
+  it("stores the welcome under WhatsApp's own message id, so a later delivery failure shows on it", async () => {
+    const { getTikTokLeadConnection } = await import("../lib/tiktok-leads");
+    sendTemplate.mockResolvedValueOnce({ ok: true, error: "", messageId: "wamid.TT1" });
+    await post((await getTikTokLeadConnection("ten-tt"))!.webhookToken, leadPayload(90010, "0500000224"));
+    const { prisma } = await import("../lib/prisma");
+    expect(await prisma.message.findUnique({ where: { id: "wa-wamid.TT1" } })).toMatchObject({ direction: "out", author: "نظام" });
   });
 
   it("keeps every digit of a long lead id, whether TikTok sends it as a number or as text", async () => {

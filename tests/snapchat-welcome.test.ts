@@ -3,7 +3,7 @@ import { join } from "path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const testDbPath = join(process.cwd(), "tests", ".tmp-snapchat-welcome.db");
-const sendTemplate = vi.fn(async (..._args: unknown[]) => ({ ok: true as boolean, error: "" }));
+const sendTemplate = vi.fn(async (..._args: unknown[]) => ({ ok: true as boolean, error: "", messageId: "" }));
 let settings: { leadAdsEnabled: number; leadWelcomeTemplateName: string } = { leadAdsEnabled: 1, leadWelcomeTemplateName: "welcome_ar" };
 
 vi.mock("../lib/campaign-engine", () => ({ sendWhatsAppTemplate: (...args: unknown[]) => sendTemplate(...args) }));
@@ -44,6 +44,13 @@ async function store(leadId: string, phone: string) {
 }
 
 describe("Snapchat lead welcome on WhatsApp", () => {
+  it("stores the welcome under WhatsApp's own message id, so a later delivery failure shows on it", async () => {
+    sendTemplate.mockResolvedValueOnce({ ok: true, error: "", messageId: "wamid.SN1" });
+    await store("L-NEW-0009", "0500000119");
+    const { prisma } = await import("../lib/prisma");
+    expect(await prisma.message.findUnique({ where: { id: "wa-wamid.SN1" } })).toMatchObject({ direction: "out", author: "نظام" });
+  });
+
   it("sends the welcome template once for a new lead and notes it in the conversation", async () => {
     const result = await store("L-NEW-0001", "0500000111");
     expect(sendTemplate).toHaveBeenCalledTimes(1);
@@ -92,7 +99,7 @@ describe("Snapchat lead welcome on WhatsApp", () => {
     expect(sendTemplate).not.toHaveBeenCalled();
     expect((await prisma.message.findFirst({ where: { conversationId: bad.conversationId, direction: "out" } }))?.text).toContain("غير صالح");
 
-    sendTemplate.mockResolvedValueOnce({ ok: false, error: "واتساب غير مربوط لهذا الحساب" });
+    sendTemplate.mockResolvedValueOnce({ ok: false, messageId: "", error: "واتساب غير مربوط لهذا الحساب" });
     const rejected = await store("L-REJ-0005", "0500000555");
     expect((await prisma.message.findFirst({ where: { conversationId: rejected.conversationId, direction: "out" } }))?.text).toContain("تعذر إرسال");
   });

@@ -234,7 +234,7 @@ async function sendTikTokWelcome(input: { tenantId: string; conversationId: stri
       const result = await sendWhatsAppTemplate(input.tenantId, phone, template, "ar", input.name);
       note = result.ok ? `أُرسلت رسالة ترحيب عبر واتساب (القالب: ${template})` : `تعذر إرسال رسالة الترحيب عبر واتساب: ${result.error}`;
       if (result.ok) {
-        await storeWhatsAppMessage({ phone, name: input.name, text: `أُرسلت رسالة ترحيب (القالب: ${template}) بعد تعبئة العميل نموذج تيك توك.\n${input.summary}`, direction: "out", tenantId: input.tenantId, author: "نظام" })
+        await storeWhatsAppMessage({ phone, name: input.name, text: `أُرسلت رسالة ترحيب (القالب: ${template}) بعد تعبئة العميل نموذج تيك توك.\n${input.summary}`, direction: "out", tenantId: input.tenantId, author: "نظام", messageId: result.messageId })
           .catch((error) => console.error("TikTok welcome conversation failed", error));
       }
     }

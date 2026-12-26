@@ -1873,7 +1873,7 @@ export default function InboxView({
                       })()}
                     </small>
                   ) : null}
-                  {item.direction === "out" && item.deliveryStatus === "failed" && !item.attachment && item.text.trim() && !isClosed && !activeConversation.windowExpired ? (
+                  {item.direction === "out" && item.deliveryStatus === "failed" && item.author !== "نظام" && !item.attachment && item.text.trim() && !isClosed && !activeConversation.windowExpired ? (
                     <button
                       type="button"
                       className="message-retry"

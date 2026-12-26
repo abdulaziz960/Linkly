@@ -72,7 +72,9 @@ async function sendSnapchatWelcome(input: { tenantId: string; conversationId: st
           text: `أُرسلت رسالة ترحيب (القالب: ${template}) بعد تعبئة العميل نموذج سناب شات.\n${input.summary}`,
           direction: "out",
           tenantId: input.tenantId,
-          author: "نظام"
+          author: "نظام",
+          // WhatsApp reports a failed delivery later, under this id.
+          messageId: result.messageId
         }).catch((error) => console.error("Snapchat welcome conversation failed", error));
       }
     }
