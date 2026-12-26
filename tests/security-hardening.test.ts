@@ -52,6 +52,32 @@ describe("trusted proxy rate-limit identity", () => {
 
     expect(getClientIp(request)).toBe("203.0.113.10");
   });
+
+  describe("behind the load balancer", () => {
+    const clientIp = async (forwardedFor: string) => {
+      vi.stubEnv("TRUST_PROXY_HEADERS", "true");
+      const { getClientIp } = await import("../lib/rate-limit");
+      return getClientIp(new Request("http://localhost", { headers: { "x-forwarded-for": forwardedFor } }));
+    };
+
+    it("tells two visitors apart instead of returning the load balancer for both", async () => {
+      expect(await clientIp("203.0.113.10,34.160.198.247")).toBe("203.0.113.10");
+      expect(await clientIp("203.0.113.11, 34.160.198.247")).toBe("203.0.113.11");
+    });
+
+    it("ignores addresses the client wrote itself", async () => {
+      expect(await clientIp("198.51.100.1, 34.160.198.247, 203.0.113.10, 34.160.198.247")).toBe("203.0.113.10");
+    });
+
+    it("is not fooled by the load balancer's address in a request sent straight to run.app", async () => {
+      expect(await clientIp("198.51.100.1, 34.160.198.247, 203.0.113.10")).toBe("203.0.113.10");
+    });
+
+    it("follows LOAD_BALANCER_IPS when the address changes", async () => {
+      vi.stubEnv("LOAD_BALANCER_IPS", "192.0.2.1, 192.0.2.2");
+      expect(await clientIp("203.0.113.10, 192.0.2.2")).toBe("203.0.113.10");
+    });
+  });
 });
 
 describe("Telegram webhook hardening", () => {

@@ -20,20 +20,27 @@ async function ensureRateLimitTable() {
   await tablePromise;
 }
 
+// The public address linklysa.io points to. If it ever changes, set LOAD_BALANCER_IPS (comma-separated):
+// with an unknown address here, every visitor would share one rate limit.
+const DEFAULT_LOAD_BALANCER_IPS = "34.160.198.247";
+
+function loadBalancerAddresses() {
+  return (process.env.LOAD_BALANCER_IPS || DEFAULT_LOAD_BALANCER_IPS).split(",").map((address) => address.trim());
+}
+
 export function getClientIp(request: Request): string {
   // Opt in only after the reverse proxy in front of this app strips
   // client-supplied forwarding headers and rewrites them itself.
   const trustProxyHeaders = process.env.TRUST_PROXY_HEADERS === "true";
   if (!trustProxyHeaders) return "unknown";
 
-  // Cloud Run (and every standard reverse proxy) APPENDS the address it
-  // actually saw to any pre-existing X-Forwarded-For header rather than
-  // replacing it - so the trustworthy value is the LAST entry, not the
-  // first. A client is free to send its own X-Forwarded-For with a forged
-  // IP prepended; taking the first entry would trust that forged value
-  // outright and defeat the rate limit entirely.
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  const forwarded = forwardedFor?.split(",").pop()?.trim();
+  // Only the end of X-Forwarded-For can be trusted: a client may send its own header, and what it wrote stays in front.
+  // - Through the load balancer the list ends with "client, load balancer", so the client is the entry before the last.
+  // - Straight to the run.app address, Cloud Run adds the client last. A client can write the load balancer's address
+  //   into its own header, but never as the last entry, so it cannot pass for a request that came through it.
+  const hops = (request.headers.get("x-forwarded-for") ?? "").split(",").map((hop) => hop.trim()).filter(Boolean);
+  if (hops.length > 1 && loadBalancerAddresses().includes(hops[hops.length - 1])) hops.pop();
+  const forwarded = hops.pop();
   return forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
