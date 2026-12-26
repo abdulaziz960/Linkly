@@ -88,6 +88,23 @@
   align-items: center;
   min-height: 44px;
 }
+/* The pricing summary on the home page: three facts in a row, then a real button. */
+@media (min-width: 981px) {
+  .three {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.more a.button {
+  min-height: 52px;
+  padding: 0 28px;
+  border-radius: var(--rs);
+  background: var(--dark);
+  color: #fff;
+  text-decoration: none;
+}
+.more a.button:hover {
+  filter: brightness(0.9);
+}
 /* Before and after: two plain lists side by side. */
 .compare {
   display: grid;

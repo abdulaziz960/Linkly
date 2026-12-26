@@ -5,8 +5,10 @@ import PricingByActivity from "./PricingByActivity";
 import { shownPlanName } from "../lib/pricing-display";
 import { getPricingDisplay } from "../lib/pricing-display-store";
 import PricingNotes from "./PricingNotes";
+import MetaSetupOffer from "./MetaSetupOffer";
 import SiteFooter from "./SiteFooter";
 import JsonLd from "./JsonLd";
+import HtmlLangSync from "./HtmlLangSync";
 import { getActivePlansForLanding } from "../lib/plans";
 import { getFaqs } from "../lib/faq-store";
 import { planFeatures } from "../lib/plan-features";
@@ -124,7 +126,8 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
   return (
     <div className={s.page} dir={lang === "en" ? "ltr" : "rtl"} lang={lang}>
       <JsonLd data={jsonLd} />
-      <LandingNav lang={lang} skipTo="main-content" />
+      {lang === "en" ? <HtmlLangSync lang="en" dir="ltr" /> : null}
+      <LandingNav lang={lang} skipTo="main-content" switchHref={lang === "en" ? "/pricing" : "/en/pricing"} />
       <main id="main-content" tabIndex={-1}>
         <section className={`${s.section} ${s.pricing} ${c.dotGrid}`} id="pricing">
           <div className={s.intro}>
@@ -134,6 +137,7 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
           </div>
           <PricingByActivity plans={dbPlans} lang={lang} />
           <PricingNotes lang={lang} />
+          <MetaSetupOffer lang={lang} />
         </section>
         <section className={`${s.section} ${s.faq}`} id="faq">
           <div className={s.intro}><span>{text.faqKicker}</span><h2>{text.faqTitle}</h2></div>

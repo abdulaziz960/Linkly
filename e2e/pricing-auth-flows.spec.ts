@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 test("Switch pricing between monthly and yearly", async ({ page }) => {
-  await page.goto("/en#pricing");
+  await page.goto("/en/pricing");
   const pricing = page.locator("#pricing");
   await expect(pricing.getByRole("tab", { name: "Monthly" })).toHaveAttribute("aria-selected", "true");
   await pricing.getByRole("tab", { name: /Yearly/ }).click();
@@ -21,14 +21,14 @@ test("Switch pricing between monthly and yearly", async ({ page }) => {
 });
 
 test("Switch pricing to yearly billing from the URL", async ({ page }) => {
-  await page.goto("/en?billing=yearly#pricing");
+  await page.goto("/en/pricing?billing=yearly");
   const pricing = page.locator("#pricing");
   await expect(pricing.getByRole("tab", { name: /Yearly/ })).toHaveAttribute("aria-selected", "true");
   await expect(pricing).toContainText("1,791 SAR total · billed yearly");
 });
 
 test("Proceed from pricing to sign up with the selected plan and billing cycle", async ({ page }) => {
-  await page.goto("/en?billing=yearly#pricing");
+  await page.goto("/en/pricing?billing=yearly");
   await page.locator("#pricing article").first().getByRole("link").click();
   await expect(page).toHaveURL(/\/signup\?plan=browser-plan&billing=yearly/);
   const selection = page.getByTestId("signup-selected-plan");
