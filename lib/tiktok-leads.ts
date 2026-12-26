@@ -199,6 +199,20 @@ export type TikTokLeadEntry = {
   changes?: Array<{ field?: string; value?: unknown }>;
 };
 
+/**
+ * Pure: the webhook body as JSON, keeping every digit of long ids. TikTok's ids have 19 digits; one sent as a JSON
+ * number would be rounded by JSON.parse, and TikTok would not recognise the lead when its events are sent back.
+ */
+export function parseTikTokWebhook(body: string): unknown {
+  const keepLongIds = (_key: string, value: unknown, context?: { source?: string }) =>
+    typeof value === "number" && !Number.isSafeInteger(value) && /^\d+$/.test(context?.source ?? "") ? context!.source : value;
+  try {
+    return JSON.parse(body, keepLongIds as (key: string, value: unknown) => unknown);
+  } catch {
+    return null;
+  }
+}
+
 /** Pure: the answers of the form as question/answer pairs (field names come from the form the advertiser built). */
 export function answersOf(entry: TikTokLeadEntry) {
   return (entry.changes ?? [])

@@ -205,3 +205,45 @@ describe("TikTok: stronger matching with the customer's email", () => {
     expect(user.phone).toBeTruthy();
   });
 });
+
+describe("TikTok: matching a form lead by its own id", () => {
+  async function seedLead(conversationId: string, tenantId: string, id: string, source: string, sourceId: string, createdAt: string) {
+    const { prisma } = await import("../lib/prisma");
+    await prisma.lead.create({ data: { id, tenantId, customerId: `cust-${conversationId}`, conversationId, source, sourceId, createdAt } });
+  }
+  const leadOf = (sent: Sent[]) => (sent[0].body.data[0] as unknown as { lead?: { lead_id: string; lead_event_source: string } }).lead;
+
+  it("sends the id of the customer's latest TikTok form with CRM events", async () => {
+    await seedConversation("conv-lead-1", "ten-lead", "966500000881");
+    await seedLead("conv-lead-1", "ten-lead", "lead-old", "tiktok", "7592656107378704391", "2026-12-01T00:00:00.000Z");
+    await seedLead("conv-lead-1", "ten-lead", "lead-new", "tiktok", "7592656107378704393", "2026-12-20T00:00:00.000Z");
+    await seedLead("conv-lead-1", "ten-lead", "lead-other", "snapchat", "555", "2026-12-25T00:00:00.000Z");
+    const { saveTikTokAdsSettings, setLeadStatus } = await import("../lib/tiktok-events");
+    await saveTikTokAdsSettings("ten-lead", { eventSetId: "7592656107378704392", accessToken: "tok_" + "l".repeat(20), eventSource: "crm", enabled: true, sendAll: true });
+    const sent = mockTikTok();
+    await setLeadStatus({ tenantId: "ten-lead", conversationId: "conv-lead-1", status: "مؤهل", actor: "x" });
+    expect(leadOf(sent)).toEqual({ lead_id: "7592656107378704393", lead_event_source: "Linkly" });
+    expect(sent[0].body.data[0].user.phone).toBeTruthy();
+  });
+
+  it("sends the event without it when the customer filled no TikTok form", async () => {
+    await seedConversation("conv-lead-2", "ten-lead", "966500000882");
+    await seedLead("conv-lead-2", "ten-lead", "lead-snap", "snapchat", "777", "2026-12-20T00:00:00.000Z");
+    await seedLead("conv-lead-2", "ten-lead", "lead-zap", "tiktok", "zap-abc", "2026-12-21T00:00:00.000Z");
+    const { setLeadStatus } = await import("../lib/tiktok-events");
+    const sent = mockTikTok();
+    expect(await setLeadStatus({ tenantId: "ten-lead", conversationId: "conv-lead-2", status: "مؤهل", actor: "x" })).toMatchObject({ event: { sent: true, ok: true } });
+    expect(leadOf(sent)).toBeUndefined();
+  });
+
+  it("leaves it out of Pixel events, which do not take it", async () => {
+    await seedConversation("conv-lead-3", "ten-lead-web", "966500000883");
+    await seedLead("conv-lead-3", "ten-lead-web", "lead-web", "tiktok", "7592656107378704399", "2026-12-20T00:00:00.000Z");
+    const { saveTikTokAdsSettings, setLeadStatus } = await import("../lib/tiktok-events");
+    await saveTikTokAdsSettings("ten-lead-web", { eventSetId: "DB5QHHRC77U074LG3TQG", accessToken: "tok_" + "w".repeat(20), eventSource: "web", enabled: true, sendAll: true });
+    const sent = mockTikTok();
+    await setLeadStatus({ tenantId: "ten-lead-web", conversationId: "conv-lead-3", status: "مؤهل", actor: "x" });
+    expect(sent).toHaveLength(1);
+    expect(leadOf(sent)).toBeUndefined();
+  });
+});
