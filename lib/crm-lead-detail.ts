@@ -81,7 +81,7 @@ export async function getLeadDetail(tenantId: string, conversationId: string): P
     tags: conversation.tags.map((tag) => tag.tagName),
     firstContactAt: first?.createdAt ?? "",
     lastActivityAt: conversation.lastActivityAt,
-    source: adSource ? `${adSource.platform}${adSource.headline ? ` · ${adSource.headline}` : ""}` : lead?.source ?? conversation.attrUtmSource ?? "",
+    source: adSource ? [adSource.platform, adSource.headline, adSource.adGroupName, adSource.adGroupName ? adSource.adId : ""].filter(Boolean).join(" · ") : lead?.source ?? conversation.attrUtmSource ?? "",
     project,
     unit,
     projectUnits,

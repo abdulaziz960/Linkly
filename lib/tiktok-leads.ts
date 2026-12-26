@@ -193,6 +193,7 @@ export type TikTokLeadEntry = {
   page_name?: string;
   advertiser_id?: string | number;
   campaign_name?: string;
+  adgroup_name?: string;
   ad_name?: string;
   create_time?: number;
   lead_source?: string;
@@ -293,7 +294,7 @@ export async function storeTikTokLead(tenantId: string, entry: TikTokLeadEntry) 
   });
 
   if (alreadyStored) return result;
-  await recordFormAdSource({ tenantId, conversationId, platform: "tiktok", adId: String(entry.ad_name ?? ""), headline: entry.campaign_name || formName });
+  await recordFormAdSource({ tenantId, conversationId, platform: "tiktok", adId: String(entry.ad_name ?? ""), headline: entry.campaign_name || formName, adGroupName: entry.adgroup_name });
   await runInboundMessageAutomations(conversationId, tenantId, summary);
   const { startPlatformLeadAi } = await import("./crm-ai");
   await startPlatformLeadAi(tenantId, conversationId);
