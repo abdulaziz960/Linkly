@@ -28,3 +28,16 @@ test("every item of the main menu opens its own page, and the home page links on
     for (const [section, path] of [["#features", "/features"], ["#how", "/how-it-works"], ["#faq", "/faq"]]) await expect(page.locator(section).locator(`a[href="${base}${path}"]`)).toHaveCount(1);
   }
 });
+
+for (const [home, pricing, link] of [["/", "/pricing", "شف الباقات والأسعار"], ["/en", "/en/pricing", "See plans and pricing"]] as const) {
+  test(`${home}: a short pricing summary leads to the plans on ${pricing}`, async ({ page }) => {
+    await page.goto(home);
+    const summary = page.locator("#pricing");
+    await expect(summary.getByRole("heading", { level: 3 })).toHaveCount(3);
+    await expect(summary.getByRole("tab")).toHaveCount(0);
+    await summary.getByRole("link", { name: link }).click();
+    await expect(page).toHaveURL(new RegExp(`${pricing}$`));
+    await expect(page.locator("#pricing").getByRole("tab").first()).toBeVisible();
+    await expect(page.locator("#pricing")).toContainText("500");
+  });
+}

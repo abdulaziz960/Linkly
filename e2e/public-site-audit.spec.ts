@@ -19,11 +19,14 @@ test("production CSP permits hydration, rejects untrusted inline code and surviv
   });
   await expect(page.locator("html")).not.toHaveAttribute("data-untrusted-script", "ran");
   await page.getByRole("button", { name: "رفض", exact: true }).click();
+  // The plans, with their billing switch, are on the pricing page.
+  await page.getByRole("link", { name: "شف الباقات والأسعار", exact: true }).click();
+  await expect(page).toHaveURL(/\/pricing$/);
   await page.getByRole("tab", { name: /سنوي/ }).click();
   await expect(page.getByRole("tab", { name: /سنوي/ })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("link", { name: "English", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute("content", /Every customer conversation/);
+  await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute("content", /Linkly Pricing/);
   expect(errors).toEqual([]);
 });
 

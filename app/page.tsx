@@ -7,9 +7,8 @@ import logo from "../public/assets/linkly-logo.png";
 import LandingNav from "./LandingNav";
 import MobileCtaVisibility from "./MobileCtaVisibility";
 import WhatsAppCta from "./WhatsAppCta";
-import PricingByActivity from "./PricingByActivity";
-import PricingNotes from "./PricingNotes";
 import s from "./page.module.css";
+import p from "./product-pages.module.css";
 import c from "./landing/landing.module.css";
 import ThreadHero from "./landing/ThreadHero";
 import HeroScene from "./landing/HeroScene";
@@ -40,9 +39,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return applyPageSeo("/", baseMetadata);
 }
 
-// The pricing section reads live Plan rows (price, employee limit, channels,
-// message quota) so an admin's edit shows up immediately - see
-// lib/plan-features.ts. Must be force-dynamic, not ISR/revalidate: the
+// The lowest price shown here is read from the live Plan rows, so an admin's
+// edit shows up immediately (the plans themselves are on /pricing). Must be force-dynamic, not ISR/revalidate: the
 // Docker build's DATABASE_URL is a placeholder that contacts nothing (see
 // Dockerfile), so any attempt to prerender this page during `next build`
 // (which ISR does) fails the whole build - this skips that attempt
@@ -89,16 +87,13 @@ export default async function HomePage(){
     <section className={s.section} id="video"><Intro title="كل محادثاتك بمكان واحد" copy="تعرّف على لنكلي في فيديو قصير: قنواتك وفريقك ومحادثاتك في صندوق وارد واحد."/><HeroVideo/></section>
     <section className={`${s.section} ${s.product}`} id="product"><Intro title="واجهة واحدة ترى فيها ما يحتاجه الفريق الآن" copy="من أول رسالة إلى الإغلاق، تبقى المحادثة والعميل والمسؤول والخطوة التالية في نفس السياق."/><ProductStory lang="ar" steps={productSteps}/></section>
     <section className={s.section} id="why"><Intro title="ليش الفرق تنتقل إلى لنكلي؟" copy="نفس العملاء ونفس الفريق، والفرق في ترتيب الشغل."/><BeforeAfter before={{ title: "قبل: كل قناة لحالها", items: ["رسائل موزعة بين جوالات وتطبيقات", "محد يعرف مين رد على العميل ومين لا", "العميل يعيد كلامه مع كل موظف", "ما تدري كم تأخر الرد إلا إذا اشتكى أحد"] }} after={{ title: "بعد: كل شي في لنكلي", items: ["كل القنوات في صندوق وارد واحد", "كل محادثة لها مسؤول واضح", "سجل العميل قدام أي موظف يستلمه", "تقارير توضح سرعة الرد ووين التأخير"] }}/></section>
-    <section className={`${s.section} ${s.channels}`}><Intro title="كل قناة بطبيعتها. إدارة واحدة لفريقك." copy="فعّل القنوات التي يحتاجها نشاطك، واجعل الفريق يعمل من صندوق وارد واحد."/><ChannelHub lang="ar" descriptions={channelDescriptions}/><div className={s.integrationsNote}><p><b>تكاملات المتاجر:</b> {STORE_INTEGRATION_SUMMARY.ar}</p><p><b>قنوات أخرى حسب الباقة:</b> نماذج العملاء المحتملين من ميتا وسناب شات، تقييمات بروفايل جوجل، ورسائل X. <a href="#compare">التفاصيل في مقارنة الباقات</a></p></div></section>
+    <section className={`${s.section} ${s.channels}`}><Intro title="كل قناة بطبيعتها. إدارة واحدة لفريقك." copy="فعّل القنوات التي يحتاجها نشاطك، واجعل الفريق يعمل من صندوق وارد واحد."/><ChannelHub lang="ar" descriptions={channelDescriptions}/><div className={s.integrationsNote}><p><b>تكاملات المتاجر:</b> {STORE_INTEGRATION_SUMMARY.ar}</p><p><b>قنوات أخرى حسب الباقة:</b> نماذج العملاء المحتملين من ميتا وسناب شات، تقييمات بروفايل جوجل، ورسائل X. <Link href="/pricing#compare">التفاصيل في مقارنة الباقات</Link></p></div></section>
     <section className={s.section} id="guides"><Intro title="اختر قناتك، وراجع متطلبات الربط والخطوات قبل بدء التجربة."/><div className={s.featureGrid}>{localizedSolutions(await getPublicSolutions(), "ar").map((item) => <article key={item.slug}><h3><Link href={solutionPath(item.slug, "ar")}>{item.content.title}</Link></h3><p>{item.content.description}</p></article>)}</div></section>
     <section className={`${s.section} ${s.features}`} id="features"><Intro title="كل ما يحتاجه فريقك لإدارة المحادثة بوضوح" copy="أدوات عملية مبنية حول سير العمل اليومي، لا قائمة طويلة من المزايا النظرية."/><div className={s.featureGrid}>{features.map(([t,c]) =><article key={t}><h3>{t}</h3><p>{c}</p></article>)}</div><MoreLink href="/features">شف كل المميزات</MoreLink><div className={s.inlineCta}><p><b>جاهز تجمع محادثات فريقك؟</b><span>ابدأ بحساب مجاني ثم جهّز قنواتك خطوة بخطوة.</span></p><Link className={s.primary} href="/signup" data-primary-cta="true">ابدأ تجربتك مجانًا</Link></div></section>
     <section className={`${s.section} ${c.howSection}`} id="how"><Intro title="ابدأ خلال أربع خطوات" copy="مسار واضح من إنشاء الحساب إلى أول محادثة يديرها فريقك."/><StepRow steps={START_STEPS.ar.map(([, title, text]) => [title, text] as const)}/><MoreLink center href="/how-it-works">طريقة العمل بالتفصيل</MoreLink></section>
     <section className={`${s.section} ${s.useCases}`}><Intro title="من أول استفسار إلى عميل تمت خدمته"/><div>{[["↗","المبيعات","عميل يأتي من واتساب أو إنستقرام، يُسند لموظف مبيعات وتُحفظ خطوته التالية.","Lead ← تعيين ← متابعة"],["◎","خدمة العملاء","استفسار أو شكوى تدخل للصندوق وتنتقل للفريق الصحيح مع كامل السياق.","رسالة ← فريق ← حل"],["⌁","التشغيل والمتابعة","القواعد والردود السريعة وساعات العمل تقلل التأخير وتحافظ على تجربة ثابتة.","قاعدة ← إجراء ← قياس"]].map((x) =><article key={x[1]}><h3>{x[1]}</h3><p>{x[2]}</p><small dir="rtl">{x[3]}</small></article>)}</div></section>
     <section className={`${s.section} ${s.security}`}><Intro title="بيانات عملائك تستحق حماية على مستوى أعمالك" copy="الحماية جزء أساسي من المنتج، من تسجيل الدخول إلى ربط قنواتك."/><div>{[["01","تشفير بيانات الربط","رموز ومفاتيح ربط القنوات والتكاملات تُحفظ مشفّرة، ولا تظهر كاملة في الواجهة."],["02","صلاحيات حسب الدور","حدّد ما يراه كل موظف وما يستطيع فعله حسب دوره في الفريق."],["03","تحقق من مصدر الرسائل","نتحقق من توقيع الطلبات الواردة من المنصات المرتبطة قبل قبولها."],["04","كلمات مرور وجلسات آمنة","كلمات المرور تُخزَّن بتجزئة أحادية الاتجاه (scrypt) ولا تُحفظ كنص، والجلسات محددة المدة، مع تحقق بخطوتين اختياري."]].map((x) =><article key={x[0]}><div><h3>{x[1]}</h3><p>{x[2]}</p></div></article>)}</div></section>
-    <section className={`${s.section} ${s.pricing}`} id="pricing"><Intro title="باقة واضحة لكل مرحلة من نمو فريقك" copy="ابدأ بالتجربة أولًا، ثم اختر السعة والأدوات المناسبة لطريقة عملك."/><PricingByActivity plans={dbPlans} lang="ar"/>
-      <PricingNotes lang="ar"/>
-      <div className={`${s.metaSetup}`}><span className={s.metaSetupGlow} aria-hidden="true"/><div className={s.metaSetupBadge}><b>500</b><span>ريال<br/>مرة واحدة</span></div><div className={s.metaSetupBody}><h2>ما عندك حساب فيسبوك أو ميتا للأعمال؟</h2><p>نجهز لك الحساب وربط واتساب للأعمال بالكامل — إضافة اختيارية. <Link className={s.metaSetupLink} href="/contact">اعرف التفاصيل</Link></p><p className={s.metaSetupNote}>رسوم الخدمة تدفع مرة واحدة ولا تشمل رسوم ميتا أو أي رسوم طرف ثالث إن وجدت.</p></div></div>
-    </section>
+    <section className={`${s.section} ${s.pricing}`} id="pricing"><Intro title="باقة واضحة لكل مرحلة من نمو فريقك" copy="ابدأ بالتجربة أولًا، ثم اختر السعة والأدوات المناسبة لطريقة عملك."/><div className={`${s.featureGrid} ${p.three}`}>{[[`من ${lowPrice} ريال شهريًا`, "السعر قبل ضريبة القيمة المضافة، ويختلف حسب الباقة."], ["3 أيام مجانًا", "جرّب لنكلي قبل ما تدفع، وبدون بطاقة دفع."], ["شهري أو سنوي", "اختر طريقة الدفع اللي تناسب نشاطك."]].map(([title, text]) => <article key={title}><h3>{title}</h3><p>{text}</p></article>)}</div><p className={`${p.more} ${p.center}`}><Link className={p.button} href="/pricing">شف الباقات والأسعار</Link></p></section>
     <section className={`${s.section} ${s.faq}`} id="faq"><Intro title="إجابات واضحة قبل أن تبدأ"/><div>{faqs.map(([q,a],i)=><details key={q} open={i<2}><summary>{q}<span>+</span></summary><p>{a}</p></details>)}<MoreLink href="/faq">كل الأسئلة الشائعة</MoreLink></div></section>
     <section className={`${s.finalCta}`}><div><h2><T l="ar">خل فريقك يركز على العميل، مو على التنقل بين التطبيقات.</T></h2><p><T l="ar">ابدأ تجربة Linkly مجانًا لمدة 3 أيام.</T></p></div><div><Link href="/signup" data-primary-cta="true"><T l="ar">ابدأ تجربتك مجانًا</T></Link><small><T l="ar">بدون بطاقة دفع</T></small></div></section>
   </main>
