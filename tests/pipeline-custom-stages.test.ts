@@ -54,6 +54,36 @@ describe("custom pipeline stages", () => {
     expect(await addCustomStage("t1", "مرحلة زائدة")).toMatchObject({ ok: false, code: 400 }); // limit of 8
   });
 
+  it("keeps the order the owner chose, per workspace, through adding and removing stages", async () => {
+    const { addCustomStage, removeCustomStage, reorderStages, getTenantStages } = await import("../lib/pipeline-stages");
+    const { ensureSchema } = await import("../lib/database");
+    await ensureSchema();
+    await addCustomStage("t-order", "دفع العربون");
+    const order = ["مهتم", "جديد", "دفع العربون", "مؤهل", "تم الحجز", "عرض سعر", "فاز", "خسر"];
+    expect(await reorderStages("t-order", order)).toEqual({ ok: true, stages: order });
+    expect(await getTenantStages("t-order")).toEqual(order);
+    expect((await getTenantStages("t-order-other"))[0]).toBe("جديد");
+
+    // A new stage goes before the closing stages; a removed and re-added one does not jump back to its old place.
+    await addCustomStage("t-order", "حضر الاجتماع");
+    expect(await getTenantStages("t-order")).toEqual([...order.slice(0, 6), "حضر الاجتماع", "فاز", "خسر"]);
+    await removeCustomStage("t-order", "حضر الاجتماع");
+    await removeCustomStage("t-order", "دفع العربون");
+    await addCustomStage("t-order", "دفع العربون");
+    expect(await getTenantStages("t-order")).toEqual(["مهتم", "جديد", "مؤهل", "تم الحجز", "عرض سعر", "دفع العربون", "فاز", "خسر"]);
+  });
+
+  it("refuses an order that is not exactly the workspace's stages", async () => {
+    const { reorderStages, getTenantStages } = await import("../lib/pipeline-stages");
+    const stages = await getTenantStages("t-bad");
+    expect(await reorderStages("t-bad", "جديد")).toMatchObject({ ok: false, code: 400 });
+    expect(await reorderStages("t-bad", [1, 2])).toMatchObject({ ok: false, code: 400 });
+    expect(await reorderStages("t-bad", stages.slice(1))).toMatchObject({ ok: false, code: 409 });
+    expect(await reorderStages("t-bad", [...stages.slice(1), stages[1]])).toMatchObject({ ok: false, code: 409 });
+    expect(await reorderStages("t-bad", [...stages.slice(1), "غريب"])).toMatchObject({ ok: false, code: 409 });
+    expect(await getTenantStages("t-bad")).toEqual(stages);
+  });
+
   it("removing a stage moves its conversations back to the first stage", async () => {
     const { addCustomStage, removeCustomStage, isTenantStage } = await import("../lib/pipeline-stages");
     const { prisma } = await import("../lib/prisma");
