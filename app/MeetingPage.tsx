@@ -19,7 +19,7 @@ export default async function MeetingPage({ lang }: { lang: Lang }) {
   return (
     <div className={shell.page} dir={lang === "en" ? "ltr" : "rtl"} lang={lang}>
       {lang === "en" ? <HtmlLangSync lang="en" dir="ltr" /> : null}
-      <LandingNav lang={lang} anchorBase={lang === "en" ? "/en" : "/"} skipTo="main-content" />
+      <LandingNav lang={lang} skipTo="main-content" />
       <div className="journey-shell"><main id="main-content" className="journey-page" tabIndex={-1}>
         <section className="journey-copy">
           <span className="journey-kicker">{text.kicker}</span>

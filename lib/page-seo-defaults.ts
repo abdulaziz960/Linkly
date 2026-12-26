@@ -39,6 +39,30 @@ export const DEFAULT_PAGE_SEO: Record<string, PageSeoDefault> = {
     ogTitle: "Linkly | Every customer conversation in one place",
     ogDescription: "One shared inbox for your team: conversation routing, auto-replies, campaigns and reports. Start your free trial today."
   }),
+  "/features": page("/features", {
+    metaTitle: "مميزات Linkly | صندوق موحّد ورد آلي وحملات وتقارير",
+    metaDescription: "تعرّف على مميزات لنكلي: توزيع المحادثات على الفريق، الرد الآلي ومساعد الذكاء الاصطناعي، حملات واتساب، ربط المتاجر، والتقارير.",
+    ogTitle: "مميزات Linkly | كل ما يحتاجه فريق خدمة العملاء",
+    ogDescription: "من توزيع المحادثات والرد الآلي إلى الحملات وربط المتاجر والتقارير، في مكان واحد."
+  }),
+  "/en/features": page("/en/features", {
+    metaTitle: "Linkly Features | Inbox, Auto-Reply, Campaigns, Reports",
+    metaDescription: "See what Linkly does: team conversation routing, auto-reply and an AI assistant, WhatsApp campaigns, store integrations and performance reports.",
+    ogTitle: "Linkly features | Everything a customer team needs",
+    ogDescription: "From routing and auto-reply to campaigns, store integrations and reports, in one place."
+  }),
+  "/how-it-works": page("/how-it-works", {
+    metaTitle: "طريقة العمل: ابدأ مع Linkly في أربع خطوات",
+    metaDescription: "كيف تبدأ مع لنكلي: أنشئ حسابك، اربط قنواتك، أضف فريقك وابدأ الرد. مع قائمة بما تجهزه قبل البدء وأدلة الربط حسب قناتك ونشاطك.",
+    ogTitle: "كيف تبدأ مع Linkly؟",
+    ogDescription: "أربع خطوات من إنشاء الحساب إلى أول رد، وما تحتاج تجهيزه قبلها."
+  }),
+  "/en/how-it-works": page("/en/how-it-works", {
+    metaTitle: "How Linkly Works | Get Started in Four Steps",
+    metaDescription: "How to start with Linkly: create your account, connect your channels, add your team and reply. Includes what to prepare first and guides for each channel.",
+    ogTitle: "How do you start with Linkly?",
+    ogDescription: "Four steps from creating your account to your first reply, and what to prepare before them."
+  }),
   "/solutions": page("/solutions", {
     metaTitle: "حلول Linkly | أدلة واتساب وإنستقرام وسلة لفريقك",
     metaDescription: "أدلة عملية حسب قناتك ونشاطك: صندوق واحد لفريق خدمة العملاء، وإنستقرام، وسلة وزد، والحملات، والرد الآلي، والمطاعم والعيادات.",

@@ -67,7 +67,7 @@ export default function SignupPageClient({ selectedPlan, selectedBilling, plans,
 
   return (
     <div className={shell.page} dir={lang === "ar" ? "rtl" : "ltr"}>
-      <LandingNav lang={lang} anchorBase={lang === "en" ? "/en" : "/"} skipTo="main-content" onSwitchLanguage={() => setLang(lang === "ar" ? "en" : "ar")} />
+      <LandingNav lang={lang} skipTo="main-content" onSwitchLanguage={() => setLang(lang === "ar" ? "en" : "ar")} />
       <div className="journey-shell"><main id="main-content" className="journey-page" tabIndex={-1}>
         <section className="journey-copy">
           <span className="journey-kicker">{text.kicker}</span>

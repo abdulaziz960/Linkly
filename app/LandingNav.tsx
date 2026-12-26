@@ -43,7 +43,7 @@ const copy = {
   }
 } as const;
 
-export default function LandingNav({ lang = "ar", anchorBase = "", skipTo, onSwitchLanguage }: { lang?: "ar" | "en"; anchorBase?: string; skipTo?: string; onSwitchLanguage?: () => void }) {
+export default function LandingNav({ lang = "ar", skipTo, switchHref, onSwitchLanguage }: { lang?: "ar" | "en"; skipTo?: string; /** This page in the other language (the home page when left out). */ switchHref?: string; onSwitchLanguage?: () => void }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
   const text = copy[lang];
@@ -80,7 +80,7 @@ export default function LandingNav({ lang = "ar", anchorBase = "", skipTo, onSwi
   };
   const languageSwitch = onSwitchLanguage
     ? <button type="button" className={s.langSwitch} onClick={() => { close(); onSwitchLanguage(); }}>{text.switchLabel}</button>
-    : <Link href={text.switchHref} onClick={close}>{text.switchLabel}</Link>;
+    : <Link href={switchHref ?? text.switchHref} onClick={close}>{text.switchLabel}</Link>;
 
   return (
     <header
@@ -103,12 +103,12 @@ export default function LandingNav({ lang = "ar", anchorBase = "", skipTo, onSwi
           <i /><i /><i />
         </button>
         <nav id="landing-navigation" className={open ? s.navOpen : ""} aria-label={text.navAria}>
-          <a href={`${anchorBase}#features`} onClick={close}>{text.features}</a>
-          <a href={`${anchorBase}#how`} onClick={close}>{text.how}</a>
+          <Link href={lang === "en" ? "/en/features" : "/features"} onClick={close}>{text.features}</Link>
+          <Link href={lang === "en" ? "/en/how-it-works" : "/how-it-works"} onClick={close}>{text.how}</Link>
           <Link href={lang === "en" ? "/en/solutions" : "/solutions"} onClick={close}>{text.solutions}</Link>
           <Link href={lang === "en" ? "/en/pricing" : "/pricing"} onClick={close}>{text.pricing}</Link>
           <Link href={lang === "en" ? "/en/blog" : "/blog"} onClick={close}>{text.blog}</Link>
-          <a href={`${anchorBase}#faq`} onClick={close}>{text.faq}</a>
+          <Link href={lang === "en" ? "/en/faq" : "/faq"} onClick={close}>{text.faq}</Link>
           <span className={s.mobileLang}>{languageSwitch}</span>
           <Link className={s.mobileLogin} href="/login" onClick={close}>{text.login}</Link>
           <Link className={s.mobileNavCta} href="/signup" onClick={close}>{text.signup}</Link>

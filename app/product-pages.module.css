@@ -1,0 +1,209 @@
+/* The features and "how it works" pages. Colors and spacing come from the site's own tokens (page.module.css). */
+.head {
+  max-width: 820px;
+  padding-block: 84px 40px;
+}
+.head h1 {
+  margin: 0 0 16px;
+  font-size: clamp(36px, 5vw, 56px);
+  line-height: 1.3;
+  letter-spacing: -0.8px;
+}
+.head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1.9;
+}
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}
+.jump a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  color: var(--dark);
+  font-weight: 700;
+}
+@media (hover: hover) {
+  .jump a:hover {
+    background: var(--soft);
+  }
+}
+/* A group: its name stays beside its features while they scroll. */
+.group {
+  display: grid;
+  grid-template-columns: 0.6fr 1.4fr;
+  gap: 56px;
+  padding-block: 56px;
+  border-top: 1px solid var(--line);
+}
+.group > div:first-child {
+  position: sticky;
+  top: 104px;
+  align-self: start;
+}
+.group h2 {
+  margin: 0 0 10px;
+  font-size: clamp(26px, 3vw, 34px);
+  line-height: 1.4;
+}
+.group > div:first-child p,
+.items p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.8;
+}
+.items {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px 40px;
+}
+.items h3 {
+  margin: 0 0 6px;
+  font-size: 19px;
+}
+.note {
+  grid-column: 1 / -1;
+  font-size: 15px;
+}
+.more {
+  margin: 30px 0 0;
+}
+.more a,
+.note a {
+  color: var(--dark);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+/* Before and after: two plain lists side by side. */
+.compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+.compare article {
+  padding: 30px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.compare article:last-child {
+  border-color: transparent;
+  background: var(--soft);
+}
+.compare h3 {
+  margin: 0 0 16px;
+  font-size: 21px;
+}
+.compare ul,
+.ready ul {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.compare li,
+.ready li {
+  position: relative;
+  padding-inline-start: 28px;
+  line-height: 1.75;
+}
+.compare li {
+  color: var(--muted);
+}
+.compare article:last-child li {
+  color: var(--ink);
+}
+.compare li::before,
+.ready li::before {
+  content: "✓";
+  position: absolute;
+  inset-inline-start: 0;
+  color: var(--dark);
+  font-weight: 800;
+}
+.compare article:first-child li::before {
+  content: "×";
+  color: var(--muted);
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 28px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.steps b {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: var(--dark);
+  color: #fff;
+}
+.steps h3 {
+  margin: 0 0 6px;
+  font-size: 19px;
+}
+.steps p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.75;
+}
+.center {
+  text-align: center;
+}
+.ready {
+  display: grid;
+  grid-template-columns: 0.7fr 1.3fr;
+  gap: 56px;
+}
+@media (max-width: 980px) {
+  .group,
+  .ready {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  .group > div:first-child {
+    position: static;
+  }
+  .steps {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 700px) {
+  .head {
+    padding-block: 48px 28px;
+  }
+  .head p {
+    font-size: 16px;
+  }
+  .items,
+  .compare,
+  .steps {
+    grid-template-columns: 1fr;
+  }
+  .group {
+    padding-block: 40px;
+  }
+  .compare article {
+    padding: 22px;
+  }
+}
