@@ -112,7 +112,9 @@ export async function sendExternalLeadWelcomeReport(input: { tenantId: string; p
       text: `أُرسلت رسالة ترحيب (القالب: ${settings.template}) بعد وصول العميل من نموذج خارجي.\n${input.summary}`,
       direction: "out",
       tenantId: input.tenantId,
-      author: "نظام"
+      author: "نظام",
+      // WhatsApp reports a failed delivery later, under this id.
+      messageId: result.messageId
     }).catch((error) => console.error("External lead welcome thread failed", error));
     return { outcome: "sent" };
   } catch (error) {
