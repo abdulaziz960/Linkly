@@ -23,7 +23,7 @@ import { stageDisplayLabel } from "../stage-labels";
 import { useLanguage } from "../i18n";
 import QuickWelcomeTemplate from "../components/QuickWelcomeTemplate";
 import CustomSelect from "../../components/CustomSelect";
-import { confirmDialog } from "../../../lib/ui-dialogs";
+import { confirmDialog, notify, notifyError } from "../../../lib/ui-dialogs";
 import { usePlanAccess } from "../plan-access-context";
 import WaLinks from "../components/WaLinks";
 import CarOrders from "../components/CarOrders";
@@ -79,6 +79,8 @@ function CardBody({
   onRunAutomation,
   onOpenConversation,
   onMove,
+  picked = false,
+  onTogglePick,
   feedback
 }: {
   conversation: Conversation;
@@ -95,6 +97,8 @@ function CardBody({
   onRunAutomation?: (id: string, ruleId: string) => void;
   onOpenConversation?: (id: string) => void;
   onMove?: (id: string, stage: PipelineStage) => void;
+  picked?: boolean;
+  onTogglePick?: (id: string) => void;
   feedback?: string;
 }) {
   const stages = useStages();
@@ -105,16 +109,21 @@ function CardBody({
 
   return (
     <div
-      className="pipeline-card"
+      className={picked ? "pipeline-card picked" : "pipeline-card"}
       data-conversation-id={conversation.id}
       style={{ cursor: "pointer" }}
       onClick={(event) => {
         // A click on a control inside the card (stage, value, buttons) keeps its own job.
-        if ((event.target as HTMLElement).closest("button, input, select, a, textarea, [role='listbox'], [role='option'], .custom-select, .custom-select-list")) return;
+        if ((event.target as HTMLElement).closest("button, label, input, select, a, textarea, [role='listbox'], [role='option'], .custom-select, .custom-select-list")) return;
         openDetail(conversation.id);
       }}
     >
       <div className="pipeline-card-top">
+        {onTogglePick ? (
+          <label className="lead-pick" onPointerDown={(event) => event.stopPropagation()}>
+            <input type="checkbox" checked={picked} aria-label={t(`تحديد ${conversation.customer}`, `Select ${conversation.customer}`)} onChange={() => onTogglePick(conversation.id)} />
+          </label>
+        ) : null}
         <b>{conversation.customer}</b>
         <span className="pipeline-card-channel">{conversation.channel}</span>
       </div>
@@ -200,12 +209,17 @@ function DraggableCard(props: Parameters<typeof CardBody>[0]) {
   );
 }
 
-function Column({ stage, children, t, count }: { stage: PipelineStage; children: React.ReactNode; t: (ar: string, en: string) => string; count: number }) {
+function Column({ stage, children, t, count, allPicked, onPickAll }: { stage: PipelineStage; children: React.ReactNode; t: (ar: string, en: string) => string; count: number; allPicked: boolean; onPickAll: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage });
   const label = useStageLabel();
   return (
     <div ref={setNodeRef} className={`pipeline-column ${isOver ? "over" : ""}`}>
       <div className="pipeline-column-head">
+        {count ? (
+          <label className="lead-pick">
+            <input type="checkbox" checked={allPicked} aria-label={t(`تحديد كل عملاء ${label(stage, t)}`, `Select everyone in ${label(stage, t)}`)} onChange={onPickAll} />
+          </label>
+        ) : null}
         <b>{label(stage, t)}</b>
         <span>{count}</span>
       </div>
@@ -531,6 +545,9 @@ function InternalLeadsTable({
   conversations,
   t,
   savingValueId,
+  pickedIds,
+  onTogglePick,
+  onPickAll,
   onMove,
   onSetDealValue,
   onOpenConversation
@@ -538,6 +555,9 @@ function InternalLeadsTable({
   conversations: Conversation[];
   t: (ar: string, en: string) => string;
   savingValueId: string | null;
+  pickedIds: ReadonlySet<string>;
+  onTogglePick: (id: string) => void;
+  onPickAll: (ids: string[]) => void;
   onMove: (id: string, stage: PipelineStage) => void;
   onSetDealValue: (id: string, value: number) => void;
   onOpenConversation: (id: string) => void;
@@ -556,7 +576,14 @@ function InternalLeadsTable({
         <table className="lead-table">
           <thead>
             <tr>
-              <th>{t("العميل", "Lead")}</th>
+              <th>
+                <span className="lead-table-pick">
+                  <label className="lead-pick">
+                    <input type="checkbox" disabled={!conversations.length} checked={conversations.length > 0 && conversations.every((conversation) => pickedIds.has(conversation.id))} aria-label={t("تحديد الكل", "Select all")} onChange={() => onPickAll(conversations.map((conversation) => conversation.id))} />
+                  </label>
+                  {t("العميل", "Lead")}
+                </span>
+              </th>
               <th>{t("المرحلة", "Stage")}</th>
               <th>{t("المصدر", "Source")}</th>
               <th>{t("الموظف", "Assignee")}</th>
@@ -568,8 +595,15 @@ function InternalLeadsTable({
             {conversations.map((conversation) => {
               const stage = (conversation.pipelineStage || "جديد") as PipelineStage;
               return (
-                <tr key={conversation.id}>
-                  <td data-label={t("العميل", "Lead")}><b>{conversation.customer}</b><small>{conversation.phone}</small></td>
+                <tr key={conversation.id} className={pickedIds.has(conversation.id) ? "picked" : undefined}>
+                  <td data-label={t("العميل", "Lead")}>
+                    <span className="lead-table-pick">
+                      <label className="lead-pick">
+                        <input type="checkbox" checked={pickedIds.has(conversation.id)} aria-label={t(`تحديد ${conversation.customer}`, `Select ${conversation.customer}`)} onChange={() => onTogglePick(conversation.id)} />
+                      </label>
+                      <span><b>{conversation.customer}</b><small>{conversation.phone}</small></span>
+                    </span>
+                  </td>
                   <td data-label={t("المرحلة", "Stage")}>
                     <CustomSelect
                       className="lead-table-stage-select"
@@ -609,6 +643,7 @@ function InternalLeadsTable({
 
 export default function PipelineView({ conversations, automationRules, templates, onOpenConversation, onRefreshData }: PipelineViewProps) {
   const { t } = useLanguage();
+  const label = useStageLabel();
   const [stages, setStages] = useLoadedStages();
   const [manageOpen, setManageOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -630,6 +665,9 @@ export default function PipelineView({ conversations, automationRules, templates
   const [automationMenuId, setAutomationMenuId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Record<string, string>>({});
   const [filters, setFilters] = useState<LeadFilters>(EMPTY_LEAD_FILTERS);
+  const [pickedIds, setPickedIds] = useState<ReadonlySet<string>>(new Set());
+  const [bulkStage, setBulkStage] = useState("");
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
@@ -651,7 +689,73 @@ export default function PipelineView({ conversations, automationRules, templates
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleConversations, localStages]);
+  }, [visibleConversations, localStages, stages]);
+
+  // Only what is on the screen counts as selected: a lead hidden by a filter is never moved unseen.
+  const picked = visibleConversations.filter((conversation) => pickedIds.has(conversation.id));
+
+  function togglePick(id: string) {
+    setPickedIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  /** Selects all of them, or clears them when they are all selected already. */
+  function pickAll(ids: string[]) {
+    setPickedIds((current) => {
+      const next = new Set(current);
+      const all = ids.every((id) => next.has(id));
+      for (const id of ids) {
+        if (all) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  }
+
+  /** Moves the selected leads to one stage. Each goes through the same request as a single move, so its events and record are the same. */
+  async function movePicked(stage: PipelineStage) {
+    if (bulkProgress) return;
+    const name = label(stage, t);
+    const ids = picked.filter((conversation) => stageOf(conversation) !== stage).map((conversation) => conversation.id);
+    if (!ids.length) {
+      notify(t(`المحددون في مرحلة «${name}» أصلًا.`, `The selected leads are already in “${name}”.`));
+      return;
+    }
+    const closing = stage === "فاز" || stage === "خسر";
+    const question = t(`نقل ${ids.length} عميل إلى «${name}»؟`, `Move ${ids.length} lead(s) to “${name}”?`);
+    const warning = closing ? t(" ستُغلق محادثاتهم، وقد تصلهم رسالة التقييم إذا كانت مفعّلة.", " Their conversations will be closed, and they may get the rating message if it is on.") : "";
+    if (!(await confirmDialog(question + warning))) return;
+
+    setBulkProgress({ done: 0, total: ids.length });
+    setLocalStages((current) => ({ ...current, ...Object.fromEntries(ids.map((id) => [id, stage])) }));
+    const failed = new Set<string>();
+    const queue = [...ids];
+    const worker = async () => {
+      for (let id = queue.shift(); id; id = queue.shift()) {
+        const response = await fetch(`/api/conversations/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pipelineStage: stage, ...(closing ? { status: "closed" } : {}) })
+        }).catch(() => null);
+        if (!response?.ok) failed.add(id);
+        setBulkProgress((current) => (current ? { ...current, done: current.done + 1 } : current));
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    await onRefreshData().catch(() => {});
+    setLocalStages((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !ids.includes(id))));
+    setPickedIds(failed); // What could not be moved stays selected, to try again.
+    setBulkProgress(null);
+    if (failed.size) {
+      notifyError(t(`نُقل ${ids.length - failed.size} من ${ids.length}. تعذر نقل ${failed.size} وبقوا محددين، حاول مجددًا.`, `Moved ${ids.length - failed.size} of ${ids.length}. ${failed.size} could not be moved and stay selected; try again.`));
+    } else {
+      setBulkStage("");
+      notify(t(`نُقل ${ids.length} عميل إلى «${name}».`, `Moved ${ids.length} lead(s) to “${name}”.`), "success");
+    }
+  }
 
   async function moveConversation(id: string, stage: PipelineStage) {
     setLocalStages((current) => ({ ...current, [id]: stage }));
@@ -709,7 +813,13 @@ export default function PipelineView({ conversations, automationRules, templates
     if (!over) return;
     const stage = over.id as PipelineStage;
     const conversation = conversations.find((item) => item.id === active.id);
-    if (!conversation || stageOf(conversation) === stage) return;
+    if (!conversation) return;
+    // Dragging one of the selected cards takes the whole selection with it.
+    if (picked.length > 1 && pickedIds.has(conversation.id)) {
+      void movePicked(stage);
+      return;
+    }
+    if (stageOf(conversation) === stage) return;
     void moveConversation(conversation.id, stage);
   }
 
@@ -785,11 +895,25 @@ export default function PipelineView({ conversations, automationRules, templates
           </div>
           <button type="button" className="btn" onClick={() => setManageOpen(true)}>{t("إدارة المراحل", "Manage stages")}</button>
           <LeadFiltersBar stages={stages} filters={filters} options={filterOptions} total={conversations.length} shown={visibleConversations.length} onChange={setFilters} />
+          {picked.length ? (
+            <div className="bulk-bar lead-bulk-bar" role="group" aria-label={t("نقل العملاء المحددين", "Move the selected leads")}>
+              <span className="bulk-count" role="status">{bulkProgress ? t(`جارٍ النقل ${bulkProgress.done} من ${bulkProgress.total}`, `Moving ${bulkProgress.done} of ${bulkProgress.total}`) : t(`${picked.length} محدد`, `${picked.length} selected`)}</span>
+              <select value={bulkStage} disabled={Boolean(bulkProgress)} onChange={(event) => setBulkStage(event.target.value)} aria-label={t("نقل إلى مرحلة", "Move to stage")}>
+                <option value="">{t("اختر المرحلة…", "Choose a stage…")}</option>
+                {stages.map((stage) => <option key={stage} value={stage}>{label(stage, t)}</option>)}
+              </select>
+              <button className="bulk-assign" type="button" disabled={!bulkStage || Boolean(bulkProgress)} onClick={() => void movePicked(bulkStage as PipelineStage)}>{t("نقل", "Move")}</button>
+              <button className="bulk-cancel" type="button" disabled={Boolean(bulkProgress)} aria-label={t("إلغاء التحديد", "Clear selection")} title={t("إلغاء التحديد", "Clear selection")} onClick={() => { setPickedIds(new Set()); setBulkStage(""); }}>×</button>
+            </div>
+          ) : null}
           {layout === "table" ? (
             <InternalLeadsTable
               conversations={visibleConversations}
               t={t}
               savingValueId={savingValueId}
+              pickedIds={pickedIds}
+              onTogglePick={togglePick}
+              onPickAll={pickAll}
               onMove={moveConversation}
               onSetDealValue={setDealValue}
               onOpenConversation={onOpenConversation}
@@ -800,7 +924,7 @@ export default function PipelineView({ conversations, automationRules, templates
           {stages.map((stage) => {
             const items = columns.get(stage) || [];
             return (
-              <Column key={stage} stage={stage} t={t} count={items.length}>
+              <Column key={stage} stage={stage} t={t} count={items.length} allPicked={items.length > 0 && items.every((item) => pickedIds.has(item.id))} onPickAll={() => pickAll(items.map((item) => item.id))}>
                 {items.map((conversation) => (
                   <DraggableCard
                     key={conversation.id}
@@ -818,6 +942,8 @@ export default function PipelineView({ conversations, automationRules, templates
                     onRunAutomation={runAutomation}
                     onOpenConversation={onOpenConversation}
                     onMove={moveConversation}
+                    picked={pickedIds.has(conversation.id)}
+                    onTogglePick={togglePick}
                     feedback={feedback[conversation.id]}
                   />
                 ))}
@@ -827,6 +953,8 @@ export default function PipelineView({ conversations, automationRules, templates
         </div>
         <DragOverlay>
           {activeConversation ? (
+            <>
+            {picked.length > 1 && pickedIds.has(activeConversation.id) ? <span className="lead-drag-count">{t(`${picked.length} عملاء`, `${picked.length} leads`)}</span> : null}
             <CardBody
               conversation={activeConversation}
               t={t}
@@ -834,6 +962,7 @@ export default function PipelineView({ conversations, automationRules, templates
               templates={templates}
               automationRules={automationRules}
             />
+            </>
           ) : null}
         </DragOverlay>
       </DndContext>
