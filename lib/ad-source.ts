@@ -14,6 +14,8 @@ export type AdSource = {
   platform: "meta" | "tiktok" | "snapchat" | "google" | "unknown";
   adId: string;
   headline: string;
+  /** The ad group's name, when the platform sends it (TikTok lead forms). */
+  adGroupName?: string;
   sourceUrl: string;
   clickId: string;
   matchedBy: string;
@@ -103,7 +105,7 @@ function ensureTable() {
     )`)
     .then(async () => {
       // Added after the table first shipped; a second run finds the column and the error is ignored.
-      for (const column of ["thumbnail_url", "media_type"]) {
+      for (const column of ["thumbnail_url", "media_type", "ad_group_name"]) {
         await prisma.$executeRawUnsafe(`ALTER TABLE conversation_ad_source ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`).catch(() => undefined);
       }
     })
@@ -151,14 +153,14 @@ export async function ensureTikTokThumbnail(tenantId: string, conversationId: st
   }
 }
 
-type Row = { platform: string; ad_id: string; headline: string; source_url: string; click_id: string; matched_by: string; raw_json: string; thumbnail_url: string; media_type: string; created_at: string };
+type Row = { platform: string; ad_id: string; headline: string; source_url: string; click_id: string; matched_by: string; raw_json: string; thumbnail_url: string; media_type: string; ad_group_name: string; created_at: string };
 
 export async function getAdSource(tenantId: string, conversationId: string): Promise<AdSource | null> {
   await ensureTable();
-  const rows = await prisma.$queryRaw<Row[]>`SELECT platform, ad_id, headline, source_url, click_id, matched_by, raw_json, thumbnail_url, media_type, created_at FROM conversation_ad_source WHERE conversation_id = ${conversationId} AND tenant_id = ${tenantId}`;
+  const rows = await prisma.$queryRaw<Row[]>`SELECT platform, ad_id, headline, source_url, click_id, matched_by, raw_json, thumbnail_url, media_type, ad_group_name, created_at FROM conversation_ad_source WHERE conversation_id = ${conversationId} AND tenant_id = ${tenantId}`;
   const row = rows[0];
   if (!row) return null;
-  return { platform: row.platform as AdSource["platform"], adId: row.ad_id, headline: row.headline, sourceUrl: row.source_url, clickId: row.click_id, matchedBy: row.matched_by, raw: row.raw_json, thumbnailUrl: row.thumbnail_url === NO_PICTURE ? "" : row.thumbnail_url || "", pictureLookedUp: row.thumbnail_url === NO_PICTURE, mediaType: row.media_type === "video" ? "video" : row.media_type === "image" ? "image" : "", createdAt: row.created_at };
+  return { platform: row.platform as AdSource["platform"], adId: row.ad_id, headline: row.headline, adGroupName: row.ad_group_name, sourceUrl: row.source_url, clickId: row.click_id, matchedBy: row.matched_by, raw: row.raw_json, thumbnailUrl: row.thumbnail_url === NO_PICTURE ? "" : row.thumbnail_url || "", pictureLookedUp: row.thumbnail_url === NO_PICTURE, mediaType: row.media_type === "video" ? "video" : row.media_type === "image" ? "image" : "", createdAt: row.created_at };
 }
 
 /**
@@ -187,12 +189,12 @@ export async function recordLinkAdSource(input: { tenantId: string; conversation
  * strip above the messages shows the campaign / ad like it does for click-to-WhatsApp. Never overwrites a source
  * already captured; never throws.
  */
-export async function recordFormAdSource(input: { tenantId: string; conversationId: string; platform: "meta" | "tiktok" | "snapchat" | "google"; adId?: string; headline?: string; sourceUrl?: string }): Promise<void> {
+export async function recordFormAdSource(input: { tenantId: string; conversationId: string; platform: "meta" | "tiktok" | "snapchat" | "google"; adId?: string; headline?: string; adGroupName?: string; sourceUrl?: string }): Promise<void> {
   try {
     await ensureTable();
     if (await getAdSource(input.tenantId, input.conversationId)) return;
     const now = new Date().toISOString();
-    await prisma.$executeRaw`INSERT INTO conversation_ad_source (conversation_id, tenant_id, platform, ad_id, headline, source_url, click_id, matched_by, raw_json, thumbnail_url, media_type, created_at) VALUES (${input.conversationId}, ${input.tenantId}, ${input.platform}, ${str(input.adId, 200)}, ${str(input.headline, 300)}, ${httpsUrl(input.sourceUrl)}, '', 'lead_form', '', '', '', ${now})`;
+    await prisma.$executeRaw`INSERT INTO conversation_ad_source (conversation_id, tenant_id, platform, ad_id, headline, source_url, click_id, matched_by, raw_json, thumbnail_url, media_type, ad_group_name, created_at) VALUES (${input.conversationId}, ${input.tenantId}, ${input.platform}, ${str(input.adId, 200)}, ${str(input.headline, 300)}, ${httpsUrl(input.sourceUrl)}, '', 'lead_form', '', '', '', ${str(input.adGroupName, 300)}, ${now})`;
   } catch (error) {
     console.error("Form ad source failed", error);
   }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLanguage } from "../i18n";
 
-type Source = { platform: "meta" | "tiktok" | "snapchat" | "google" | "unknown"; adId: string; headline: string; sourceUrl: string; hasClickId: boolean; thumbnailUrl?: string; mediaType?: "image" | "video" | ""; fromForm?: boolean; adIdIsFormId?: boolean };
+type Source = { platform: "meta" | "tiktok" | "snapchat" | "google" | "unknown"; adId: string; headline: string; adGroupName?: string; sourceUrl: string; hasClickId: boolean; thumbnailUrl?: string; mediaType?: "image" | "video" | ""; fromForm?: boolean; adIdIsFormId?: boolean };
 
 /** A slim strip above the messages saying which ad opened the conversation; nothing is shown for conversations that did not come from an ad. */
 export default function AdSourceBanner({ conversationId }: { conversationId: string }) {
@@ -48,8 +48,10 @@ export default function AdSourceBanner({ conversationId }: { conversationId: str
           <span style={{ padding: "1px 10px", borderRadius: 999, fontWeight: 800, fontSize: 12, background: "#178a82", color: "#fff" }}>{platform}</span>
           <b>{source.fromForm ? t("جاءت من نموذج إعلان", "Came from an ad form") : t("جاءت من إعلان", "Came from an ad")}</b>
         </div>
-        {source.headline ? <span style={{ fontWeight: 700 }}>{source.headline}</span> : null}
-        {source.adId ? <small dir="ltr" style={{ textAlign: "start", opacity: 0.8 }}>{source.adIdIsFormId || (source.fromForm && source.platform === "snapchat") ? t("معرّف النموذج", "Form ID") : t("معرّف الإعلان", "Ad ID")}: {source.adId}</small> : null}
+        {source.headline ? <span style={{ fontWeight: 700 }}>{source.adGroupName ? `${t("الحملة", "Campaign")}: ` : ""}{source.headline}</span> : null}
+        {source.adGroupName ? <span>{t("المجموعة الإعلانية", "Ad group")}: {source.adGroupName}</span> : null}
+        {/* A TikTok form brings the ad's name, not its number. */}
+        {source.adId && source.fromForm && source.platform === "tiktok" && !source.adIdIsFormId ? <span>{t("الإعلان", "Ad")}: {source.adId}</span> : source.adId ? <small dir="ltr" style={{ textAlign: "start", opacity: 0.8 }}>{source.adIdIsFormId || (source.fromForm && source.platform === "snapchat") ? t("معرّف النموذج", "Form ID") : t("معرّف الإعلان", "Ad ID")}: {source.adId}</small> : null}
         {source.sourceUrl ? <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer" dir="ltr" style={{ textAlign: "start", fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{source.sourceUrl}</a> : null}
       </div>
     </div>

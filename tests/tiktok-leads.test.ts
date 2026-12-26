@@ -53,7 +53,7 @@ afterAll(async () => {
 
 const leadPayload = (id: number, phone = "0500000222", name = "نورة") => ({
   object: 1,
-  entry: [{ id, page_id: 77, page_name: "نموذج الافتتاح", campaign_name: "حملة الافتتاح", ad_name: "إعلان 1", advertiser_id: 111, create_time: 1760000000, lead_source: "INSTANT_FORM", changes: [{ field: "name", value: name }, { field: "phone_number", value: phone }, { field: "email", value: "n@example.com" }] }],
+  entry: [{ id, page_id: 77, page_name: "نموذج الافتتاح", campaign_name: "حملة الافتتاح", adgroup_name: "مجموعة الرياض", ad_name: "إعلان 1", advertiser_id: 111, create_time: 1760000000, lead_source: "INSTANT_FORM", changes: [{ field: "name", value: name }, { field: "phone_number", value: phone }, { field: "email", value: "n@example.com" }] }],
   time: 1760000100
 });
 
@@ -128,8 +128,10 @@ describe("TikTok lead webhook", () => {
     const { prisma } = await import("../lib/prisma");
     const lead = await prisma.lead.findUnique({ where: { id: "lead-90001" } });
     expect(lead).toMatchObject({ source: "tiktok", tenantId: "ten-tt", name: "نورة", phone: "0500000222", email: "n@example.com", formName: "نموذج الافتتاح", adAccountId: "111" });
-    const source = await prisma.$queryRaw<Array<{ platform: string; headline: string }>>`SELECT platform, headline FROM conversation_ad_source WHERE conversation_id = ${lead!.conversationId}`;
-    expect(source[0]).toEqual({ platform: "tiktok", headline: "حملة الافتتاح" });
+    const source = await prisma.$queryRaw<Array<{ platform: string; headline: string; ad_group_name: string; ad_id: string }>>`SELECT platform, headline, ad_group_name, ad_id FROM conversation_ad_source WHERE conversation_id = ${lead!.conversationId}`;
+    expect(source[0]).toEqual({ platform: "tiktok", headline: "حملة الافتتاح", ad_group_name: "مجموعة الرياض", ad_id: "إعلان 1" });
+    const { getLeadDetail } = await import("../lib/crm-lead-detail");
+    expect((await getLeadDetail(lead!.tenantId, lead!.conversationId))?.source).toBe("tiktok · حملة الافتتاح · مجموعة الرياض · إعلان 1");
 
     // TikTok delivers at least once: the same lead again changes nothing and welcomes nobody twice.
     await post(connection.webhookToken, leadPayload(90001));
