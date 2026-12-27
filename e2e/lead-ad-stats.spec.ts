@@ -47,6 +47,18 @@ test("the leads stats rank the ads by the customers they brought", async ({ page
     await page.waitForTimeout(500);
     await page.screenshot({ path: join(shots, "ad-stats-computer.png") });
   }
+  // The daily chart: a day's numbers on pointing at it, and the same numbers as a table.
+  await page.locator(".ls-day").last().hover();
+  await expect(page.locator(".ls-tip")).toContainText("عملاء جدد");
+  if (shots) await page.screenshot({ path: join(shots, "stats-top.png") });
+  await page.getByRole("button", { name: "عرض كجدول" }).click();
+  await expect(page.locator(".ls-days-table tbody tr")).toHaveCount(14);
+  await page.getByRole("button", { name: "عرض كرسم" }).click();
+  if (shots) {
+    await page.setViewportSize({ width: 2560, height: 1500 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(shots, "stats-wide.png") });
+  }
   // Everything fits a phone's width.
   await page.setViewportSize({ width: 390, height: 844 });
   await section.scrollIntoViewIfNeeded();
@@ -60,7 +72,14 @@ test("the leads stats rank the ads by the customers they brought", async ({ page
     await page.screenshot({ path: join(shots, "ad-stats-phone.png") });
   }
 
+  if (shots) {
+    await page.locator(".ls-chart").scrollIntoViewIfNeeded();
+    await page.locator(".ls-day").nth(3).click();
+    await page.screenshot({ path: join(shots, "stats-phone-chart.png") });
+  }
+
   // A period with no ads says so.
+  await section.getByRole("button", { name: "تاريخ محدد" }).click();
   await section.getByLabel("من تاريخ").fill("2020-01-01");
   await section.getByLabel("إلى تاريخ").fill("2020-01-02");
   await expect(section.getByText("لا يوجد عملاء من الإعلانات في هذه الفترة.")).toBeVisible();
