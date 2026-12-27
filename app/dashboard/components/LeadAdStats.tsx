@@ -21,6 +21,7 @@ export default function LeadAdStats() {
   const [platform, setPlatform] = useState("");
   const [from, setFrom] = useState(() => daysAgo(29));
   const [to, setTo] = useState(() => daysAgo(0));
+  const [custom, setCustom] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
@@ -46,65 +47,70 @@ export default function LeadAdStats() {
   const visible = showAll ? rows : rows.slice(0, SHORT);
   const most = Math.max(1, rows[0]?.leads ?? 1);
   const platforms = [...new Set([...(data?.platforms ?? []), ...(platform ? [platform] : [])])];
-  const cell = { padding: "10px 5px", verticalAlign: "top" } as const;
-  // One row on a phone too, where the page's own tabs stack.
-  const tabs = { marginTop: 0, display: "flex", flexDirection: "row", flexWrap: "nowrap", width: "auto", maxWidth: "100%" } as const;
-  const field = { minHeight: 44, width: "100%", padding: "0 12px", borderRadius: 10, border: "1px solid var(--line, #cfdcd9)", backgroundColor: "var(--surface, #fff)", color: "inherit", font: "inherit" } as const;
-  const share = (count: number, leads: number) => (count ? <small style={{ display: "block", opacity: 0.65 }}>{Math.round((count / leads) * 100)}{t("٪", "%")}</small> : null);
+  const share = (count: number, leads: number) => (count ? <small>{Math.round((count / leads) * 100)}{t("٪", "%")}</small> : null);
 
   return (
-    <section aria-label={t("أفضل الإعلانات", "Top ads")} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, minWidth: 0 }}>
-      <h3 style={{ margin: 0, fontSize: 16 }}>{t("أفضل الإعلانات", "Top ads")}</h3>
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-        <div className="pipeline-tabs" role="group" aria-label={t("عرض حسب", "Show by")} style={tabs}>
+    <section className="ls-card" aria-label={t("أفضل الإعلانات", "Top ads")}>
+      <div className="ls-head">
+        <h3>{t("أفضل الإعلانات", "Top ads")}</h3>
+        {data?.total ? <small>{t(`${data.total} عميل جاء من الإعلانات`, `${data.total} customers came from ads`)}</small> : null}
+      </div>
+      <div className="ls-filters">
+        <div className="ls-seg" role="group" aria-label={t("عرض حسب", "Show by")}>
           {levels.map(([id, label]) => <button key={id} type="button" aria-pressed={level === id} onClick={() => { setLevel(id); setShowAll(false); }}>{label}</button>)}
         </div>
-        <div className="pipeline-tabs" role="group" aria-label={t("فترة الإعلانات", "Ads period")} style={tabs}>
+        <div className="ls-seg" role="group" aria-label={t("فترة الإعلانات", "Ads period")}>
           {ranges.map(([start, label]) => {
             const end = start ? daysAgo(0) : "";
-            return <button key={label} type="button" aria-pressed={from === start && to === end} onClick={() => { setFrom(start); setTo(end); }}>{label}</button>;
+            return <button key={label} type="button" aria-pressed={!custom && from === start && to === end} onClick={() => { setCustom(false); setFrom(start); setTo(end); }}>{label}</button>;
           })}
+          <button type="button" aria-pressed={custom} onClick={() => setCustom(true)}>{t("تاريخ محدد", "Dates")}</button>
         </div>
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10, maxWidth: 560 }}>
-        <label style={{ display: "grid", gap: 4 }}><small>{t("المنصة", "Platform")}</small>
-          <select style={{ ...field, paddingInlineEnd: 34 }} value={platform} onChange={(event) => setPlatform(event.target.value)}>
-            <option value="">{t("كل المنصات", "All platforms")}</option>
-            {platforms.map((id) => <option key={id} value={id}>{platformName(id)}</option>)}
-          </select>
-        </label>
-        <label style={{ display: "grid", gap: 4 }}><small>{t("من تاريخ", "From")}</small><input type="date" style={field} value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></label>
-        <label style={{ display: "grid", gap: 4 }}><small>{t("إلى تاريخ", "To")}</small><input type="date" style={field} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label>
+        <select aria-label={t("المنصة", "Platform")} value={platform} onChange={(event) => setPlatform(event.target.value)}>
+          <option value="">{t("كل المنصات", "All platforms")}</option>
+          {platforms.map((id) => <option key={id} value={id}>{platformName(id)}</option>)}
+        </select>
+        {custom ? (
+          <div className="ls-dates">
+            <label>{t("من تاريخ", "From")}<input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></label>
+            <label>{t("إلى تاريخ", "To")}<input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label>
+          </div>
+        ) : null}
       </div>
 
-      {failed ? <p role="alert" style={{ margin: 0 }}>{t("تعذر تحميل أرقام الإعلانات. حدّث الصفحة وجرّب مرة ثانية.", "Could not load the ad numbers. Refresh and try again.")}</p> : null}
+      {failed ? <p role="alert" className="ls-empty">{t("تعذر تحميل أرقام الإعلانات. حدّث الصفحة وجرّب مرة ثانية.", "Could not load the ad numbers. Refresh and try again.")}</p> : null}
       {!failed && data ? (
         <>
-          <p style={{ margin: 0, opacity: 0.8 }}>{t(`${data.total} عميل جاء من الإعلانات في هذه الفترة.`, `${data.total} customers came from ads in this period.`)}</p>
           {rows.length ? (
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <div className="ls-table-wrap">
+              <table className="ls-table ls-ads">
                 <thead>
-                  <tr>{["#", levels.find(([id]) => id === level)![1], t("المسجلون", "Leads"), stageDisplayLabel("مؤهل", lang), stageDisplayLabel("تم الحجز", lang), stageDisplayLabel("فاز", lang)].map((heading) => <th key={heading} style={{ ...cell, textAlign: "start", fontWeight: 600, fontSize: 13, opacity: 0.75 }}>{heading}</th>)}</tr>
+                  <tr>{["#", levels.find(([id]) => id === level)![1], t("المسجلون", "Leads"), stageDisplayLabel("مؤهل", lang), stageDisplayLabel("تم الحجز", lang), stageDisplayLabel("فاز", lang)].map((heading) => <th key={heading}>{heading}</th>)}</tr>
                 </thead>
                 <tbody>
                   {visible.map((row, index) => (
-                    <tr key={row.key} style={{ borderTop: "1px solid var(--line, #e6ecea)" }}>
-                      <td style={cell}>{index + 1}</td>
-                      <td style={{ ...cell, overflowWrap: "anywhere" }}><b><bdi>{row.name}</bdi></b><br /><small style={{ opacity: 0.65 }}>{platformName(row.platform)}{row.parent ? <> · <bdi>{row.parent}</bdi></> : null}</small>
-                        <span style={{ display: "block", marginTop: 6, height: 6, borderRadius: 6, background: "#0f766e", width: `${(row.leads / most) * 100}%`, minWidth: 6 }} /></td>
-                      <td style={cell}><b>{row.leads}</b></td>
-                      <td style={cell}>{row.qualified}{share(row.qualified, row.leads)}</td>
-                      <td style={cell}>{row.booked}{share(row.booked, row.leads)}</td>
-                      <td style={cell}>{row.sold}{share(row.sold, row.leads)}</td>
+                    <tr key={row.key}>
+                      <td><span className="ls-rank">{index + 1}</span></td>
+                      <td>
+                        <b><bdi>{row.name}</bdi></b>
+                        <small>{platformName(row.platform)}{row.parent ? <> · <bdi>{row.parent}</bdi></> : null}</small>
+                        <i className="ls-meter"><em style={{ width: `${(row.leads / most) * 100}%` }} /></i>
+                      </td>
+                      <td><b>{row.leads}</b></td>
+                      {[row.qualified, row.booked, row.sold].map((value, column) => <td key={column} className={value ? "" : "ls-zero"}>{value}{share(value, row.leads)}</td>)}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          ) : <p style={{ margin: 0, opacity: 0.7 }}>{data.total ? t("المنصة لم ترسل اسمًا لهذا المستوى في هذه الفترة.", "The platform sent no name at this level in this period.") : t("لا يوجد عملاء من الإعلانات في هذه الفترة.", "No customers from ads in this period.")}</p>}
-          {rows.length > SHORT ? <button type="button" className="secondary-action" style={{ justifySelf: "start" }} onClick={() => setShowAll((value) => !value)}>{showAll ? t("عرض أقل", "Show less") : t(`عرض الكل (${rows.length})`, `Show all (${rows.length})`)}</button> : null}
-          {rows.length && current?.unnamed ? <small style={{ opacity: 0.7 }}>{t(`${current.unnamed} عميل لم ترسل المنصة اسم هذا المستوى لهم، فلا يظهرون في الترتيب.`, `${current.unnamed} customers are not ranked: the platform sent no name at this level for them.`)}</small> : null}
+          ) : (
+            <div className="ls-empty">
+              <b>{data.total ? t("المنصة لم ترسل اسمًا لهذا المستوى في هذه الفترة.", "The platform sent no name at this level in this period.") : t("لا يوجد عملاء من الإعلانات في هذه الفترة.", "No customers from ads in this period.")}</b>
+              {data.total ? null : <span>{t("أول ما يسجل عميل من إعلانك، يظهر هنا اسم الحملة والمجموعة والإعلان.", "As soon as a customer comes from your ad, its campaign, ad group and ad show here.")}</span>}
+            </div>
+          )}
+          {rows.length > SHORT ? <button type="button" className="ls-link" onClick={() => setShowAll((value) => !value)}>{showAll ? t("عرض أقل", "Show less") : t(`عرض الكل (${rows.length})`, `Show all (${rows.length})`)}</button> : null}
+          {rows.length && current?.unnamed ? <small className="ls-note">{t(`${current.unnamed} عميل لم ترسل المنصة اسم هذا المستوى لهم، فلا يظهرون في الترتيب.`, `${current.unnamed} customers are not ranked: the platform sent no name at this level for them.`)}</small> : null}
         </>
       ) : null}
     </section>
