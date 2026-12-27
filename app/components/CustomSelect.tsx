@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 type Option = { value: string; label: string };
 
@@ -28,7 +28,7 @@ export default function CustomSelect({ value, onChange, defaultValue, name, opti
   const currentValue = isControlled ? value : internalValue;
 
   const [open, setOpen] = useState(false);
-  const [rect, setRect] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null);
+  const [rect, setRect] = useState<{ top?: number; bottom?: number; left?: number; right?: number; minWidth: number; maxHeight: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -50,6 +50,13 @@ export default function CustomSelect({ value, onChange, defaultValue, name, opti
     function handleKey(event: KeyboardEvent) {
       if (event.key === "Escape") close();
     }
+
+    // The keyboard starts from the chosen option, as in a native list.
+    const list = listRef.current;
+    // On the browser's top layer nothing on the page (a later field, a dialog) can cover the list.
+    list?.showPopover?.();
+    (list?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+    list?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
 
     // Capture-phase scroll fires for scrolling inside the list itself too
     // (it's independently scrollable via max-height/overflow-y) - only
@@ -81,12 +88,19 @@ export default function CustomSelect({ value, onChange, defaultValue, name, opti
       // - otherwise a trigger near the bottom of the screen (e.g. the
       // composer toolbar) opens a menu that's immediately clipped by the
       // viewport edge, appearing to not open at all.
-      const estimatedListHeight = Math.min(260, options.length * 40 + 12);
+      const estimatedListHeight = Math.min(320, options.length * 40 + 12);
       const spaceBelow = window.innerHeight - box.bottom;
       const opensUpward = spaceBelow < estimatedListHeight && box.top > spaceBelow;
-      setRect(opensUpward
-        ? { bottom: window.innerHeight - box.top + 4, left: box.left, width: box.width }
-        : { top: box.bottom + 4, left: box.left, width: box.width });
+      // The list may grow wider than a narrow trigger, towards the side with room.
+      const screen = document.documentElement.clientWidth;
+      const minWidth = Math.min(Math.max(box.width, 120), screen - 16);
+      const fromRight = getComputedStyle(buttonRef.current).direction === "rtl" ? box.right - minWidth >= 8 : box.left + minWidth > screen - 8;
+      setRect({
+        ...(opensUpward ? { bottom: window.innerHeight - box.top + 6 } : { top: box.bottom + 6 }),
+        ...(fromRight ? { right: screen - box.right } : { left: box.left }),
+        minWidth,
+        maxHeight: Math.max(120, Math.min(320, (opensUpward ? box.top : spaceBelow) - 14))
+      });
     }
     setOpen((current) => !current);
   }
@@ -95,6 +109,29 @@ export default function CustomSelect({ value, onChange, defaultValue, name, opti
     if (!isControlled) setInternalValue(next);
     onChange?.(next);
     setOpen(false);
+    buttonRef.current?.focus({ preventScroll: true });
+  }
+
+  function handleListKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      // Closes the list only, not the dialog around it.
+      event.stopPropagation();
+      event.nativeEvent.stopImmediatePropagation();
+      setOpen(false);
+      buttonRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (event.key === "Tab") {
+      setOpen(false);
+      buttonRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="option"]')];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === "ArrowDown" ? Math.min(at + 1, items.length - 1) : event.key === "ArrowUp" ? Math.max(at - 1, 0) : event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    items[next]?.focus();
   }
 
   return (
@@ -105,13 +142,20 @@ export default function CustomSelect({ value, onChange, defaultValue, name, opti
         ref={buttonRef}
         className={`custom-select-trigger${open ? " open" : ""}`}
         onClick={toggleOpen}
+        onKeyDown={(event) => {
+          if (open || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+          event.preventDefault();
+          toggleOpen();
+        }}
         disabled={disabled}
         aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
       >
         <span>{selected?.label || placeholder || ""}</span>
       </button>
       {open && rect ? (
-        <div ref={listRef} className="custom-select-list" role="listbox" style={{ top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width }}>
+        <div ref={listRef} popover="manual" className="custom-select-list" role="listbox" onKeyDown={handleListKey} style={{ inset: "auto", margin: 0, ...rect, maxWidth: "calc(100vw - 16px)" }}>
           {options.map((option) => (
             <button
               type="button"

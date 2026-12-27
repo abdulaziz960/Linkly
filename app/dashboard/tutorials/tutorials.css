@@ -169,3 +169,6 @@ body:has(.tutorials-dialog[open]) { overflow: hidden; }
   .tutorials-player-toolbar button { padding: 8px 10px; font-size: 12px; }
   .tutorials-video-note { font-size: 13px; }
 }
+
+/* This one draws its own arrow. */
+.tutorials-category-select select::picker-icon { display: none; }

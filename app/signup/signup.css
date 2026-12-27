@@ -9,8 +9,9 @@
 .custom-select-trigger.open::after{transform:rotate(-135deg)}
 .custom-select-list{position:fixed;z-index:130;max-height:260px;overflow-y:auto;background:#fff;border:1px solid #bcd8d3;border-radius:14px;box-shadow:0 18px 48px rgba(13,42,39,.14);padding:6px;display:grid;gap:2px}
 .custom-select-option{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:#101b18;font:inherit;text-align:start;padding:9px 10px;border-radius:10px;cursor:pointer}
-.custom-select-option:hover{background:#e1efed}
-.custom-select-option.selected{background:#e1efed;font-weight:800}
+.custom-select-option:is(:hover,:focus-visible){background:#e1efed}
+.custom-select-option.selected{justify-content:space-between;background:#e1efed;font-weight:800}
+.custom-select-option.selected::after{content:"";flex:none;width:16px;height:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f5f5a' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/16px no-repeat}
 
 .journey-lang-toggle{display:flex;justify-content:flex-end;gap:6px;margin-bottom:18px}.journey-lang-toggle button{border:1px solid #bcd8d3;border-radius:999px;background:#fff;color:#4c635f;padding:6px 14px;font-size:13px;font-weight:800;cursor:pointer}.journey-lang-toggle button.active{border-color:#178a82;background:#178a82;color:#fff}
 
