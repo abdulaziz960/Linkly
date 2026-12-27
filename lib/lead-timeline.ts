@@ -73,3 +73,12 @@ export async function getLeadTimeline(tenantId: string, conversationId: string):
   ];
   return entries.filter((entry) => entry.at).sort((a, b) => b.at.localeCompare(a.at));
 }
+
+/** The conversations that were moved to one of these stages at any time, with the stages each one reached. */
+export async function stagesReached(tenantId: string): Promise<Map<string, Set<string>>> {
+  await ensureTable();
+  const rows = await prisma.$queryRaw<Array<{ conversation_id: string; to_value: string }>>`SELECT DISTINCT conversation_id, to_value FROM lead_events WHERE tenant_id = ${tenantId} AND kind = 'stage'`;
+  const reached = new Map<string, Set<string>>();
+  for (const row of rows) reached.set(row.conversation_id, (reached.get(row.conversation_id) ?? new Set()).add(row.to_value));
+  return reached;
+}
