@@ -216,3 +216,16 @@ export async function captureAdSource(input: { tenantId: string; conversationId:
     console.error("Ad source capture failed", error);
   }
 }
+
+export type AdLeadRow = { conversationId: string; platform: AdSource["platform"]; adId: string; headline: string; adGroupName: string; matchedBy: string; stage: string; utmMedium: string; utmCampaign: string; utmContent: string };
+
+/** Every conversation an ad opened between two ISO times (either may be empty), with its current stage. */
+export async function listAdLeads(tenantId: string, since: string, until: string): Promise<AdLeadRow[]> {
+  await ensureTable();
+  const rows = await prisma.$queryRaw<Array<{ conversation_id: string; platform: string; ad_id: string; headline: string; ad_group_name: string; matched_by: string; pipeline_stage: string; attr_utm_medium: string; attr_utm_campaign: string; attr_utm_content: string }>>`
+    SELECT s.conversation_id, s.platform, s.ad_id, s.headline, s.ad_group_name, s.matched_by, c.pipeline_stage, c.attr_utm_medium, c.attr_utm_campaign, c.attr_utm_content
+    FROM conversation_ad_source s
+    JOIN conversations c ON c.id = s.conversation_id AND c.tenant_id = s.tenant_id
+    WHERE s.tenant_id = ${tenantId} AND s.created_at >= ${since} AND s.created_at < ${until || "9999"}`;
+  return rows.map((row) => ({ conversationId: row.conversation_id, platform: row.platform as AdSource["platform"], adId: row.ad_id, headline: row.headline, adGroupName: row.ad_group_name, matchedBy: row.matched_by, stage: row.pipeline_stage, utmMedium: row.attr_utm_medium, utmCampaign: row.attr_utm_campaign, utmContent: row.attr_utm_content }));
+}

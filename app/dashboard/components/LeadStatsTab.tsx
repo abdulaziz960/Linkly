@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLanguage } from "../i18n";
 import { stageDisplayLabel } from "../stage-labels";
 import { useClinic } from "../hooks/use-clinic";
+import LeadAdStats from "./LeadAdStats";
 
 type Day = { date: string; newCustomers: number; visitsBooked: number; visitsScheduled: number; attended: number };
 type Stats = { days: Day[]; totals: Omit<Day, "date">; stages: Array<{ stage: string; count: number }> };
@@ -57,6 +58,8 @@ export default function LeadStatsTab() {
         {tile(t("زيارات اليوم", "Visits today"), today?.visitsScheduled, t("مجدولة لهذا اليوم", "scheduled for today"))}
         {tile(t("حضروا", "Came"), today?.attended, t("من زيارات اليوم", "of today's visits"))}
       </div>
+
+      <LeadAdStats />
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <h3 style={{ margin: 0, fontSize: 16 }}>{t("حسب اليوم", "By day")}</h3>
