@@ -46,7 +46,8 @@ export default function LeadAdStats() {
   const rows = current?.rows ?? [];
   const visible = showAll ? rows : rows.slice(0, SHORT);
   const most = Math.max(1, rows[0]?.leads ?? 1);
-  const platforms = [...new Set([...(data?.platforms ?? []), ...(platform ? [platform] : [])])];
+  // The ad platforms are always offered; "unknown" only when it has customers.
+  const platforms = [...new Set(["tiktok", "meta", "snapchat", "google", ...(data?.platforms ?? [])])];
   const share = (count: number, leads: number) => (count ? <small>{Math.round((count / leads) * 100)}{t("٪", "%")}</small> : null);
 
   return (

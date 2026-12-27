@@ -158,11 +158,14 @@ body:has(.dashboard-shell)::-webkit-scrollbar {
 .dashboard-shell select {
   appearance: none;
   -webkit-appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, #64748b 50%), linear-gradient(135deg, #64748b 50%, transparent 50%);
-  background-position: 16px 50%, 10px 50%;
-  background-size: 7px 7px, 7px 7px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a5c57' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: left 12px center;
+  background-size: 16px 16px;
   background-repeat: no-repeat;
 }
+
+.dashboard-shell[dir="ltr"] select { background-position: right 12px center; }
+@supports (appearance: base-select) { .dashboard-shell select:not([multiple], [size]) { background-image: none; } }
 
 .dashboard-shell button {
   cursor: pointer;
@@ -205,28 +208,26 @@ body:has(.dashboard-shell)::-webkit-scrollbar {
 
 .custom-select-trigger::after {
   content: "";
-  width: 7px;
-  height: 7px;
-  border-right: 2px solid #64748b;
-  border-bottom: 2px solid #64748b;
-  transform: rotate(45deg);
+  width: 16px;
+  height: 16px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a5c57' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / 16px no-repeat;
   flex-shrink: 0;
   transition: transform 0.15s ease;
 }
 
 .custom-select-trigger.open::after {
-  transform: rotate(-135deg);
+  transform: rotate(180deg);
 }
 
 .custom-select-list {
   position: fixed;
   z-index: 130;
-  max-height: 260px;
+  max-height: 320px;
   overflow-y: auto;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-3);
-  box-shadow: var(--shadow);
+  border: 1px solid var(--neutral-200);
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(9, 35, 32, .16);
   padding: 6px;
   display: grid;
   gap: 2px;
@@ -235,25 +236,42 @@ body:has(.dashboard-shell)::-webkit-scrollbar {
 .custom-select-option {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: space-between;
+  gap: 12px;
   width: 100%;
+  min-height: 38px;
   border: 0;
   background: transparent;
   color: var(--ink);
   font: inherit;
+  font-size: 14px;
+  font-weight: 500;
   text-align: start;
-  padding: 9px 10px;
-  border-radius: var(--radius-1);
+  padding: 8px 12px;
+  border-radius: 8px;
   cursor: pointer;
 }
 
-.custom-select-option:hover {
-  background: var(--surface-soft);
+.custom-select-option:is(:hover, :focus-visible) {
+  background: var(--neutral-100);
 }
 
 .custom-select-option.selected {
-  background: var(--surface-soft);
-  font-weight: 800;
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-weight: 700;
+}
+
+.custom-select-option.selected:is(:hover, :focus-visible) {
+  background: var(--brand-100);
+}
+
+.custom-select-option.selected::after {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f5f5a' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / 16px no-repeat;
 }
 
 .dashboard-sidebar {
@@ -10081,7 +10099,6 @@ body:has(.dashboard-shell)::-webkit-scrollbar {
 .composer,
 .composer textarea,
 .custom-select-trigger,
-.custom-select-list,
 .dashboard-shell input,
 .dashboard-shell textarea,
 .dashboard-shell select {
@@ -14678,7 +14695,7 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .ls-tip { position: absolute; z-index: 2; top: 4px; display: grid; gap: 6px; min-width: 190px; padding: 12px 14px; border: 1px solid var(--neutral-200); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-md); font-size: 13px; pointer-events: none; }
 .ls-tip span { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); }
 .ls-tip strong { margin-inline-start: auto; color: var(--ink); }
-.ls-chart-empty { position: absolute; inset: 0 0 26px; display: grid; place-items: center; margin: 0; color: var(--muted); font-size: 13px; pointer-events: none; }
+.ls-chart-empty { position: absolute; bottom: 60%; left: 50%; transform: translateX(-50%); margin: 0; padding: 4px 12px; background: var(--surface); color: var(--muted); font-size: 13px; pointer-events: none; }
 .ls-stages { display: grid; gap: 12px; }
 .ls-stages > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; font-size: 13px; }
 .ls-stages i, .ls-meter { grid-column: 1 / -1; display: block; height: 6px; overflow: hidden; border-radius: 6px; background: var(--neutral-100); }
@@ -14686,8 +14703,6 @@ main :is(div, section):has(code[dir="ltr"]) { min-width: 0; max-width: 100%; }
 .lead-stats .ls-zero { color: var(--muted); font-weight: 500; }
 .ls-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .dashboard-shell .ls-filters select, .dashboard-shell .ls-dates input { width: auto; min-width: 150px; min-height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background-color: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
-.dashboard-shell .ls-filters select { padding-inline-end: 34px; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a5c57' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-size: 16px 16px; background-position: right 12px center; }
-[dir="rtl"] .dashboard-shell .ls-filters select, .dashboard-shell[dir="rtl"] .ls-filters select { background-position: left 12px center; }
 .ls-dates { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 10px; }
 .ls-dates label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
 .ls-table-wrap { min-width: 0; overflow-x: auto; }
