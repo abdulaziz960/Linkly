@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../lib/auth";
+import { previewChannelsFor } from "../../../../lib/channel-preview";
+import { isClinic } from "../../../../lib/clinic";
+import { computeAllowedViews } from "../../../../lib/permissions";
+import { getEmployeeForUser } from "../../../../lib/permissions-server";
+import { getPlanAccessForTenant } from "../../../../lib/plan-access-server";
 import { prisma } from "../../../../lib/prisma";
 
 const MAX_PROFILE_LOGO_BYTES = 512 * 1024;
@@ -28,7 +33,11 @@ export async function GET() {
     return NextResponse.json({ user: null }, { status: 401 });
   }
 
-  return NextResponse.json({ user });
+  // The mobile app builds its menu from this: the same sections the dashboard shows this person.
+  const [employee, plan, clinic] = await Promise.all([getEmployeeForUser(user), getPlanAccessForTenant(user.tenantId), isClinic(user.tenantId)]);
+  const views = computeAllowedViews(user.role, employee?.permissions ?? "").filter((view) => !plan.hiddenViews.includes(view) && !plan.lockedViews.includes(view));
+
+  return NextResponse.json({ user, access: { views, basicReports: plan.basicReports, clinic, channels: plan.allowedChannels, adPlatforms: plan.adPlatforms, stores: plan.stores, previewChannels: previewChannelsFor(user.email) } });
 }
 
 export async function PATCH(request: Request) {

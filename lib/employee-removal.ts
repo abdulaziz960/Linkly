@@ -46,9 +46,11 @@ export async function removeEmployee(input: { tenantId: string; employeeId: stri
     await tx.employee.update({ where: { id: employee.id }, data: { status: REMOVED_STATUS } });
 
     const email = employee.email.toLowerCase();
+    const account = await tx.userAccount.findUnique({ where: { email }, select: { id: true, tenantId: true } });
+    // Their phones and browsers stop receiving this workspace's messages.
+    if (account) await tx.pushSubscription.deleteMany({ where: { tenantId: input.tenantId, userId: account.id } });
     if (otherMemberships.length) {
       // Still a member elsewhere: leave this workspace only, and end the sessions that are inside it.
-      const account = await tx.userAccount.findUnique({ where: { email }, select: { tenantId: true } });
       await tx.userAccount.updateMany({
         where: { email },
         data: {

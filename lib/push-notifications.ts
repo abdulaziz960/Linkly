@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import webpush from "web-push";
+import { FCM_ENDPOINT_PREFIX, fcmConfigured, sendFcm } from "./fcm";
 import { prisma } from "./prisma";
 import { getAdminPermissions } from "./admin-permission-store";
 import { isRemovedPlatformMember, mayOpenLinklyWorkspace } from "./admin-permissions";
@@ -15,6 +16,11 @@ function ensureConfigured(): boolean {
   webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
   configured = true;
   return true;
+}
+
+/** Browsers need the VAPID keys, the Android app needs Firebase: either one is enough to send. */
+function canSend(): boolean {
+  return ensureConfigured() || fcmConfigured();
 }
 
 export function getVapidPublicKey(): string {
@@ -61,7 +67,7 @@ export async function removeSubscription(endpoint: string, userId?: string) {
 export type PushPayload = { title: string; body: string; url: string; /** Same tag replaces the earlier notification: use one per conversation so each conversation keeps its own. */ tag?: string };
 
 export async function notifyTenant(tenantId: string, payload: PushPayload): Promise<void> {
-  if (!ensureConfigured()) return;
+  if (!canSend()) return;
   const subscriptions = await withoutRestrictedMembers(tenantId, await prisma.pushSubscription.findMany({ where: { tenantId } }));
   if (!subscriptions.length) return;
 
@@ -94,7 +100,7 @@ export async function withoutRestrictedMembers<T extends { userId: string }>(ten
  */
 export async function notifyUsers(userIds: string[], payload: PushPayload): Promise<void> {
   const ids = [...new Set(userIds.filter(Boolean))];
-  if (!ids.length || !ensureConfigured()) return;
+  if (!ids.length || !canSend()) return;
   const subscriptions = await prisma.pushSubscription.findMany({ where: { userId: { in: ids } } });
   if (!subscriptions.length) return;
 
@@ -105,22 +111,36 @@ export type PushOutcome = { devices: number; accepted: number; gone: number; fai
 
 /** Sends a test notification to one account's devices and reports what happened (the "test notifications" button). */
 export async function sendTestPush(userId: string, payload: PushPayload): Promise<PushOutcome & { configured: boolean }> {
-  if (!ensureConfigured()) return { configured: false, devices: 0, accepted: 0, gone: 0, failed: 0, statuses: [] };
+  if (!canSend()) return { configured: false, devices: 0, accepted: 0, gone: 0, failed: 0, statuses: [] };
   const subscriptions = await prisma.pushSubscription.findMany({ where: { userId } });
   if (!subscriptions.length) return { configured: true, devices: 0, accepted: 0, gone: 0, failed: 0, statuses: [] };
   return { configured: true, ...(await deliverToSubscriptions(subscriptions, payload)) };
 }
 
+/** Push services refuse a notification above 4096 bytes, and a phone shows only the first lines anyway. */
+const MAX_BODY_CHARACTERS = 500;
+
 async function deliverToSubscriptions(
-  subscriptions: Array<{ endpoint: string; p256dh: string; auth: string }>,
-  payload: PushPayload
+  registered: Array<{ userId: string; endpoint: string; p256dh: string; auth: string }>,
+  fullPayload: PushPayload
 ): Promise<PushOutcome> {
+  // By whole characters, so an emoji is never cut in half.
+  const payload = { ...fullPayload, body: [...fullPayload.body].slice(0, MAX_BODY_CHARACTERS).join("") };
+  const isApp = (subscription: { endpoint: string }) => subscription.endpoint.startsWith(FCM_ENDPOINT_PREFIX);
+  // A disabled account is signed out everywhere, but its devices stay registered: they must not keep receiving customers' messages.
+  const disabled = new Set((await prisma.userAccount.findMany({
+    where: { id: { in: [...new Set(registered.map((subscription) => subscription.userId))] }, disabled: 1 },
+    select: { id: true }
+  })).map((account) => account.id));
+  const subscriptions = registered.filter((subscription) =>
+    !disabled.has(subscription.userId) && (isApp(subscription) ? fcmConfigured() : ensureConfigured()));
   const body = JSON.stringify(payload);
   const outcome = { devices: subscriptions.length, accepted: 0, gone: 0, failed: 0, statuses: [] as number[] };
 
   await Promise.allSettled(subscriptions.map(async (subscription) => {
     try {
-      await webpush.sendNotification(
+      if (isApp(subscription)) await sendFcm(subscription.endpoint, payload);
+      else await webpush.sendNotification(
         { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
         body,
         // A new customer message is time-sensitive. With normal urgency phones in battery saving hold the
