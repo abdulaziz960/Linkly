@@ -104,6 +104,9 @@ export default function MoyasarPayForm({ paymentId, amountHalalas, description, 
           });
           const payload = await response.json().catch(() => ({})) as { error?: string; outcome?: string };
           if (!response.ok) throw new Error(payload.error || "تعذر تأكيد الدفعة");
+          // The bank still has to approve it, and the form is about to open the bank's page. Sending the visitor back
+          // to the dashboard now would cut that short; if they never return, the cron confirms the payment by itself.
+          if (payload.outcome === "pending") return;
           // confirmUrl answers HTTP 200 even for a declined card (it only
           // fails the request itself on an amount mismatch) - outcome is the
           // real verified result, and a non-completed one must never reach
