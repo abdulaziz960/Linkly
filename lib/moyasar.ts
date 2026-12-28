@@ -385,6 +385,33 @@ export async function fetchMoyasarPayment(id: string): Promise<MoyasarPaymentDet
 }
 
 /**
+ * Every Moyasar payment made for one of our rows, found by the row id the card form stamps on it (metadata.payment_id).
+ * This is how a paid row is found when the customer's browser never came back to report the payment.
+ * Returns null when Moyasar could not be asked, which must never be read as "nothing was paid".
+ */
+export async function findMoyasarPaymentsForRow(paymentId: string): Promise<MoyasarPaymentDetails[] | null> {
+  const secretKey = moyasarSecretKey();
+  if (!secretKey || !paymentId) return [];
+  try {
+    const query = new URLSearchParams({ "metadata[payment_id]": paymentId });
+    const response = await fetch(`https://api.moyasar.com/v1/payments?${query}`, {
+      headers: { Authorization: authorizationHeader(secretKey) },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (response.status === 404) return [];
+    if (!response.ok) return null;
+    const payload = await response.json() as { payments?: RawMoyasarPaymentPayload[] } | null;
+    if (!Array.isArray(payload?.payments)) return null;
+    // The filter is Moyasar's; the match is checked here again, so another row's payment can never be used.
+    return payload.payments
+      .map(parseMoyasarPaymentPayload)
+      .filter((payment): payment is MoyasarPaymentDetails => payment !== null && paymentMatchesRow(payment, paymentId));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The embedded form stamps each card payment with the row it pays for (MoyasarPayForm's metadata). Without this
  * check one paid payment could confirm two pending rows sent at the same moment, since "already used" is only
  * known once the first one has completed.

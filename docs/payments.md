@@ -40,7 +40,10 @@ Moyasar.js renders the card form (publishable key only, card data never
                            │  never trusted) and verifies the amount        ┘
                            │  applies the outcome (below)
 customer ──> /billing/success (verifies before showing anything as paid)
-cron (/api/cron/campaigns) ──> reconcileStalePendingPayments()
+cron (/api/cron/campaigns) ──> confirmPaidPendingPayments()
+                              asks Moyasar (by metadata.payment_id) about rows
+                              pending for 2 min to 24h; only completes paid ones
+                          ──> reconcileStalePendingPayments()
                               re-checks any row still pending after 24h
 ```
 
@@ -301,9 +304,9 @@ Without `MOYASAR_SECRET_KEY`, checkout just returns "بوابة الدفع غي�
 is required locally to exercise checkout at all. With one set, real Moyasar
 sandbox invoices are created. Use Moyasar's test cards and expose your dev
 server through a tunnel set as `APP_URL`, so the webhook can reach you.
-Without a tunnel nothing activates the payment in practice: the reconciler
-only re-checks rows that have been pending for more than 24 hours, and only
-when `/api/cron/campaigns` is called with the `CRON_SECRET` bearer token,
+Without a tunnel a hosted-invoice payment is not activated in practice: the
+cron finds card-form payments after 2 minutes, but re-checks invoices only
+after 24 hours, and it runs only when `/api/cron/campaigns` is called with the `CRON_SECRET` bearer token,
 which nothing schedules locally.
 
 Production database access, the payment-ledger migration and the

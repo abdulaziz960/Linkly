@@ -5,7 +5,7 @@ import { prisma } from "../../../../lib/prisma";
 import { processDueAutomations } from "../../../../lib/automation-engine";
 import { ensureSchema, getIntegrationSettings } from "../../../../lib/database";
 import { syncXTenant } from "../../../../lib/x-sync";
-import { reconcileStalePendingPayments, sendTrialEndingReminders, sendTrialEndedFollowUps, sendSubscriptionRenewalReminders, attemptAutoRenewals, syncAllSubscriptionOwners } from "../../../../lib/subscriptions";
+import { confirmPaidPendingPayments, reconcileStalePendingPayments, sendTrialEndingReminders, sendTrialEndedFollowUps, sendSubscriptionRenewalReminders, attemptAutoRenewals, syncAllSubscriptionOwners } from "../../../../lib/subscriptions";
 import { sendLowBalanceAlerts } from "../../../../lib/campaign-balance-alerts";
 import { processDueConversationSummaries } from "../../../../lib/conversation-insights";
 import { sendReengagementReminders } from "../../../../lib/reengagement";
@@ -39,6 +39,12 @@ export async function GET(request: NextRequest) {
   // First, so nothing later in the run can use up its time.
   await purgeExpiredLinkedinComments().catch((error) => {
     console.error("Deleting expired LinkedIn comments failed", error);
+  });
+
+  // Early in the run too: a customer who has paid is waiting for this.
+  const paymentsConfirmed = await confirmPaidPendingPayments().catch((error) => {
+    console.error("Confirming paid pending payments failed", error);
+    return null;
   });
 
   // Only tenants with work due now: a campaign scheduled for later must not take one of the 50 places.
@@ -210,5 +216,5 @@ export async function GET(request: NextRequest) {
     return null;
   });
 
-  return NextResponse.json({ ok: true, stuckRecipients, storeCartRemindersSent, sallaStatusMessages, zidProducts, orderPayments, tenantsProcessed: tenantIds.length, xTenantsProcessed: xTenantIds.length, xSynced, paymentsReconciled, ownersSynced, shopifyBilling, autoRenewals, trialReminders, trialFollowUps, renewalReminders, lowBalanceAlerts, reengagementReminders, visitReminders, escalations, productFeeds, webhookRetries, openerTemplates, customerCare });
+  return NextResponse.json({ ok: true, stuckRecipients, storeCartRemindersSent, sallaStatusMessages, zidProducts, orderPayments, tenantsProcessed: tenantIds.length, xTenantsProcessed: xTenantIds.length, xSynced, paymentsConfirmed, paymentsReconciled, ownersSynced, shopifyBilling, autoRenewals, trialReminders, trialFollowUps, renewalReminders, lowBalanceAlerts, reengagementReminders, visitReminders, escalations, productFeeds, webhookRetries, openerTemplates, customerCare });
 }

@@ -680,6 +680,106 @@ export async function applyVerifiedGatewayOutcome(
   return { outcome: mapped, changed };
 }
 
+type PendingRow = { id: string; tenantId: string; amount: number; amountHalalas: number; moyasarId: string; gatewayStatus: string };
+
+/** Marks a row whose paid amount differs from ours, so the admin is told once and not on every cron run. */
+const AMOUNT_MISMATCH = "amount_mismatch";
+
+/** Leaves the row unpaid for a person to check: money was taken, but not the amount this row asks for. */
+async function reportAmountMismatch(kind: PaymentKind, payment: PendingRow, gatewayId: string, gatewayAmount: number) {
+  if (payment.gatewayStatus === AMOUNT_MISMATCH) return;
+  const update = { where: { id: payment.id }, data: { gatewayStatus: AMOUNT_MISMATCH } };
+  if (kind === "subscription") await prisma.subscriptionPayment.update(update);
+  else await prisma.campaignPayment.update(update);
+  await logAdminAction(
+    payment.tenantId,
+    await getTenantCompanyName(payment.tenantId),
+    `تعارض مبلغ أثناء المطابقة الآلية: دفعة Moyasar ${gatewayId} بقيمة ${gatewayAmount} هللة بينما الدفعة المسجلة ${expectedHalalas(payment)} هللة. لم يتم تفعيل أي مزايا - تحقق يدويًا.`,
+    "خطأ"
+  );
+}
+
+/**
+ * Looks for a paid card payment made for this row and applies it. "none" means Moyasar answered and nothing is paid;
+ * "unknown" means it could not be asked, so the row must be left as it is.
+ */
+async function applyPaidCardPayment(kind: PaymentKind, payment: PendingRow): Promise<"completed" | "mismatch" | "none" | "unknown"> {
+  const { findMoyasarPaymentsForRow } = await import("./moyasar");
+  const found = await findMoyasarPaymentsForRow(payment.id);
+  if (!found) return "unknown";
+  const paid = found.filter((candidate) => candidate.status === "paid");
+  if (!paid.length) return "none";
+  const match = paid.find((candidate) => invoiceAmountMatches(candidate.amount, payment));
+  if (!match) {
+    await reportAmountMismatch(kind, payment, paid[0].id, paid[0].amount);
+    return "mismatch";
+  }
+
+  // As the confirm routes do: the row remembers the payment that funded it, so that payment can fund no other row.
+  const update = { where: { id: payment.id }, data: { moyasarId: match.id } };
+  if (kind === "subscription") await prisma.subscriptionPayment.update(update);
+  else await prisma.campaignPayment.update(update);
+  const { changed } = await applyVerifiedGatewayOutcome(kind, payment.id, match.status, summarizeMoyasarPayment(match));
+  if (changed) {
+    await logAdminAction(
+      payment.tenantId,
+      await getTenantCompanyName(payment.tenantId),
+      `تم تأكيد دفعة ${paymentWhat(kind, payment.id)} بقيمة ${payment.amount} ر.س تلقائيًا من Moyasar، لأن متصفح العميل لم يرجع بعد الدفع.`
+    );
+  }
+  return "completed";
+}
+
+/** Long enough for a normal checkout to confirm itself first. */
+const PAID_CHECK_AFTER_MS = 2 * 60 * 1000;
+const PAID_CHECK_LIMIT = 40;
+const PAID_CHECK_BUDGET_MS = 12_000;
+
+/**
+ * Card payments are confirmed by the customer's browser when it returns from the bank. When it never returns (tab
+ * closed, connection lost) the money is taken and the row stays pending, so each cron run asks Moyasar about recent
+ * pending rows. It only ever completes a paid row: failing or expiring one is left to reconcileStalePendingPayments.
+ */
+export async function confirmPaidPendingPayments(): Promise<{ checked: number; confirmed: number }> {
+  const before = new Date(Date.now() - PAID_CHECK_AFTER_MS).toISOString();
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  // A quote's payment is owed until it is paid, so its age says nothing about when it was paid.
+  const recent = (quotePrefix: string) => ({ OR: [{ createdAt: { gte: since } }, { id: { startsWith: quotePrefix } }] });
+  const [subscriptions, topUps] = await Promise.all([
+    prisma.subscriptionPayment.findMany({
+      where: { status: PAYMENT_STATUS.pending, createdAt: { lt: before }, gateway: { notIn: [PAYMENT_GATEWAY.shopify, PAYMENT_GATEWAY.salla] }, ...recent("sub-pay-quote-") },
+      orderBy: { createdAt: "desc" },
+      take: PAID_CHECK_LIMIT
+    }),
+    prisma.campaignPayment.findMany({
+      where: { status: PAYMENT_STATUS.pending, createdAt: { lt: before }, ...recent("cpay-quote-") },
+      orderBy: { createdAt: "desc" },
+      take: PAID_CHECK_LIMIT
+    })
+  ]);
+  const queue: Array<{ kind: PaymentKind; payment: PendingRow & { createdAt: string } }> = [
+    ...topUps.map((payment) => ({ kind: "campaign_topup" as const, payment })),
+    ...subscriptions.map((payment) => ({ kind: "subscription" as const, payment }))
+  ].sort((a, b) => b.payment.createdAt.localeCompare(a.payment.createdAt));
+
+  const deadline = Date.now() + PAID_CHECK_BUDGET_MS;
+  let checked = 0;
+  let confirmed = 0;
+  const worker = async () => {
+    while (queue.length && Date.now() < deadline) {
+      const { kind, payment } = queue.shift()!;
+      checked += 1;
+      const result = await applyPaidCardPayment(kind, payment).catch((error) => {
+        console.error(`Checking pending payment ${payment.id} failed`, error);
+        return "unknown" as const;
+      });
+      if (result === "completed") confirmed += 1;
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return { checked, confirmed };
+}
+
 /**
  * Safety net behind the Moyasar webhooks: sweeps SubscriptionPayment/
  * CampaignPayment rows still "قيد الانتظار" past staleAfterMs and asks
@@ -698,7 +798,7 @@ export async function reconcileStalePendingPayments(staleAfterMs = 24 * 60 * 60 
   let expired = 0;
   let failed = 0;
 
-  const reconcileOne = async (kind: PaymentKind, payment: { id: string; tenantId: string; amount: number; amountHalalas: number; moyasarId: string }) => {
+  const reconcileOne = async (kind: PaymentKind, payment: PendingRow) => {
     // Only real Moyasar ids can be asked about. Dev-simulator ("test_"),
     // Stripe ("stripe_test_") and manual rows have nothing to verify against,
     // so past the stale window they simply expire.
@@ -716,13 +816,16 @@ export async function reconcileStalePendingPayments(staleAfterMs = 24 * 60 * 60 
     const gatewayStatus = invoice?.status ?? moyasarPayment?.status;
 
     if (gatewayAmount !== undefined && !invoiceAmountMatches(gatewayAmount, payment)) {
-      await logAdminAction(
-        payment.tenantId,
-        await getTenantCompanyName(payment.tenantId),
-        `تعارض مبلغ أثناء المطابقة الآلية: دفعة Moyasar ${invoice?.id ?? moyasarPayment?.id} بقيمة ${gatewayAmount} هللة بينما الدفعة المسجلة ${expectedHalalas(payment)} هللة. لم يتم تفعيل أي مزايا - تحقق يدويًا.`,
-        "خطأ"
-      );
+      await reportAmountMismatch(kind, payment, invoice?.id ?? moyasarPayment?.id ?? "", gatewayAmount);
       return;
+    }
+
+    // Before giving up on a row, look for a card payment the browser never reported. If Moyasar cannot be asked now,
+    // the row waits for the next run: expiring it could throw away a payment the customer made.
+    if (gatewayStatus !== "paid") {
+      const cardPayment = await applyPaidCardPayment(kind, payment);
+      if (cardPayment === "completed") reconciled += 1;
+      if (cardPayment !== "none") return;
     }
 
     const status = gatewayStatus && mapMoyasarInvoiceStatus(gatewayStatus) ? gatewayStatus : "expired";

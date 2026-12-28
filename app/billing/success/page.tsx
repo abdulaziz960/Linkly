@@ -25,6 +25,8 @@ const copy = {
       failedHeading: "تعذر إتمام الدفع",
       failedBody: "لم يتم تأكيد الدفعة بعد بنك البطاقة. لم يُخصم أي مبلغ ولم يُضَف أي رصيد."
     },
+    pendingHeading: "نتحقق من الدفعة",
+    pendingBody: "إذا خُصم المبلغ من بطاقتك فستُضاف الدفعة إلى حسابك تلقائيًا خلال دقائق. لا تدفع مرة ثانية.",
     backToDashboard: "العودة إلى المحادثات",
     confirming: "جارٍ التحقق من الدفعة..."
   },
@@ -47,6 +49,8 @@ const copy = {
       failedHeading: "Payment not completed",
       failedBody: "Your bank did not confirm the payment. Nothing was charged and no balance was added."
     },
+    pendingHeading: "Checking your payment",
+    pendingBody: "If your card was charged, the payment will be added to your account automatically within minutes. Please don't pay again.",
     backToDashboard: "Back to conversations",
     confirming: "Confirming your payment..."
   }
@@ -80,7 +84,8 @@ function BillingSuccessStatus({ lang }: { lang: Lang }) {
   // Set by the checkout when it showed the auto-renew notice (see MoyasarPayForm's callback_url).
   const enableAutoRenew = searchParams.get("autoRenew") === "1";
   const kind: Kind = kindParam === "campaign_topup" || kindParam === "email_topup" ? kindParam : "subscription";
-  const [state, setState] = useState<"confirming" | "success" | "failed">(
+  const [problem, setProblem] = useState("");
+  const [state, setState] = useState<"confirming" | "success" | "failed" | "pending">(
     paymentId && moyasarPaymentId ? "confirming" : "success"
   );
   const text = copy[lang];
@@ -96,11 +101,15 @@ function BillingSuccessStatus({ lang }: { lang: Lang }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ paymentId, moyasarPaymentId, enableAutoRenew })
         });
-        const payload = await response.json().catch(() => ({})) as { outcome?: string };
+        const payload = await response.json().catch(() => ({})) as { outcome?: string; error?: string };
         if (cancelled) return;
-        setState(response.ok && (payload.outcome === "completed" || payload.outcome === "already_processed") ? "success" : "failed");
+        if (response.ok && (payload.outcome === "completed" || payload.outcome === "already_processed")) { setState("success"); return; }
+        // Only the bank's own answer may say that nothing was charged. Anything else is still being checked.
+        if (response.ok && payload.outcome && payload.outcome !== "pending") { setState("failed"); return; }
+        if (response.status === 409) setProblem(payload.error || "");
+        setState("pending");
       } catch {
-        if (!cancelled) setState("failed");
+        if (!cancelled) setState("pending");
       }
     })();
     return () => {
@@ -112,18 +121,18 @@ function BillingSuccessStatus({ lang }: { lang: Lang }) {
   // embedded checkout (MoyasarPayForm) - give them time to read the result,
   // then send them back to the conversations view automatically.
   useEffect(() => {
-    if (state !== "success" && state !== "failed") return;
-    const timer = window.setTimeout(() => router.push("/dashboard?view=inbox"), state === "failed" ? 2500 : 1500);
+    if (state === "confirming") return;
+    const timer = window.setTimeout(() => router.push("/dashboard?view=inbox"), state === "success" ? 1500 : state === "failed" ? 2500 : 8000);
     return () => window.clearTimeout(timer);
   }, [state, router]);
 
   if (state === "confirming") return <p className="payment-note">{text.confirming}</p>;
 
-  if (state === "failed") {
+  if (state === "failed" || state === "pending") {
     return (
       <>
-        <h1>{kindText.failedHeading}</h1>
-        <p>{kindText.failedBody}</p>
+        <h1>{state === "failed" ? kindText.failedHeading : text.pendingHeading}</h1>
+        <p>{state === "failed" ? kindText.failedBody : problem || text.pendingBody}</p>
         <div className="test-actions">
           <Link className="primary-link" href="/dashboard?view=inbox">{text.backToDashboard}</Link>
         </div>
