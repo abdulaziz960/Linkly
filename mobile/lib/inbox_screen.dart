@@ -1,0 +1,569 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'api.dart';
+import 'chat_screen.dart';
+import 'inbox_store.dart';
+import 'menu.dart';
+import 'models.dart';
+import 'records.dart' show MenuButton;
+import 'theme.dart';
+
+/// The dashboard's inbox (app/dashboard/views/InboxView.tsx) as it looks at phone width.
+class InboxScreen extends StatefulWidget {
+  const InboxScreen({super.key, required this.inbox, required this.onLogout});
+
+  final InboxStore inbox;
+  final Future<void> Function() onLogout;
+
+  @override
+  State<InboxScreen> createState() => _InboxScreenState();
+}
+
+class _InboxScreenState extends State<InboxScreen> {
+  late InboxFilter _filter = InboxFilter.shownTo(widget.inbox.user).first;
+  InboxSort _sort = InboxSort.newest;
+  final _search = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.inbox.openRequest.addListener(_openRequested);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openRequested());
+  }
+
+  @override
+  void dispose() {
+    widget.inbox.openRequest.removeListener(_openRequested);
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _openRequested() {
+    final id = widget.inbox.openRequest.value;
+    if (id == null || !mounted) return;
+    widget.inbox.openRequest.value = null;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _open(id);
+    // A tapped notification is about a message the list may not have yet.
+    widget.inbox.refresh();
+  }
+
+  void _open(String id) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(inbox: widget.inbox, conversationId: id)));
+
+  Future<void> _newConversation() async {
+    final id = await showDialog<String>(context: context, builder: (_) => NewConversationDialog(api: widget.inbox.api));
+    if (id == null || !mounted) return;
+    await widget.inbox.refreshAfterChange();
+    if (mounted) _open(id);
+  }
+
+  Future<void> _confirmLogout() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تسجيل الخروج؟'),
+        content: const Text('ينتهي دخولك في التطبيق وفي المتصفح، وتتوقف الإشعارات على هذا الجهاز.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('تسجيل الخروج')),
+        ],
+      ),
+    );
+    if (sure == true) await widget.onLogout();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: widget.inbox,
+        builder: (context, _) {
+          final inbox = widget.inbox;
+          return AnnotatedRegion(
+            value: SystemUiOverlayStyle.dark,
+            child: Scaffold(
+              backgroundColor: Colors.white,
+              drawer: inbox.user.views.length > 1 ? SectionsDrawer(inbox: inbox, current: 'inbox') : null,
+              body: Column(children: [
+                _topBar(inbox.user),
+                Expanded(
+                  child: SafeArea(
+                    top: false,
+                    bottom: false,
+                    child: RefreshIndicator(
+                      onRefresh: inbox.refresh,
+                      child: CustomScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        slivers: [SliverToBoxAdapter(child: _tools(inbox)), ..._list(inbox, DateTime.now())],
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          );
+        },
+      );
+
+  Widget _topBar(User user) => Container(
+        decoration: const BoxDecoration(color: Color(0xFFFFFDF9), border: Border(bottom: BorderSide(color: Color(0xFFEADBCE)))),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Row(children: [
+              if (user.views.length > 1) ...const [MenuButton(), SizedBox(width: 12)],
+              const Expanded(child: Text('المحادثات', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold))),
+              PopupMenuButton<VoidCallback>(
+                tooltip: 'حسابي',
+                onSelected: (action) => action(),
+                itemBuilder: (_) => [
+                  PopupMenuItem(enabled: false, child: Text('${user.name}\n${user.email}')),
+                  PopupMenuItem(value: () => launchUrl(Uri.parse('$apiBase/privacy'), mode: LaunchMode.externalApplication), child: const Text('سياسة الخصوصية')),
+                  PopupMenuItem(value: _confirmLogout, child: const Text('تسجيل الخروج')),
+                ],
+                child: const Outlined(border: Color(0xFFC4D0CD), child: Text('حسابي', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900))),
+              ),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _tools(InboxStore inbox) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          margin: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.card))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+            Semantics(header: true, child: const Text('صندوق الوارد', style: TextStyle(fontSize: 22, height: 1.45, fontWeight: FontWeight.bold))),
+            Row(spacing: 8, children: [
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Brand.action,
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  textStyle: const TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 13),
+                ),
+                onPressed: _newConversation,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('محادثة جديدة'),
+              ),
+              Expanded(
+                child: TextField(
+                  controller: _search,
+                  onChanged: (_) => setState(() {}),
+                  textInputAction: TextInputAction.search,
+                  style: const TextStyle(fontSize: 16, color: Brand.ink),
+                  decoration: InputDecoration(
+                    hintText: 'ابحث بالاسم أو الجوال أو نص الرسالة...',
+                    hintMaxLines: 1,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFCFDAD7))),
+                    suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: 'مسح البحث', icon: const Icon(Icons.close, size: 18), onPressed: () => setState(_search.clear)),
+                  ),
+                ),
+              ),
+            ]),
+          ]),
+        ),
+        _tabs(inbox),
+        Container(
+          margin: const EdgeInsets.fromLTRB(14, 6, 14, 9),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(border: Border.all(color: Brand.card), borderRadius: BorderRadius.circular(16)),
+          child: PopupMenuButton<InboxSort>(
+            tooltip: 'ترتيب المحادثات',
+            initialValue: _sort,
+            onSelected: (sort) => setState(() => _sort = sort),
+            itemBuilder: (_) => [for (final sort in InboxSort.values) PopupMenuItem(value: sort, child: Text(sort.label))],
+            child: Outlined(
+              border: const Color(0xFF748681),
+              radius: 10,
+              child: Row(children: [
+                Expanded(child: Text(_sort.label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900))),
+                const Icon(Icons.keyboard_arrow_down, size: 20),
+              ]),
+            ),
+          ),
+        ),
+        if (inbox.error != null && inbox.loaded) Container(color: Brand.warnBack, padding: const EdgeInsets.all(10), child: Text(inbox.error!, style: const TextStyle(color: Brand.noteText))),
+      ]);
+
+  Widget _tabs(InboxStore inbox) {
+    int count(InboxFilter filter) => inbox.conversations.where((item) => filter.matches(item, inbox.user)).length;
+    final more = InboxFilter.moreFor(inbox.user);
+    return Container(
+      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.card))),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+        child: Row(spacing: 4, children: [
+          for (final filter in [...InboxFilter.shownTo(inbox.user), if (more.contains(_filter)) _filter])
+            _FilterPill(filter: filter, count: count(filter), active: _filter == filter, onTap: () => setState(() => _filter = filter)),
+          if (more.isNotEmpty)
+            PopupMenuButton<InboxFilter>(
+              tooltip: 'عرض بقية الحالات',
+              onSelected: (filter) => setState(() => _filter = filter),
+              itemBuilder: (_) => [
+                for (final filter in more)
+                  PopupMenuItem(value: filter, child: Row(children: [Expanded(child: Text(filter.label)), Text('${count(filter)}', style: const TextStyle(fontWeight: FontWeight.w900))])),
+              ],
+              child: const Outlined(border: Brand.card, radius: 99, padding: 6, child: Icon(Icons.keyboard_arrow_down, size: 18)),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  List<Widget> _list(InboxStore inbox, DateTime now) {
+    if (!inbox.loaded) {
+      if (inbox.error == null) return const [_LoadingRows()];
+      return [_message(inbox.error!, '', 'إعادة المحاولة', inbox.refresh)];
+    }
+    final shown = _sort.apply(inbox.conversations.where((item) => _filter.matches(item, inbox.user) && matchesSearch(item, _search.text)), now);
+    if (inbox.conversations.isEmpty) return [_message('لا توجد محادثات بعد', 'تصل هنا رسائل عملائك من واتساب وبقية القنوات.', null, null)];
+    if (shown.isEmpty) {
+      return [
+        _message(
+          'لا توجد نتائج مطابقة',
+          'غيّر كلمات البحث أو أعد تعيين الفلاتر.',
+          'إعادة تعيين الفلاتر',
+          () => setState(() {
+            _filter = InboxFilter.shownTo(inbox.user).first;
+            _search.clear();
+          }),
+        ),
+      ];
+    }
+    return [
+      SliverList.builder(itemCount: shown.length, itemBuilder: (_, index) => ConversationCard(item: shown[index], user: inbox.user, now: now, onTap: () => _open(shown[index].id))),
+      SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
+    ];
+  }
+
+  Widget _message(String title, String detail, String? action, VoidCallback? onTap) => SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 60, 24, 24),
+          child: Column(spacing: 8, children: [
+            Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            if (detail.isNotEmpty) Text(detail, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: Brand.muted)),
+            if (action != null) TextButton(onPressed: onTap, child: Text(action)),
+          ]),
+        ),
+      );
+}
+
+/// The dashboard's white control with a thin border.
+class Outlined extends StatelessWidget {
+  const Outlined({super.key, required this.border, required this.child, this.radius = 12, this.padding = 10});
+
+  final Color border;
+  final double radius;
+  final double padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: EdgeInsets.symmetric(horizontal: padding),
+        decoration: BoxDecoration(color: Colors.white, border: Border.all(color: border), borderRadius: BorderRadius.circular(radius)),
+        child: Align(widthFactor: 1, heightFactor: 1, child: child),
+      );
+}
+
+class _FilterPill extends StatelessWidget {
+  const _FilterPill({required this.filter, required this.count, required this.active, required this.onTap});
+
+  final InboxFilter filter;
+  final int count;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final (back, text) = active
+        ? (Brand.action, Colors.white)
+        : filter == InboxFilter.escalated
+            ? (Brand.dangerBack, Brand.dangerText)
+            : (const Color(0xFFEAF0F3), Brand.ink);
+    return Semantics(
+      button: true,
+      selected: active,
+      child: Material(
+        color: active ? Brand.soft : Colors.white,
+        shape: StadiumBorder(side: BorderSide(color: active ? Brand.main : Brand.card)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(spacing: 4, children: [
+              Text(filter.label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: active ? Brand.actionText : Brand.ink)),
+              Container(
+                constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(99)),
+                child: Align(widthFactor: 1, heightFactor: 1, child: Text('$count', style: TextStyle(fontSize: 12, height: 1.4, fontWeight: FontWeight.w900, color: text))),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small rounded label: who has the conversation, how urgent it is, a tag.
+class Pill extends StatelessWidget {
+  const Pill(this.text, {super.key, required this.back, required this.color, this.size = 11, this.icon, this.label});
+
+  final String text;
+  final Color back;
+  final Color color;
+  final double size;
+  final IconData? icon;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: EdgeInsets.symmetric(horizontal: size > 11 ? 7 : 9, vertical: size > 11 ? 3 : 2),
+        decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(99)),
+        child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
+          if (icon != null) Icon(icon, size: size, color: color),
+          Flexible(child: Text(text, semanticsLabel: label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, height: 1.7, fontWeight: FontWeight.w900, color: color))),
+        ]),
+      );
+}
+
+class ConversationCard extends StatelessWidget {
+  const ConversationCard({super.key, required this.item, required this.user, required this.now, required this.onTap});
+
+  final Conversation item;
+  final User user;
+  final DateTime now;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final wait = item.waitedFor(now);
+    final priority = item.priority(now);
+    final (urgentBack, urgentText) = priority == Priority.urgent ? (Brand.dangerBack, Brand.dangerText) : (Brand.warnBack, Brand.noteText);
+    final colleague = user.canReopen && item.isAssigned && item.assignee != user.name;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.row))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              _avatar(),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(item.customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.7, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 5),
+                  Text(item.preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, height: 1.55, color: Brand.muted)),
+                  if (colleague || priority != Priority.normal || item.tags.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Wrap(spacing: 5, runSpacing: 3, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                        if (colleague) Pill(item.assignee, back: const Color(0xFFE8EEF5), color: const Color(0xFF3B4A5E)),
+                        if (priority != Priority.normal) Pill(priority == Priority.urgent ? 'عاجلة' : 'مرتفعة', back: urgentBack, color: urgentText, size: 13),
+                        for (final tag in item.tags.take(2)) Pill(tag, back: const Color(0xFFDFF3E8), color: const Color(0xFF1F7A4D)),
+                      ]),
+                    ),
+                ]),
+              ),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, spacing: 6, children: [
+                if (item.unread > 0)
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    decoration: BoxDecoration(color: Brand.send, borderRadius: BorderRadius.circular(99)),
+                    child: Align(widthFactor: 1, heightFactor: 1, child: Text('${item.unread}', semanticsLabel: '${item.unread} غير مقروء', style: const TextStyle(fontSize: 12, height: 1.4, fontWeight: FontWeight.w900, color: Colors.white))),
+                  ),
+                if (wait != null)
+                  Pill(
+                    waitText(wait),
+                    label: 'بانتظار الرد منذ ${waitText(wait)}',
+                    icon: Icons.schedule,
+                    size: 13,
+                    back: wait.inMinutes >= 120 ? Brand.dangerBack : wait.inMinutes >= 15 ? Brand.warnBack : const Color(0xFFDBEAFE),
+                    color: wait.inMinutes >= 120 ? Brand.dangerText : wait.inMinutes >= 15 ? Brand.noteText : const Color(0xFF1E40AF),
+                  )
+                else
+                  Text(listTime(item.lastMessageAt, now), style: const TextStyle(fontSize: 12, height: 1.4, fontWeight: FontWeight.w900, color: Brand.controlText)),
+              ]),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _avatar() => SizedBox(
+        width: 50,
+        height: 50,
+        child: Stack(children: [
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            child: CircleAvatar(
+              radius: 22,
+              backgroundColor: const Color(0xFFDCEFEC),
+              child: ExcludeSemantics(child: Text(item.initial, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF0F5F5A)))),
+            ),
+          ),
+          PositionedDirectional(
+            end: 0,
+            bottom: 0,
+            child: Container(
+              width: 20,
+              height: 20,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: item.channel == 'instagram' ? const Color(0xFFFDEEF6) : Colors.white,
+                border: Border.all(color: item.channel == 'instagram' ? const Color(0xFFF2B6D6) : Brand.card),
+              ),
+              child: Image.asset(
+                'assets/channels/${item.channel}.png',
+                width: 12,
+                height: 12,
+                semanticLabel: channelNames[item.channel] ?? item.channel,
+                errorBuilder: (_, _, _) => const Icon(Icons.chat_bubble_outline, size: 12),
+              ),
+            ),
+          ),
+        ]),
+      );
+}
+
+/// The list's own shape while it loads, so nothing moves when the conversations arrive.
+class _LoadingRows extends StatelessWidget {
+  const _LoadingRows();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget bar(double width, double height) => Container(width: width, height: height, margin: const EdgeInsets.symmetric(vertical: 6), color: Brand.row);
+    return SliverToBoxAdapter(
+      child: Semantics(
+        label: 'جارٍ تحميل المحادثات',
+        child: Column(children: [
+          for (var row = 0; row < 7; row++)
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.row))),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 14, children: [
+                const CircleAvatar(radius: 22, backgroundColor: Brand.row),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [bar(120, 14), bar(190, 11)])),
+                bar(44, 14),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Opens a customer's WhatsApp conversation by phone number. Answers with the conversation's id.
+class NewConversationDialog extends StatefulWidget {
+  const NewConversationDialog({super.key, required this.api});
+
+  final Api api;
+
+  @override
+  State<NewConversationDialog> createState() => _NewConversationDialogState();
+}
+
+class _NewConversationDialogState extends State<NewConversationDialog> {
+  final _phone = TextEditingController();
+  final _name = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    if (_phone.text.trim().isEmpty) return setState(() => _error = 'اكتب رقم الجوال.');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final id = await widget.api.openByPhone(_phone.text.trim(), _name.text.trim());
+      if (mounted) Navigator.pop(context, id);
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = error.message;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('محادثة جديدة'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
+            const SizedBox.shrink(),
+            TextField(controller: _phone, autofocus: true, keyboardType: TextInputType.phone, textDirection: TextDirection.ltr, decoration: InputDecoration(labelText: 'رقم الجوال', hintText: '966501112233', errorText: _error)),
+            TextField(controller: _name, decoration: const InputDecoration(labelText: 'الاسم (اختياري)'), onSubmitted: (_) => _submit()),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          TextButton(onPressed: _busy ? null : _submit, child: const Text('فتح المحادثة')),
+        ],
+      );
+}
+
+/// "42 د", "3 س", "يومان": the dashboard's waiting badge.
+String waitText(Duration wait) {
+  if (wait.inHours < 1) return '${wait.inMinutes} د';
+  if (wait.inDays < 1) return '${wait.inHours} س';
+  return switch (wait.inDays) { 1 => 'يوم', 2 => 'يومان', <= 10 => '${wait.inDays} أيام', _ => '${wait.inDays} يومًا' };
+}
+
+const _months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+int _daysBetween(DateTime at, DateTime now) => DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(at.year, at.month, at.day)).inDays;
+
+/// "02:00 ص" today, then "أمس", "قبل 6 أيام", "قبل أسبوعين", as the dashboard writes it.
+String listTime(DateTime? at, DateTime now) {
+  if (at == null) return '';
+  final days = _daysBetween(at, now);
+  if (days <= 0) return clock(at);
+  if (days >= 365) return '${at.day} ${_months[at.month - 1]}';
+  return switch (days) {
+    1 => 'أمس',
+    2 => 'أول أمس',
+    < 7 => 'قبل $days أيام',
+    < 14 => 'الأسبوع الماضي',
+    < 21 => 'قبل أسبوعين',
+    < 30 => 'قبل ${days ~/ 7} أسابيع',
+    < 60 => 'الشهر الماضي',
+    < 90 => 'قبل شهرين',
+    < 330 => 'قبل ${days ~/ 30} أشهر',
+    _ => 'قبل ${days ~/ 30} شهرًا',
+  };
+}
+
+/// "اليوم – 28 ديسمبر 2026": the line above each day's messages.
+String dayTitle(DateTime at, DateTime now) {
+  final date = '${at.day} ${_months[at.month - 1]} ${at.year}';
+  return switch (_daysBetween(at, now)) { 0 => 'اليوم – $date', 1 => 'أمس – $date', _ => date };
+}
+
+String clock(DateTime at) => '${(at.hour % 12 == 0 ? 12 : at.hour % 12).toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'ص' : 'م'}';

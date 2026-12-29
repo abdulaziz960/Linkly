@@ -1,0 +1,3 @@
+tags:
+  local-server:
+    skip: "needs a local Linkly server; see README.md"

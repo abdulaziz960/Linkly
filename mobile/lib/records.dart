@@ -1,0 +1,667 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'api.dart';
+import 'inbox_screen.dart' show Outlined, Pill;
+import 'inbox_store.dart';
+import 'menu.dart';
+import 'models.dart';
+import 'theme.dart';
+
+typedef Record = Map<String, dynamic>;
+
+String textOf(Object? value) => value == null ? '' : '$value';
+List<String> listOf(Object? value) => [...?(value as List?)?.map((item) => '$item')];
+
+/// "2026-12-28T10:00:00Z" as 2026/12/28; anything else stays as the server wrote it.
+String dateOf(Object? value) {
+  final at = DateTime.tryParse(textOf(value))?.toLocal();
+  return at == null ? textOf(value) : '${at.year}/${at.month}/${at.day}';
+}
+
+/// The same with the time of day.
+String whenOf(Object? value) {
+  final at = DateTime.tryParse(textOf(value))?.toLocal();
+  return at == null ? textOf(value) : '${dateOf(value)} ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+}
+
+/// A form's own "no": the form stays open and shows it.
+class FormRefusal extends ApiException {
+  FormRefusal(super.message);
+}
+
+enum FieldKind { text, phone, email, number, lines, choice, multi, toggle, time, color, secret, heading }
+
+/// One field of a form. What it shows and what it sends may differ from what the row holds.
+class RecordField {
+  const RecordField(this.key, this.label, {this.kind = FieldKind.text, this.options = const {}, this.loadOptions, this.required = false, this.initial, this.hint, this.read, this.write, this.when});
+
+  final String key;
+  final String label;
+  final FieldKind kind;
+
+  /// value: label.
+  final Map<String, String> options;
+  final Future<Map<String, String>> Function(Api api)? loadOptions;
+  final bool required;
+  final Object? initial;
+  final String? hint;
+  final Object? Function(Object? stored)? read;
+  final Object? Function(Object? shown)? write;
+
+  /// Shown only while the other values say so; the value is sent either way.
+  final bool Function(Map<String, Object?> values)? when;
+}
+
+class RecordAction {
+  const RecordAction(this.label, this.icon, this.run, {this.confirm, this.done, this.opensInbox = false});
+
+  final String label;
+  final IconData icon;
+  final Future<void> Function(BuildContext context, InboxStore inbox) run;
+
+  /// Asked before running.
+  final String? confirm;
+  final String? done;
+
+  /// Hidden from someone who may not open the conversations.
+  final bool opensInbox;
+}
+
+/// A page of the dashboard that is a list of things: what the server calls it, how a row looks, what can be changed.
+class RecordSpec {
+  const RecordSpec({
+    required this.path,
+    required this.title,
+    this.rows,
+    this.subtitle,
+    this.pills,
+    this.details,
+    this.fields = const [],
+    this.keep = const [],
+    this.canAdd = true,
+    this.addLabel = 'إضافة',
+    this.canEdit,
+    this.actions,
+    this.empty = 'لا يوجد شيء هنا بعد',
+  });
+
+  final String path;
+
+  /// The rows inside the server's answer, when the answer is not the list itself.
+  final List<dynamic> Function(dynamic data)? rows;
+  final String Function(Record row) title;
+  final String Function(Record row)? subtitle;
+  final List<Widget> Function(Record row, InboxStore inbox)? pills;
+  final List<(String, String)> Function(Record row, InboxStore inbox)? details;
+  final List<RecordField> fields;
+
+  /// Sent back unchanged: the server fills in a default when they are missing.
+  final List<String> keep;
+  final bool canAdd;
+  final String addLabel;
+  final bool Function(Record row, User user)? canEdit;
+  final List<RecordAction> Function(Record row, dynamic data)? actions;
+  final String empty;
+}
+
+class RecordPage extends StatefulWidget {
+  const RecordPage({super.key, required this.section, required this.spec, required this.inbox});
+
+  final AppSection section;
+  final RecordSpec spec;
+  final InboxStore inbox;
+
+  @override
+  State<RecordPage> createState() => _RecordPageState();
+}
+
+class _RecordPageState extends State<RecordPage> {
+  final _search = TextEditingController();
+  dynamic _data;
+  List<Record>? _rows;
+  String? _error;
+  final _busy = <String>{};
+
+  RecordSpec get _spec => widget.spec;
+  Api get _api => widget.inbox.api;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await _api.data('GET', _spec.path);
+      if (!mounted) return;
+      setState(() {
+        _data = data;
+        _rows = (_spec.rows?.call(data) ?? data as List).cast<Record>();
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _edit([Record? row]) async {
+    final saved = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => RecordForm(fields: _spec.fields, api: _api, row: row, title: row == null ? _spec.addLabel : 'تعديل: ${_spec.title(row)}', save: (body) => _save(row, body))));
+    if (saved == null || !mounted) return;
+    showMessage(context, saved);
+    await _load();
+  }
+
+  Future<String?> _save(Record? row, Map<String, Object?> body) async {
+    final base = _spec.path.split('?').first;
+    await _api.data(row == null ? 'POST' : 'PATCH', row == null ? base : '$base/${Uri.encodeComponent(textOf(row['id']))}', {
+      if (row != null) for (final key in _spec.keep) key: row[key],
+      ...body,
+    });
+    return null;
+  }
+
+  Future<void> _run(Record row, RecordAction action) async {
+    if (action.confirm != null && !await confirm(context, action.confirm!, action.label)) return;
+    if (!mounted) return;
+    final id = _idOf(row);
+    if (!_busy.add(id)) return;
+    setState(() {});
+    try {
+      await action.run(context, widget.inbox);
+      if (mounted && action.done != null) showMessage(context, action.done!);
+      if (mounted) await _load();
+    } on ApiException catch (error) {
+      if (mounted) showMessage(context, error.message);
+    } finally {
+      _busy.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  static String _idOf(Record row) => textOf(row['id'] ?? row['code'] ?? row['name']);
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows;
+    final query = searchable(_search.text.trim());
+    final shown = rows?.where((row) => query.isEmpty || searchable('${_spec.title(row)} ${_spec.subtitle?.call(row) ?? ''} ${_details(row).map((item) => item.$2).join(' ')}').contains(query)).toList();
+    return SectionFrame(
+      section: widget.section,
+      inbox: widget.inbox,
+      onRefresh: _load,
+      action: _spec.canAdd && _spec.fields.isNotEmpty ? (_spec.addLabel, _edit) : null,
+      header: rows == null || rows.isEmpty
+          ? null
+          : TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'بحث',
+                isDense: true,
+                suffixIcon: _search.text.isEmpty ? const Icon(Icons.search, size: 20) : IconButton(tooltip: 'مسح البحث', icon: const Icon(Icons.close, size: 18), onPressed: () => setState(_search.clear)),
+              ),
+            ),
+      children: [
+        if (_error != null) Problem(text: _error!, onRetry: _load),
+        if (rows == null && _error == null) const Loading(),
+        if (rows != null && rows.isEmpty) Empty(_spec.empty),
+        if (rows != null && rows.isNotEmpty && shown!.isEmpty) const Empty('لا توجد نتائج مطابقة'),
+        for (final row in shown ?? const <Record>[]) _card(row),
+      ],
+    );
+  }
+
+  List<(String, String)> _details(Record row) => _spec.details?.call(row, widget.inbox) ?? const [];
+
+  Widget _card(Record row) {
+    final pills = _spec.pills?.call(row, widget.inbox) ?? const <Widget>[];
+    final subtitle = _spec.subtitle?.call(row) ?? '';
+    final busy = _busy.contains(_idOf(row));
+    final canEdit = _spec.fields.isNotEmpty && (_spec.canEdit?.call(row, widget.inbox.user) ?? true);
+    final mayChat = widget.inbox.user.views.contains('inbox');
+    final actions = [for (final action in _spec.actions?.call(row, _data) ?? const <RecordAction>[]) if (mayChat || !action.opensInbox) action];
+    return Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+        Text(_spec.title(row), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        if (pills.isNotEmpty) Wrap(spacing: 6, runSpacing: 4, children: pills),
+        if (subtitle.isNotEmpty) Text(subtitle, maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, height: 1.6, color: Brand.muted)),
+        for (final (label, value) in _details(row)) if (value.isNotEmpty) Fact(label, value),
+        if (canEdit || actions.isNotEmpty)
+          Wrap(spacing: 4, children: [
+            for (final action in actions) TextButton.icon(onPressed: busy ? null : () => _run(row, action), icon: Icon(action.icon, size: 18), label: Text(action.label)),
+            if (canEdit) TextButton.icon(onPressed: busy ? null : () => _edit(row), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('تعديل')),
+          ]),
+      ]),
+    );
+  }
+}
+
+/// Opens a form and says what was saved. True when something was.
+Future<bool> openForm(BuildContext context, Api api, String title, List<RecordField> fields, Future<String?> Function(Map<String, Object?> body) save, {Record? row, String? about}) async {
+  final saved = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => RecordForm(fields: fields, api: api, title: title, row: row, save: save, about: about)));
+  if (saved != null && context.mounted) showMessage(context, saved);
+  return saved != null;
+}
+
+/// Closes with the message to show once saved.
+class RecordForm extends StatefulWidget {
+  const RecordForm({super.key, required this.fields, required this.api, required this.title, required this.save, this.row, this.about});
+
+  final List<RecordField> fields;
+
+  /// Answers with a message of its own, or null for the usual one.
+  final Future<String?> Function(Map<String, Object?> body) save;
+  final String? about;
+  final Api api;
+  final String title;
+  final Record? row;
+
+  @override
+  State<RecordForm> createState() => _RecordFormState();
+}
+
+class _RecordFormState extends State<RecordForm> {
+  final _form = GlobalKey<FormState>();
+  final _values = <String, Object?>{};
+  final _loaded = <String, Map<String, String>>{};
+  bool _ready = false;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final field in widget.fields) {
+      final stored = widget.row == null ? field.initial : widget.row![field.key];
+      _values[field.key] = field.read == null || widget.row == null ? stored : field.read!(stored);
+    }
+    _loadOptions();
+  }
+
+  Future<void> _loadOptions() async {
+    await Future.wait([
+      for (final field in widget.fields)
+        if (field.loadOptions != null)
+          () async {
+            try {
+              _loaded[field.key] = await field.loadOptions!(widget.api);
+            } on ApiException {
+              // Not allowed to read that list: the field is typed instead.
+              _loaded[field.key] = const {};
+            }
+          }(),
+    ]);
+    if (mounted) setState(() => _ready = true);
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate() || _saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final body = <String, Object?>{
+      for (final field in widget.fields)
+        if (field.kind != FieldKind.heading) field.key: field.write == null ? _values[field.key] : field.write!(_values[field.key]),
+    };
+    try {
+      final message = await widget.save(body);
+      if (mounted) Navigator.pop(context, message ?? 'تم الحفظ');
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(widget.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+        body: !_ready
+            ? const Loading()
+            : SafeArea(
+                child: Form(
+                  key: _form,
+                  // Not a lazy list: every field must be there to be checked.
+                  child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (widget.about != null) Padding(padding: const EdgeInsets.only(bottom: 16), child: Text(widget.about!, style: const TextStyle(fontSize: 14, height: 1.6, color: Brand.muted))),
+                    for (final field in widget.fields) if (field.when?.call(_values) ?? true) Padding(key: ValueKey(field.key), padding: const EdgeInsets.only(bottom: 16), child: _field(field)),
+                    if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Semantics(liveRegion: true, child: Text(_error!, style: const TextStyle(color: Brand.danger)))),
+                    FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'جارٍ الحفظ' : 'حفظ')),
+                  ])),
+                ),
+              ),
+      );
+
+  void _set(RecordField field, Object? value) => setState(() => _values[field.key] = value);
+
+  Widget _field(RecordField field) {
+    final value = _values[field.key];
+    final options = {...field.options, ...?_loaded[field.key]};
+    final decoration = InputDecoration(labelText: field.label, helperText: field.hint, helperMaxLines: 3);
+    String? check(Object? given) => field.required && textOf(given).trim().isEmpty ? '${field.label} مطلوب' : null;
+    switch (field.kind) {
+      case FieldKind.choice when options.isNotEmpty:
+        // A value that is no longer in the list stays selectable, so saving does not change it.
+        final all = {if (!options.containsKey(textOf(value)) && textOf(value).isNotEmpty) textOf(value): textOf(value), ...options};
+        return DropdownButtonFormField<String>(
+          initialValue: all.containsKey(textOf(value)) ? textOf(value) : null,
+          isExpanded: true,
+          decoration: decoration,
+          items: [for (final entry in all.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value, overflow: TextOverflow.ellipsis))],
+          onChanged: (picked) => _set(field, picked),
+          validator: check,
+        );
+      case FieldKind.multi:
+        final chosen = listOf(value);
+        return _group(field, [
+          for (final entry in {...options, for (final item in chosen) if (!options.containsKey(item)) item: item}.entries)
+            FilterChip(
+              label: Text(entry.value),
+              selected: chosen.contains(entry.key),
+              onSelected: (on) => _set(field, on ? [...chosen, entry.key] : [for (final item in chosen) if (item != entry.key) item]),
+            ),
+        ]);
+      case FieldKind.color:
+        return _group(field, [
+          for (final color in {textOf(value).toLowerCase(), '#111827', '#178a82', '#2563eb', '#7c3aed', '#db2777', '#dc2626', '#ea580c', '#ca8a04', '#16a34a'})
+            if (colorOf(color) != null)
+              Semantics(
+                button: true,
+                selected: color == textOf(value).toLowerCase(),
+                label: 'لون $color',
+                child: InkResponse(
+                  onTap: () => _set(field, color),
+                  child: CircleAvatar(radius: 22, backgroundColor: colorOf(color), child: color == textOf(value).toLowerCase() ? const Icon(Icons.check, color: Colors.white) : null),
+                ),
+              ),
+        ]);
+      case FieldKind.heading:
+        return Semantics(header: true, child: Text(field.label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)));
+      case FieldKind.toggle:
+        return SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(field.label), subtitle: field.hint == null ? null : Text(field.hint!), value: value == true, onChanged: (on) => _set(field, on));
+      case FieldKind.time:
+        return InkWell(
+          onTap: () async {
+            final parts = textOf(value).split(':').map(int.tryParse).toList();
+            final now = parts.length == 2 && parts[0] != null && parts[1] != null ? TimeOfDay(hour: parts[0]!, minute: parts[1]!) : const TimeOfDay(hour: 9, minute: 0);
+            final picked = await showTimePicker(context: context, initialTime: now);
+            if (picked != null && mounted) _set(field, '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}');
+          },
+          child: InputDecorator(decoration: decoration, child: Text(textOf(value))),
+        );
+      default:
+        return TextFormField(
+          initialValue: textOf(value),
+          decoration: decoration,
+          obscureText: field.kind == FieldKind.secret,
+          autocorrect: field.kind != FieldKind.secret,
+          enableSuggestions: field.kind != FieldKind.secret,
+          maxLines: field.kind == FieldKind.lines ? 5 : 1,
+          minLines: field.kind == FieldKind.lines ? 3 : 1,
+          keyboardType: switch (field.kind) {
+            FieldKind.phone => TextInputType.phone,
+            FieldKind.email => TextInputType.emailAddress,
+            FieldKind.number => const TextInputType.numberWithOptions(decimal: true),
+            FieldKind.lines => TextInputType.multiline,
+            _ => TextInputType.text,
+          },
+          onChanged: (text) => _values[field.key] = text,
+          validator: check,
+        );
+    }
+  }
+
+  Widget _group(RecordField field, List<Widget> children) => Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+        Text(field.label, style: const TextStyle(fontWeight: FontWeight.bold)),
+        if (field.hint != null) Text(field.hint!, style: const TextStyle(fontSize: 13, color: Brand.muted)),
+        children.isEmpty ? const Text('لا توجد خيارات بعد', style: TextStyle(color: Brand.muted)) : Wrap(spacing: 8, runSpacing: 4, children: children),
+      ]);
+}
+
+Color? colorOf(String hex) {
+  final value = RegExp(r'^#[0-9a-f]{6}$', caseSensitive: false).hasMatch(hex) ? int.parse(hex.substring(1), radix: 16) : null;
+  return value == null ? null : Color(0xFF000000 | value);
+}
+
+Future<bool> confirm(BuildContext context, String question, String action) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text(question),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+        ],
+      ),
+    ) ??
+    false;
+
+/// The frame every page outside the conversations shares: the dashboard's bar with the menu, a title and one action.
+class SectionFrame extends StatelessWidget {
+  const SectionFrame({super.key, required this.section, required this.inbox, required this.children, this.header, this.action, this.onRefresh});
+
+  final AppSection section;
+  final InboxStore inbox;
+  final List<Widget> children;
+  final Widget? header;
+  final (String, VoidCallback)? action;
+  final Future<void> Function()? onRefresh;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        drawer: SectionsDrawer(inbox: inbox, current: section.view),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFFFFFDF9),
+          shape: const Border(bottom: BorderSide(color: Color(0xFFEADBCE))),
+          leading: const MenuButton(),
+          title: Text(section.label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        ),
+        body: SafeArea(
+          top: false,
+          child: RefreshIndicator(
+            onRefresh: onRefresh ?? inbox.refresh,
+            child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+                sliver: SliverToBoxAdapter(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
+                    if (section.about.isNotEmpty) Text(section.about, style: const TextStyle(fontSize: 14, height: 1.6, color: Brand.muted)),
+                    if (action != null)
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: Brand.action, minimumSize: const Size(0, 44), textStyle: const TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 14)),
+                        onPressed: action!.$2,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: Text(action!.$1),
+                      ),
+                    ?header,
+                  ]),
+                ),
+              ),
+              SliverPadding(padding: const EdgeInsets.fromLTRB(14, 6, 14, 24), sliver: SliverList.builder(itemCount: children.length, itemBuilder: (_, index) => children[index])),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// A page opened from a section, with the back button.
+class DetailFrame extends StatelessWidget {
+  const DetailFrame({super.key, required this.title, required this.children, required this.onRefresh});
+
+  final String title;
+  final List<Widget> children;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+        body: SafeArea(top: false, child: RefreshIndicator(onRefresh: onRefresh, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(14, 10, 14, 24), children: children))),
+      );
+}
+
+/// Loading, failing and running one action at a time, the same on every settings page.
+mixin PageWork<W extends StatefulWidget> on State<W> {
+  String? problem;
+  bool loaded = false;
+  bool busy = false;
+
+  /// Reads what the page shows into its fields.
+  Future<void> fetch();
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      await fetch();
+      problem = null;
+      loaded = true;
+    } on ApiException catch (error) {
+      problem = error.message;
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// Runs [job], says [done] (or what the job answers), then reads the page again.
+  Future<void> act(Future<String?> Function() job, {String? done, String? ask, String button = 'متابعة'}) async {
+    if (busy || (ask != null && !await confirm(context, ask, button)) || !mounted) return;
+    setState(() => busy = true);
+    try {
+      final said = await job() ?? done;
+      if (mounted && said != null) showMessage(context, said);
+      await load();
+    } on ApiException catch (error) {
+      if (mounted) showMessage(context, error.message);
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  /// The page's body once loaded, or why it is not.
+  List<Widget> bodyOr(List<Widget> Function() body) => [
+        if (problem != null) Problem(text: problem!, onRetry: load),
+        if (!loaded && problem == null) const Loading(),
+        if (loaded) ...body(),
+      ];
+}
+
+/// A titled panel with an explanation and buttons.
+class InfoPanel extends StatelessWidget {
+  const InfoPanel(this.title, {super.key, this.about, this.pills = const [], this.body = const [], this.actions = const []});
+
+  final String title;
+  final String? about;
+  final List<Widget> pills;
+  final List<Widget> body;
+
+  /// Label, icon, and what it does (null while it cannot be used).
+  final List<(String, IconData, VoidCallback?)> actions;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+          Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          if (pills.isNotEmpty) Wrap(spacing: 6, runSpacing: 4, children: pills),
+          if (about != null) Text(about!, style: const TextStyle(fontSize: 14, height: 1.6, color: Brand.muted)),
+          ...body,
+          if (actions.isNotEmpty) Wrap(spacing: 4, children: [for (final (label, icon, run) in actions) TextButton.icon(onPressed: run, icon: Icon(icon, size: 18), label: Text(label))]),
+        ]),
+      );
+}
+
+/// Copies and says so.
+Future<void> copyText(BuildContext context, String text) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  if (context.mounted) showMessage(context, 'تم النسخ');
+}
+
+class MenuButton extends StatelessWidget {
+  const MenuButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Tooltip(
+          message: 'فتح القائمة',
+          child: InkWell(onTap: () => Scaffold.of(context).openDrawer(), child: const Outlined(border: Color(0xFFC4D0CD), child: Icon(Icons.menu, size: 20))),
+        ),
+      );
+}
+
+class Panel extends StatelessWidget {
+  const Panel({super.key, required this.child, this.onTap});
+
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Material(
+          color: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Brand.card)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.all(14), child: SizedBox(width: double.infinity, child: child))),
+        ),
+      );
+}
+
+/// Keeps "+966 50 000 0000" in its own order inside Arabic text.
+String phoneOf(String text) => RegExp(r'^\+?\d[\d ()-]+$').hasMatch(text) ? '\u2066$text\u2069' : text;
+
+class Fact extends StatelessWidget {
+  const Fact(this.label, this.value, {super.key});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(TextSpan(children: [
+        TextSpan(text: '$label: ', style: const TextStyle(color: Brand.muted)),
+        TextSpan(text: phoneOf(value), style: const TextStyle(fontWeight: FontWeight.w500)),
+      ]), style: const TextStyle(fontSize: 14, height: 1.6));
+}
+
+class Loading extends StatelessWidget {
+  const Loading({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(semanticsLabel: 'جارٍ التحميل')));
+}
+
+class Empty extends StatelessWidget {
+  const Empty(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.all(40), child: Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Brand.muted)));
+}
+
+class Problem extends StatelessWidget {
+  const Problem({super.key, required this.text, required this.onRetry});
+
+  final String text;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(spacing: 8, children: [Text(text, textAlign: TextAlign.center), TextButton(onPressed: onRetry, child: const Text('إعادة المحاولة'))]),
+      );
+}
+
+Pill goodPill(String text) => Pill(text, back: const Color(0xFFDFF3E8), color: const Color(0xFF1F7A4D), size: 12);
+Pill warnPill(String text) => Pill(text, back: Brand.warnBack, color: Brand.noteText, size: 12);
+Pill badPill(String text) => Pill(text, back: Brand.dangerBack, color: Brand.dangerText, size: 12);
+Pill plainPill(String text) => Pill(text, back: const Color(0xFFE8EEF5), color: const Color(0xFF3B4A5E), size: 12);
