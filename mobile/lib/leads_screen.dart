@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
-import 'inbox_screen.dart' show listTime;
+import 'inbox_screen.dart' show Pill, customerAvatar, listTime;
 import 'inbox_store.dart';
 import 'menu.dart';
 import 'models.dart';
@@ -97,22 +97,13 @@ class _LeadsPageState extends State<LeadsPage> {
               if (_error != null) Problem(text: _error!, onRetry: _load),
               if (!inbox.loaded) inbox.error == null ? const Loading() : Problem(text: inbox.error!, onRetry: inbox.refresh),
               if (inbox.loaded && shown.isEmpty) const Empty('لا يوجد عملاء في هذه المرحلة'),
-              for (final item in shown)
-                Panel(
+              for (final (index, item) in shown.indexed)
+                _LeadRow(
+                  item: item,
+                  user: inbox.user,
+                  first: index == 0,
+                  last: index == shown.length - 1,
                   onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LeadPage(inbox: inbox, id: item.id, stages: _stageList))),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
-                    Row(spacing: 8, children: [
-                      Expanded(child: Text(item.customer, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
-                      Text(listTime(item.lastMessageAt, DateTime.now()), style: const TextStyle(fontSize: 12, color: Brand.muted)),
-                    ]),
-                    Wrap(spacing: 6, runSpacing: 4, children: [
-                      goodPill(stageName(stageOf(item), inbox.user)),
-                      plainPill(channelNames[item.channel] ?? item.channel),
-                      if (item.adPlatform.isNotEmpty) warnPill('إعلان ${adPlatforms[item.adPlatform] ?? ''}'.trim()),
-                      if (item.dealValue > 0) plainPill('${money(item.dealValue)} ر.س'),
-                    ]),
-                    if (item.isAssigned) Fact('الموظف', item.assignee),
-                  ]),
                 ),
             ],
           );
@@ -121,6 +112,55 @@ class _LeadsPageState extends State<LeadsPage> {
 }
 
 String money(num value) => (value == value.roundToDouble() ? '${value.round()}' : '$value').replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+(?!\d))(?<!\.\d*)'), (_) => ',');
+
+/// One line of the list: who, how far along, and what the deal is worth.
+class _LeadRow extends StatelessWidget {
+  const _LeadRow({required this.item, required this.user, required this.first, required this.last, required this.onTap});
+
+  final Conversation item;
+  final User user;
+  final bool first;
+  final bool last;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final stage = stageOf(item);
+    final name = stageName(stage, user);
+    const corner = Radius.circular(14);
+    return MergeSemantics(
+      child: Material(
+        color: Colors.white,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: BorderRadius.vertical(top: first ? corner : Radius.zero, bottom: last ? corner : Radius.zero),
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+            decoration: last ? null : const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.row))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              customerAvatar(item),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
+                  Row(spacing: 8, children: [
+                    Expanded(child: Text(item.customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                    Text(listTime(item.lastMessageAt, DateTime.now()), style: const TextStyle(fontSize: 12, color: Brand.muted)),
+                  ]),
+                  Text(item.isAssigned ? item.assignee : unassignedName, style: const TextStyle(fontSize: 13, color: Brand.muted)),
+                  Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    switch (stage) { 'فاز' => goodPill(name), 'خسر' => badPill(name), 'جديد' => plainPill(name), _ => Pill(name, back: Brand.soft, color: Brand.actionText, size: 12) },
+                    if (item.adPlatform.isNotEmpty) plainPill('إعلان ${adPlatforms[item.adPlatform] ?? ''}'.trim()),
+                    if (item.dealValue > 0) Text('${money(item.dealValue)} ر.س', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+                  ]),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class LeadPage extends StatefulWidget {
   const LeadPage({super.key, required this.inbox, required this.id, required this.stages});

@@ -15,8 +15,8 @@ import s from "./page.module.css";
 import c from "./landing/landing.module.css";
 import p from "./product-pages.module.css";
 
-type Lang = "ar" | "en";
-type PagePath = "/features" | "/how-it-works";
+export type Lang = "ar" | "en";
+type PagePath = "/features" | "/how-it-works" | "/app";
 
 const prefix = (lang: Lang, path: string) => (lang === "en" ? `/en${path}` : path);
 
@@ -32,13 +32,14 @@ function metadata(lang: Lang, path: PagePath): Metadata {
 }
 export const featuresMetadata = (lang: Lang) => metadata(lang, "/features");
 export const howMetadata = (lang: Lang) => metadata(lang, "/how-it-works");
+export const appMetadata = (lang: Lang) => metadata(lang, "/app");
 
 const shared = {
   ar: { home: "الرئيسية", cta: "ابدأ تجربتك مجانًا", ctaTitle: "جرّبه على محادثات نشاطك", ctaCopy: "3 أيام مجانًا، وبدون بطاقة دفع." },
   en: { home: "Home", cta: "Start your free trial", ctaTitle: "Try it on your own conversations", ctaCopy: "3 days free, no card required." }
 } as const;
 
-function Shell({ lang, path, name, children }: { lang: Lang; path: PagePath; name: string; children: ReactNode }) {
+export function Shell({ lang, path, name, mobileCta, children }: { lang: Lang; path: PagePath; name: string; /** The button that stays at the foot of the phone screen; the free trial when left out. */ mobileCta?: ReactNode; children: ReactNode }) {
   const text = shared[lang];
   const jsonLd = {
     "@context": "https://schema.org",
@@ -61,7 +62,7 @@ function Shell({ lang, path, name, children }: { lang: Lang; path: PagePath; nam
         </section>
       </main>
       <SiteFooter lang={lang} />
-      <Link className={s.mobileCta} href="/signup">{text.cta}</Link>
+      {mobileCta ?? <Link className={s.mobileCta} href="/signup">{text.cta}</Link>}
     </div>
   );
 }

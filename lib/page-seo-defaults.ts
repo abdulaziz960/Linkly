@@ -63,6 +63,18 @@ export const DEFAULT_PAGE_SEO: Record<string, PageSeoDefault> = {
     ogTitle: "How do you start with Linkly?",
     ogDescription: "Four steps from creating your account to your first reply, and what to prepare before them."
   }),
+  "/app": page("/app", {
+    metaTitle: "تطبيق لنكلي لأندرويد | محادثات عملائك في جوالك",
+    metaDescription: "حمّل تطبيق لنكلي من Google Play: تنبيه مع رسائل عملائك، وصندوق وارد موحّد لواتساب وإنستقرام وباقي قنواتك، وتقارير فريقك من الجوال.",
+    ogTitle: "تطبيق لنكلي لأندرويد",
+    ogDescription: "يراسلك عميلك فيوصلك تنبيه، وترد عليه من جوالك. متاح على Google Play."
+  }),
+  "/en/app": page("/en/app", {
+    metaTitle: "Linkly for Android | Customer Chats on Your Phone",
+    metaDescription: "Get the Linkly app on Google Play: a notification when customers write, one inbox for WhatsApp, Instagram and your other channels, and team reports.",
+    ogTitle: "Linkly for Android",
+    ogDescription: "A customer writes, your phone tells you, and you reply from there. On Google Play."
+  }),
   "/solutions": page("/solutions", {
     metaTitle: "حلول Linkly | أدلة واتساب وإنستقرام وسلة لفريقك",
     metaDescription: "أدلة عملية حسب قناتك ونشاطك: صندوق واحد لفريق خدمة العملاء، وإنستقرام، وسلة وزد، والحملات، والرد الآلي، والمطاعم والعيادات.",

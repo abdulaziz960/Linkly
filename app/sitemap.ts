@@ -24,6 +24,7 @@ const pages: PageEntry[] = [
   { ar: "/pricing", en: "/en/pricing", changeFrequency: "weekly", priority: 0.9, lastModified: PRICING_UPDATED },
   { ar: "/features", en: "/en/features", changeFrequency: "monthly", priority: 0.8 },
   { ar: "/how-it-works", en: "/en/how-it-works", changeFrequency: "monthly", priority: 0.7 },
+  { ar: "/app", en: "/en/app", changeFrequency: "monthly", priority: 0.7 },
   { ar: "/solutions", en: "/en/solutions", changeFrequency: "weekly", priority: 0.8 },
   { ar: "/faq", en: "/en/faq", changeFrequency: "monthly", priority: 0.6 },
   { ar: "/blog", en: "/en/blog", changeFrequency: "weekly", priority: 0.6 },
