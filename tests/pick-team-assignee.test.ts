@@ -86,6 +86,17 @@ describe("pickTeamAssignee", () => {
     expect(picked).toBe("القائد المتصل");
   });
 
+  it("routes direct teams to the first supervisor who is online when there are several", async () => {
+    const { pickTeamAssignee } = await import("../lib/automation-engine");
+    const team = {
+      lead: "القائد المشغول",
+      coLeads: JSON.stringify(["القائد الثاني"]),
+      routing: "مباشر",
+      members: [member("زميل", "متصل"), member("القائد المشغول", "مشغول"), member("القائد الثاني", "متصل")]
+    };
+    expect(await pickTeamAssignee(team, tenantId)).toBe("القائد الثاني");
+  });
+
   it("falls back to the lead even when offline if nobody on the team is online", async () => {
     const { pickTeamAssignee } = await import("../lib/automation-engine");
     const team = {

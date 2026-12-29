@@ -22,6 +22,7 @@ import { ensureTenantIntegritySchema } from "./tenant-integrity-schema";
 import { ensurePlanPrices } from "./plan-prices";
 import { ensureGrantsSchema } from "./grants-schema";
 import { ensureFaqSchema } from "./faq-schema";
+import { teamLeadNames } from "./team-leads";
 import { ensureCustomerLogosSchema } from "./customer-logos-schema";
 import { ensureBlogSchema } from "./blog-schema";
 import { ensureSolutionSchema } from "./solution-schema";
@@ -413,6 +414,9 @@ async function runRequiredProductionMigrations() {
   );
   await prisma.$executeRawUnsafe(
     `ALTER TABLE employees ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT ''`
+  );
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE teams ADD COLUMN IF NOT EXISTS co_leads TEXT NOT NULL DEFAULT ''`
   );
   await prisma.$executeRawUnsafe(
     `CREATE INDEX IF NOT EXISTS employees_user_id_idx ON employees (user_id)`
@@ -1258,6 +1262,7 @@ async function runSchemaMigrations() {
     await prisma.$executeRawUnsafe(`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS off_hours_notified_at TEXT NOT NULL DEFAULT ''`);
     await prisma.$executeRawUnsafe(`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS escalated_for_message_id TEXT NOT NULL DEFAULT ''`);
     await prisma.$executeRawUnsafe(`ALTER TABLE teams ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant-demo'`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE teams ADD COLUMN IF NOT EXISTS co_leads TEXT NOT NULL DEFAULT ''`);
     await prisma.$executeRawUnsafe(`ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS is_platform_admin INTEGER NOT NULL DEFAULT 0`);
     await prisma.$executeRawUnsafe(`ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0`);
     await prisma.$executeRawUnsafe(`ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS profile_logo TEXT NOT NULL DEFAULT ''`);
@@ -1740,6 +1745,9 @@ async function runSchemaMigrations() {
   const teamColumns = await prisma.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA table_info(teams)`);
   if (!teamColumns.some((column) => column.name === "tenant_id")) {
     await prisma.$executeRawUnsafe(`ALTER TABLE teams ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'tenant-demo'`);
+  }
+  if (!teamColumns.some((column) => column.name === "co_leads")) {
+    await prisma.$executeRawUnsafe(`ALTER TABLE teams ADD COLUMN co_leads TEXT NOT NULL DEFAULT ''`);
   }
   await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS team_members (
     team_id TEXT NOT NULL,
@@ -3403,6 +3411,7 @@ export async function getTeams(tenantId = "tenant-demo"): Promise<Team[]> {
     id: team.id,
     name: team.name,
     lead: team.lead,
+    leads: teamLeadNames(team),
     memberIds: team.members.map((member) => member.employeeId),
     routing: team.routing as Team["routing"]
   }));

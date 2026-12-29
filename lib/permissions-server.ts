@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { teamLeadNames } from "./team-leads";
 import { computeAllowedViews } from "./permissions";
 import { getCurrentUser } from "./auth";
 import type { ViewKey } from "../app/dashboard/types";
@@ -25,8 +26,12 @@ export async function getVisibleAssigneeNames(user: SessionUser & { crossAssigne
   const ownName = employee?.name || "__no_matching_employee__";
   if (user.role !== "مشرف" || !employee) return [ownName];
 
+  const ledTeamIds = (await prisma.team.findMany({ where: { tenantId: user.tenantId }, select: { id: true, lead: true, coLeads: true } }))
+    .filter((team) => teamLeadNames(team).includes(employee.name))
+    .map((team) => team.id);
+  if (!ledTeamIds.length) return [ownName];
   const ledTeams = await prisma.team.findMany({
-    where: { tenantId: user.tenantId, lead: employee.name },
+    where: { tenantId: user.tenantId, id: { in: ledTeamIds } },
     include: { members: { include: { employee: true } } }
   });
 

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser } from "../../../../lib/auth";
 import { userHasViewPermission } from "../../../../lib/permissions-server";
 import { prisma } from "../../../../lib/prisma";
+import { leadColumns } from "../../../../lib/team-leads";
 import { jsonError, jsonOk } from "../../_utils/json";
 import { logAdminAction, getTenantCompanyName } from "../../../../lib/subscriptions";
 
@@ -22,6 +23,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   const body = (await request.json()) as {
     name?: string;
     lead?: string;
+    leads?: string[];
     routing?: string;
     memberIds?: string[];
   };
@@ -47,7 +49,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         where: { id, tenantId: user.tenantId },
         data: {
           name,
-          lead: body.lead?.trim() || "",
+          ...leadColumns(body, existing),
           routing: body.routing || "يدوي"
         }
       });

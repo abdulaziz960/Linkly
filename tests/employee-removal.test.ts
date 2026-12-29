@@ -95,6 +95,9 @@ describe("removing an employee", () => {
     const leadResult = await remove(lead.id, {});
     expect(leadResult.status).toBe(409);
     expect((await leadResult.json()).error).toContain("الدعم");
+    const second = await person("second-lead");
+    await prisma.team.update({ where: { id: "team-1" }, data: { coLeads: JSON.stringify([second.name]) } });
+    expect((await remove(second.id, {})).status).toBe(409);
     // A plain employee has no access to manage employees.
     currentUser = { ...owner, id: "u-plain", name: plain.name, email: plain.email, role: "موظف دعم" };
     expect((await remove(lead.id, {})).status).toBe(403);

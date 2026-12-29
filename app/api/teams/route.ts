@@ -5,6 +5,7 @@ import { getTeams } from "../../../lib/database";
 import { getCurrentUser } from "../../../lib/auth";
 import { userHasViewPermission } from "../../../lib/permissions-server";
 import { prisma } from "../../../lib/prisma";
+import { leadColumns } from "../../../lib/team-leads";
 import { jsonError, jsonOk } from "../_utils/json";
 import { logAdminAction, getTenantCompanyName } from "../../../lib/subscriptions";
 
@@ -26,6 +27,7 @@ export async function POST(request: NextRequest) {
   const body = (await request.json()) as {
     name?: string;
     lead?: string;
+    leads?: string[];
     routing?: string;
     memberIds?: string[];
   };
@@ -46,7 +48,7 @@ export async function POST(request: NextRequest) {
       id: `team-${randomUUID()}`,
       tenantId: user.tenantId,
       name,
-      lead: body.lead?.trim() || "",
+      ...leadColumns(body),
       routing: body.routing || "يدوي",
       members: {
         create: memberIds.map((employeeId) => ({ employeeId }))
