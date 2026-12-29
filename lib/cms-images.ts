@@ -11,7 +11,7 @@ import { ensureSchema } from "./database";
  * original file name, cleaned, plus a short id.
  */
 
-export const IMAGE_LIMITS = { maxBytes: 8 * 1024 * 1024, maxWidth: 1600 };
+export const IMAGE_LIMITS = { maxBytes: 8 * 1024 * 1024, maxWidth: 1600, maxLogoWidth: 640 };
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
 
 export function friendlyImageName(original: string): string {
@@ -23,13 +23,24 @@ export const MEDIA_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,80}\.webp$/;
 
 export type SavedImage = { ok: true; url: string; name: string; width: number; height: number; bytes: number } | { ok: false; error: string };
 
-export async function saveUploadedImage(input: { data: Buffer; mime: string; filename: string }): Promise<SavedImage> {
+/** The image without its plain margins; the original when there is nothing to cut (or nothing but one colour). */
+async function trimMargins(data: Buffer): Promise<Buffer> {
+  const upright = await sharp(data, { failOn: "error" }).rotate().png().toBuffer();
+  try {
+    return await sharp(upright).trim().png().toBuffer();
+  } catch {
+    return upright;
+  }
+}
+
+export async function saveUploadedImage(input: { data: Buffer; mime: string; filename: string; /** Cuts the empty margins, so logos show at a similar size. */ logo?: boolean }): Promise<SavedImage> {
   if (!ALLOWED.has(input.mime)) return { ok: false, error: "نوع الملف غير مدعوم (JPG أو PNG أو WebP أو GIF أو AVIF)" };
   if (input.data.length === 0) return { ok: false, error: "الملف فارغ" };
   if (input.data.length > IMAGE_LIMITS.maxBytes) return { ok: false, error: "حجم الصورة أكبر من 8 ميجابايت" };
   let output: { data: Buffer; info: OutputInfo };
   try {
-    output = await sharp(input.data, { failOn: "error" }).rotate().resize({ width: IMAGE_LIMITS.maxWidth, withoutEnlargement: true }).webp({ quality: 82 }).toBuffer({ resolveWithObject: true });
+    const source = input.logo ? await trimMargins(input.data) : input.data;
+    output = await sharp(source, { failOn: "error" }).rotate().resize({ width: input.logo ? IMAGE_LIMITS.maxLogoWidth : IMAGE_LIMITS.maxWidth, withoutEnlargement: true }).webp({ quality: input.logo ? 92 : 82 }).toBuffer({ resolveWithObject: true });
   } catch {
     return { ok: false, error: "تعذر قراءة الصورة، تأكد أن الملف صورة سليمة" };
   }
