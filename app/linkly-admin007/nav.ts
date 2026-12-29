@@ -39,6 +39,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: `${BASE}/development`, label: "التطوير", icon: "code", badge: "development" },
       { href: `${BASE}/usage`, label: "الاستخدام", icon: "chart" },
       { href: `${BASE}/storage`, label: "مساحة التخزين", icon: "layers" },
+      { href: `${BASE}/our-clients`, label: "عملاؤنا", icon: "users" },
       { href: `${BASE}/faq`, label: "الأسئلة الشائعة", icon: "lifebuoy" },
       { href: `${BASE}/blog`, label: "المدونة", icon: "scroll" },
       { href: `${BASE}/solutions`, label: "صفحات الحلول", icon: "layers" },

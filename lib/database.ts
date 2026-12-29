@@ -22,6 +22,7 @@ import { ensureTenantIntegritySchema } from "./tenant-integrity-schema";
 import { ensurePlanPrices } from "./plan-prices";
 import { ensureGrantsSchema } from "./grants-schema";
 import { ensureFaqSchema } from "./faq-schema";
+import { ensureCustomerLogosSchema } from "./customer-logos-schema";
 import { ensureBlogSchema } from "./blog-schema";
 import { ensureSolutionSchema } from "./solution-schema";
 import { ensureLegalSchema } from "./legal-schema";
@@ -2718,7 +2719,7 @@ WHERE c.sent > 0 AND NOT EXISTS (SELECT 1 FROM campaign_balance_entries e WHERE 
 
 export async function ensureSchema() {
   await ensureDiscountCodesSchema();
-  schemaPromise ??= runSchemaMigrations().then(ensureAiSchema).then(ensureCatalogSchema).then(ensureBranchesSchema).then(ensureClientNotesSchema).then(ensureAdminPermissionsSchema).then(ensureAdminHiddenClientsSchema).then(ensureFinanceSchema).then(ensureAdminClientGroupsSchema).then(ensureVisitsSchema).then(ensureTenantActivitySchema).then(ensureEmailUsageSchema).then(ensureWebhookRetriesSchema).then(ensureAdminLogsSchema).then(ensureTenantIntegritySchema).then(ensurePlanPrices).then(ensureGrantsSchema).then(ensureFaqSchema).then(ensureBlogSchema).then(ensureSolutionSchema).then(ensureLegalSchema).then(ensureSeoSchema).catch((error) => {
+  schemaPromise ??= runSchemaMigrations().then(ensureAiSchema).then(ensureCatalogSchema).then(ensureBranchesSchema).then(ensureClientNotesSchema).then(ensureAdminPermissionsSchema).then(ensureAdminHiddenClientsSchema).then(ensureFinanceSchema).then(ensureAdminClientGroupsSchema).then(ensureVisitsSchema).then(ensureTenantActivitySchema).then(ensureEmailUsageSchema).then(ensureWebhookRetriesSchema).then(ensureAdminLogsSchema).then(ensureTenantIntegritySchema).then(ensurePlanPrices).then(ensureGrantsSchema).then(ensureFaqSchema).then(ensureCustomerLogosSchema).then(ensureBlogSchema).then(ensureSolutionSchema).then(ensureLegalSchema).then(ensureSeoSchema).catch((error) => {
     schemaPromise = null;
     throw error;
   });

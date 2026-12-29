@@ -61,6 +61,7 @@ const PATH_RULES: [string, AdminPermission | AdminPermission[]][] = [
   [`${BASE}/pages`, "content"],
   [`${BASE}/legal-pages`, "content"],
   [`${BASE}/faq`, "content"],
+  [`${BASE}/our-clients`, "content"],
   [`${BASE}/redirects`, "content"],
   [`${BASE}/page-seo`, "content"],
   [`${BASE}/landing`, "content"],

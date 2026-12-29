@@ -1,0 +1,49 @@
+.our-clients-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.our-clients-grid > li {
+  display: grid;
+  gap: 12px;
+}
+.our-clients-grid > li[data-hidden] .our-clients-logo {
+  opacity: 0.45;
+}
+.our-clients-logo {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 112px;
+  padding: 22px 28px;
+  border: 1px solid #dceae7;
+  border-radius: 16px;
+  background: #fff;
+}
+/* Shown as visitors see it (app/landing/customerLogos.module.css). */
+.our-clients-logo[data-dark] img {
+  filter: brightness(0);
+  opacity: 0.82;
+}
+.our-clients-logo img {
+  display: block;
+  width: 100%;
+  height: 66px;
+  object-fit: contain;
+}
+.our-clients-name,
+.our-clients-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.our-clients-name {
+  justify-content: space-between;
+}
+.our-clients-name strong {
+  overflow-wrap: anywhere;
+}
