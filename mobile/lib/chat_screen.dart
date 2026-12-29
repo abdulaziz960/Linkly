@@ -1,0 +1,924 @@
+import 'dart:io';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'api.dart';
+import 'inbox_screen.dart' show Outlined, Pill, clock, dayTitle;
+import 'inbox_store.dart';
+import 'models.dart';
+import 'theme.dart';
+
+const _mb = 1024 * 1024;
+
+/// What the send route accepts (app/api/conversations/[id]/messages/route.ts).
+const _documentTypes = {
+  'pdf': 'application/pdf',
+  'txt': 'text/plain',
+  'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+const _imageTypes = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'};
+
+String _extension(String name) => name.split('.').last.toLowerCase();
+
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({super.key, required this.inbox, required this.conversationId});
+
+  final InboxStore inbox;
+  final String conversationId;
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final _text = TextEditingController();
+  bool _note = false;
+  bool _customerFile = false;
+  bool _busy = false;
+  Message? _replyTo;
+
+  Api get _api => widget.inbox.api;
+  Conversation? get _conversation => widget.inbox.byId(widget.conversationId);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.inbox.addListener(_markRead);
+    widget.inbox.loadQuickReplies();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _markRead());
+  }
+
+  @override
+  void dispose() {
+    widget.inbox.removeListener(_markRead);
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _markRead() {
+    final item = _conversation;
+    // Only while this is the screen being looked at.
+    if (item != null && mounted && WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused) widget.inbox.markRead(item);
+  }
+
+  /// Runs one change at a time, shows its error, and reloads. True when it went through.
+  Future<bool> _run(Future<void> Function() action) async {
+    if (_busy) return false;
+    setState(() => _busy = true);
+    var done = false;
+    try {
+      await action();
+      done = true;
+    } on ApiException catch (error) {
+      if (mounted) showMessage(context, error.message);
+    }
+    if (mounted) setState(() => _busy = false);
+    widget.inbox.refreshAfterChange();
+    return done;
+  }
+
+  Future<void> _send(Conversation item) async {
+    final text = _text.text.trim();
+    if (text.isEmpty) return;
+    final reply = _replyTo;
+    final comment = reply != null && item.isComment(reply) && !_note;
+    final sent = await _run(() => _api.sendText(item.id, text, note: _note, replyToCommentId: comment ? reply.id : null, replyToMessageId: comment ? null : reply?.id));
+    if (!sent || !mounted) return;
+    setState(() {
+      // Keeps a next message, or a new reply target, that was started while this one was being sent.
+      if (_text.text.trim() == text) _text.clear();
+      if (_replyTo == reply) _replyTo = null;
+    });
+  }
+
+  Future<void> _sendFile(Conversation item, String type, String mimeType, String name, Uint8List bytes) async {
+    final limit = type == 'image' ? 5 : 20;
+    if (bytes.length > limit * _mb) return showMessage(context, 'حجم المرفق أكبر من الحد المسموح ($limit ميجابايت).');
+    final preview = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(type == 'image' ? 'إرسال الصورة؟' : 'إرسال الملف؟'),
+        content: type == 'image' ? Image.memory(bytes, height: 280, fit: BoxFit.contain, semanticLabel: name) : Text(name),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('إرسال')),
+        ],
+      ),
+    );
+    if (preview == true) await _run(() => _api.sendFile(item.id, type: type, name: name, mimeType: mimeType, bytes: bytes));
+  }
+
+  Future<void> _pickImage(Conversation item, ImageSource source) async {
+    try {
+      final file = await ImagePicker().pickImage(source: source, maxWidth: 2048, maxHeight: 2048, imageQuality: 85);
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      final mimeType = _imageTypes[_extension(file.name)];
+      if (mimeType == null) return showMessage(context, 'نوع الصورة غير مدعوم. استخدم JPG أو PNG.');
+      await _sendFile(item, 'image', mimeType, file.name, bytes);
+    } on PlatformException {
+      if (mounted) showMessage(context, 'تعذر فتح الصور أو الكاميرا.');
+    }
+  }
+
+  Future<void> _pickDocument(Conversation item) async {
+    try {
+      final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: _documentTypes.keys.toList());
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      final mimeType = _documentTypes[_extension(file.name)];
+      if (mimeType == null) return showMessage(context, 'نوع الملف غير مدعوم. استخدم PDF أو DOCX أو TXT.');
+      await _sendFile(item, 'document', mimeType, file.name, bytes);
+    } on PlatformException {
+      if (mounted) showMessage(context, 'تعذر فتح الملفات.');
+    }
+  }
+
+  Future<T?> _sheet<T>(List<Widget> children) => showModalBottomSheet<T>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => SafeArea(child: ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .7), child: ListView(shrinkWrap: true, children: children))),
+      );
+
+  Future<void> _attach(Conversation item) async {
+    final choice = await _sheet<VoidCallback>([
+      for (final (icon, label, action) in [
+        (Icons.photo_outlined, 'صورة من المعرض', () => _pickImage(item, ImageSource.gallery)),
+        (Icons.photo_camera_outlined, 'التقاط صورة', () => _pickImage(item, ImageSource.camera)),
+        (Icons.description_outlined, 'ملف (PDF أو DOCX أو TXT)', () => _pickDocument(item)),
+        if (item.channel == 'whatsapp') (Icons.article_outlined, 'إرسال قالب', () => _pickTemplate(item)),
+      ])
+        ListTile(leading: Icon(icon), title: Text(label), onTap: () => Navigator.pop(context, action)),
+    ]);
+    choice?.call();
+  }
+
+  Future<void> _assign(Conversation item) async {
+    var names = <String>[];
+    if (!await _run(() async => names = await _api.employeeNames()) || !mounted) return;
+    final picked = await _sheet<String>([
+      for (final name in [unassignedName, ...names])
+        ListTile(
+          title: Text(name),
+          trailing: name == item.assignee ? const Icon(Icons.check, color: Brand.main) : null,
+          onTap: () => Navigator.pop(context, name),
+        ),
+    ]);
+    if (picked == null || picked == item.assignee) return;
+    await _run(() => _api.updateConversation(item.id, {
+          'assignee': picked,
+          if (!item.isClosed) 'status': picked == unassignedName ? 'unassigned' : 'assigned',
+        }));
+  }
+
+  Future<void> _pickTemplate(Conversation item) async {
+    var templates = <Template>[];
+    if (!await _run(() async => templates = await _api.approvedTemplates()) || !mounted) return;
+    if (templates.isEmpty) return showMessage(context, 'لا توجد قوالب معتمدة.');
+    final picked = await _sheet<Template>([
+      const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('اختر قالبًا لإرساله', style: TextStyle(fontWeight: FontWeight.bold))),
+      for (final template in templates)
+        ListTile(title: Text(template.message, maxLines: 4, overflow: TextOverflow.ellipsis), subtitle: Text(template.name, textDirection: TextDirection.ltr), onTap: () => Navigator.pop(context, template)),
+    ]);
+    if (picked == null || !mounted) return;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('إرسال القالب؟'),
+        content: SingleChildScrollView(child: Text(picked.message)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('إرسال')),
+        ],
+      ),
+    );
+    if (sure == true) await _run(() => _api.sendTemplate(item.id, picked));
+  }
+
+  Future<void> _close(Conversation item) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('إغلاق المحادثة؟'),
+        content: const Text('قد يصل للعميل طلب تقييم أو رسالة تلقائية حسب إعداداتكم.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('إغلاق المحادثة')),
+        ],
+      ),
+    );
+    if (sure == true) await _run(() => _api.updateConversation(item.id, {'status': 'closed'}));
+  }
+
+  Future<void> _messageMenu(Message message) async {
+    final choice = await _sheet<VoidCallback>([
+      if (!message.isNote) ListTile(leading: const Icon(Icons.reply), title: const Text('رد'), onTap: () => Navigator.pop(context, () => setState(() => _replyTo = message))),
+      ListTile(leading: const Icon(Icons.copy), title: const Text('نسخ النص'), onTap: () => Navigator.pop(context, () => Clipboard.setData(ClipboardData(text: message.text)))),
+    ]);
+    choice?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: widget.inbox,
+        builder: (context, _) {
+          final item = _conversation;
+          if (item == null) {
+            return Scaffold(
+              appBar: AppBar(),
+              body: Center(child: widget.inbox.loaded ? const Text('المحادثة غير متاحة لك أو حُذفت.') : const CircularProgressIndicator()),
+            );
+          }
+          final user = widget.inbox.user;
+          return AnnotatedRegion(
+            value: SystemUiOverlayStyle.dark,
+            child: Scaffold(
+              backgroundColor: _customerFile ? Colors.white : Brand.chatPaper,
+              body: Column(children: [
+                Container(
+                  decoration: const BoxDecoration(color: Brand.chatBar, border: Border(bottom: BorderSide(color: Brand.row))),
+                  child: SafeArea(bottom: false, child: _head(item, user)),
+                ),
+                Container(
+                  color: const Color(0xFFF1F5F7),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                  child: Row(spacing: 6, children: [_tab('المحادثة', Icons.chat_bubble_outline, false), _tab('ملف العميل', Icons.person_outline, true)]),
+                ),
+                if (_busy) const LinearProgressIndicator(minHeight: 2),
+                Expanded(child: _customerFile ? CustomerFile(item: item) : _messages(item)),
+                if (!_customerFile) _composer(item, user),
+              ]),
+            ),
+          );
+        },
+      );
+
+  Widget _head(Conversation item, User user) {
+    final (label, back, color) = item.isClosed
+        ? ('مغلقة', Brand.line, Brand.controlText)
+        : item.isAssigned
+            ? ('مسندة', const Color(0xFFE3F6EC), const Color(0xFF0B7A43))
+            : ('غير مسندة', Brand.warnBack, Brand.noteText);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Row(spacing: 8, children: [
+        IconButton.outlined(
+          tooltip: 'رجوع',
+          style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, fixedSize: const Size.square(44), side: const BorderSide(color: Brand.card)),
+          icon: const Icon(Icons.arrow_back, size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
+            Text(item.customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.35, fontWeight: FontWeight.w900, color: Color(0xFF0F1F1C))),
+            Pill(label, back: back, color: color, size: 12, icon: item.isAssigned || item.isClosed ? Icons.check_circle_outline : null),
+          ]),
+        ),
+        if (user.isOwner)
+          SizedBox(
+            width: 112,
+            child: Tooltip(
+              message: 'إسناد لموظف',
+              child: InkWell(
+                onTap: _busy ? null : () => _assign(item),
+                child: Outlined(
+                  border: const Color(0xFFE3EAED),
+                  radius: 14,
+                  child: Row(children: [
+                    Expanded(child: Text(item.isAssigned ? item.assignee : unassignedName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+                    const Icon(Icons.keyboard_arrow_down, size: 18, color: Brand.muted),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        if (!item.isClosed || user.canReopen)
+          InkWell(
+            onTap: _busy ? null : () => item.isClosed ? _reopen(item) : _close(item),
+            child: Outlined(border: Brand.card, child: Text(item.isClosed ? 'فتح المحادثة' : 'إنهاء', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900))),
+          ),
+      ]),
+    );
+  }
+
+  Widget _tab(String label, IconData icon, bool file) {
+    final active = _customerFile == file;
+    final color = active ? Colors.white : const Color(0xFF1F332E);
+    return Semantics(
+      button: true,
+      selected: active,
+      child: Material(
+        color: active ? const Color(0xFF0F766E) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => setState(() => _customerFile = file),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+              Icon(icon, size: 20, color: color),
+              Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: color)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _messages(Conversation item) {
+    final messages = item.messages;
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Brand.chatPaper,
+        image: DecorationImage(image: ExactAssetImage('assets/chat-background.png', scale: 3), repeat: ImageRepeat.repeat, alignment: Alignment.topLeft),
+      ),
+      child: messages.isEmpty
+          ? const Center(child: Text('لا توجد رسائل بعد', style: TextStyle(color: Brand.chatMeta)))
+          // A short conversation starts at the top, as on the dashboard; a long one opens at its end.
+          : Align(
+              alignment: Alignment.topCenter,
+              child: ListView.builder(
+                reverse: true,
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                itemCount: messages.length,
+                itemBuilder: (_, position) {
+                  final index = messages.length - 1 - position;
+                  final message = messages[index];
+                  final before = index == 0 ? null : messages[index - 1];
+                  final at = message.createdAt;
+                  final newDay = at != null && (before == null || before.createdAt == null || !DateUtils.isSameDay(at, before.createdAt));
+                  return Column(key: ValueKey(message.id), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (newDay) Center(child: _DayChip(dayTitle(at, DateTime.now()))),
+                    if (message.isSystem)
+                      _SystemLine(message.text)
+                    else
+                      MessageBubble(message: message, grouped: message.continues(before), api: _api, onLongPress: message.isDeleted ? null : () => _messageMenu(message)),
+                  ]);
+                },
+              ),
+            ),
+    );
+  }
+
+  Future<bool> _reopen(Conversation item) => _run(() => _api.updateConversation(item.id, {'status': item.isAssigned ? 'assigned' : 'unassigned'}));
+
+  Widget _composer(Conversation item, User user) {
+    // Before the closed line, as on the dashboard: a template can still be sent.
+    if (item.windowExpired && !_note) return _windowNotice(item);
+    if (item.isClosed) {
+      return Container(
+        width: double.infinity,
+        color: Brand.chatBar,
+        padding: const EdgeInsets.all(16),
+        child: const SafeArea(top: false, child: Text('المحادثة مغلقة', textAlign: TextAlign.center, style: TextStyle(color: Brand.chatMeta))),
+      );
+    }
+    return Container(
+      decoration: const BoxDecoration(
+        color: Brand.chatBar,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border.fromBorderSide(BorderSide(color: Color(0xFFE3EAED))),
+      ),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+      child: SafeArea(
+        top: false,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+          Wrap(spacing: 6, children: [_mode('إضافة رد', Icons.undo, false), _mode('كتابة ملاحظة خاصة', Icons.description_outlined, true)]),
+          if (_replyTo != null)
+            Row(children: [
+              const Icon(Icons.reply, size: 18, color: Brand.main),
+              const SizedBox(width: 6),
+              Expanded(child: Text(_replyTo!.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.chatMeta))),
+              IconButton(tooltip: 'إلغاء الرد', icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() => _replyTo = null)),
+            ]),
+          ListenableBuilder(listenable: Listenable.merge([_text, widget.inbox.quickReplies]), builder: (_, _) => _quickReplies()),
+          Row(crossAxisAlignment: CrossAxisAlignment.end, spacing: 10, children: [
+            if (item.canAttach && !_note)
+              IconButton(tooltip: 'إرفاق', constraints: const BoxConstraints.tightFor(width: 44, height: 44), icon: const Icon(Icons.add, size: 26, color: Brand.chatMeta), onPressed: _busy ? null : () => _attach(item)),
+            Expanded(
+              child: TextField(
+                controller: _text,
+                minLines: 1,
+                maxLines: 5,
+                maxLength: 4000,
+                buildCounter: (_, {required currentLength, required isFocused, required maxLength}) => null,
+                textCapitalization: TextCapitalization.sentences,
+                style: const TextStyle(fontSize: 16, height: 1.6),
+                decoration: InputDecoration(
+                  hintText: _note ? 'ملاحظة يراها فريقك فقط' : 'اكتب رسالتك هنا',
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: const BorderSide(color: Brand.send, width: 1.5)),
+                ),
+              ),
+            ),
+            IconButton.filled(
+              tooltip: _note ? 'حفظ الملاحظة' : 'إرسال',
+              style: IconButton.styleFrom(backgroundColor: Brand.send, foregroundColor: Colors.white, fixedSize: const Size.square(44)),
+              icon: const Icon(Icons.send, size: 20),
+              onPressed: _busy ? null : () => _send(item),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  /// Appears while the message ends in "/", as on the dashboard.
+  Widget _quickReplies() {
+    final replies = matchingReplies(widget.inbox.quickReplies.value, _text.text);
+    if (replies.isEmpty) return const SizedBox.shrink();
+    return Semantics(
+      container: true,
+      label: 'الردود السريعة',
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Brand.card)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 240),
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(6), children: [
+            for (final reply in replies)
+              InkWell(
+                onTap: () {
+                  final text = withReply(_text.text, reply);
+                  _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+                  _api.usedQuickReply(reply.id).ignore();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
+                    Text(reply.shortcut, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                    Text(reply.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, height: 1.6, color: Brand.muted)),
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _mode(String label, IconData icon, bool note) {
+    final active = _note == note;
+    final color = active ? const Color(0xFF0F766E) : Brand.chatMeta;
+    return Semantics(
+      button: true,
+      selected: active,
+      child: Material(
+        // Red behind the note, so it is never mistaken for a reply to the customer.
+        color: active && note ? Brand.dangerBack : Colors.transparent,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => setState(() => _note = note),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+              Icon(icon, size: 20, color: color, textDirection: TextDirection.ltr),
+              Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _windowNotice(Conversation item) {
+    DateTime? last;
+    Message? failed;
+    for (final message in item.messages) {
+      if (message.direction == 'in') last = message.createdAt ?? last;
+      if (message.isOut && message.deliveryStatus == 'failed') failed = message;
+    }
+    const small = TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 13);
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.all(12),
+      child: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(color: Brand.noteBubble, border: Border.all(color: const Color(0xFFFDBA74)), borderRadius: BorderRadius.circular(14)),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+            Row(spacing: 8, children: [
+              const Icon(Icons.timer_outlined, size: 18, color: Brand.noteText),
+              const Expanded(child: Text('انتهت نافذة الرد (24 ساعة)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Brand.noteText))),
+              if (last != null) Pill('مرّت ${DateTime.now().difference(last).inHours} ساعة', back: Colors.white, color: Brand.noteText, size: 12),
+            ]),
+            if (failed != null)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(color: const Color(0xFFFFF1F2), border: Border.all(color: const Color(0xFFFECDD3)), borderRadius: BorderRadius.circular(12)),
+                child: Text(
+                  'تعذر تسليم آخر رسالة: ${failed.deliveryError.isEmpty ? 'رفضت القناة الرسالة' : failed.deliveryError}.',
+                  style: const TextStyle(fontSize: 12, height: 1.7, fontWeight: FontWeight.w900, color: Brand.danger),
+                ),
+              ),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Brand.action, minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 16), textStyle: small),
+                onPressed: _busy ? null : () => _pickTemplate(item),
+                child: const Text('إرسال قالب'),
+              ),
+              if (!item.isClosed) OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Brand.control,
+                  foregroundColor: Brand.controlText,
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  side: const BorderSide(color: Brand.card),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  textStyle: small,
+                ),
+                onPressed: () => setState(() => _note = true),
+                child: const Text('ملاحظة خاصة'),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+const _paperShadow = [BoxShadow(color: Color(0x210B141A), offset: Offset(0, 1), blurRadius: .5)];
+
+class _DayChip extends StatelessWidget {
+  const _DayChip(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(top: 12, bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), boxShadow: _paperShadow),
+        child: Text(text, style: const TextStyle(fontSize: 13, height: 1.7, fontWeight: FontWeight.bold, color: Brand.chatMeta)),
+      );
+}
+
+class _SystemLine extends StatelessWidget {
+  const _SystemLine(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.fromLTRB(19, 8, 19, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(color: Brand.control, borderRadius: BorderRadius.circular(28)),
+        child: Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, height: 1.7, fontWeight: FontWeight.bold, color: Color(0xFF54503A), backgroundColor: Color(0xFFFFF5D6))),
+      );
+}
+
+/// The small corner that ties a bubble to its side.
+class _Tail extends CustomPainter {
+  const _Tail(this.color, {required this.right});
+
+  final Color color;
+  final bool right;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawPath(
+        Path()
+          ..moveTo(0, 0)
+          ..lineTo(size.width, 0)
+          ..lineTo(right ? 0 : size.width, size.height)
+          ..close(),
+        Paint()..color = color,
+      );
+
+  @override
+  bool shouldRepaint(_Tail old) => old.color != color || old.right != right;
+}
+
+/// The dashboard's customer panel, with what the app knows. The phone number is copied with a tap.
+class CustomerFile extends StatelessWidget {
+  const CustomerFile({super.key, required this.item});
+
+  final Conversation item;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget line(String label, String value, {VoidCallback? onTap}) => InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 46),
+            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.card))),
+            child: Row(spacing: 12, children: [
+              Text(label, style: const TextStyle(fontSize: 13, color: Brand.controlText)),
+              Expanded(child: Text(value, textAlign: TextAlign.left, textDirection: onTap == null ? null : TextDirection.ltr, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900))),
+              if (onTap != null) const Icon(Icons.copy, size: 16, color: Brand.muted, semanticLabel: 'نسخ'),
+            ]),
+          ),
+        );
+    return ListView(padding: const EdgeInsets.all(20), children: [
+      Center(
+        child: Container(
+          width: 56,
+          height: 56,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: const Color(0xFFDCEFEC), borderRadius: BorderRadius.circular(14)),
+          child: ExcludeSemantics(child: Text(item.initial, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF0F5F5A)))),
+        ),
+      ),
+      const SizedBox(height: 10),
+      Text(item.customer, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      Center(child: Pill(channelNames[item.channel] ?? item.channel, back: const Color(0xFFE3F6EC), color: const Color(0xFF0B7A43), size: 13)),
+      const SizedBox(height: 14),
+      if (item.phone.isNotEmpty)
+        line('الجوال', item.phone, onTap: () {
+          Clipboard.setData(ClipboardData(text: item.phone));
+          showMessage(context, 'نُسخ رقم العميل');
+        }),
+      line('المسؤول', item.isAssigned ? item.assignee : unassignedName),
+      if (item.stage.isNotEmpty) line('الحالة', item.stage),
+      if (item.tags.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        const Text('الوسوم', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: [for (final tag in item.tags) Pill(tag, back: const Color(0xFFDFF3E8), color: const Color(0xFF1F7A4D), size: 12)]),
+      ],
+    ]);
+  }
+}
+
+class MessageBubble extends StatelessWidget {
+  const MessageBubble({super.key, required this.message, required this.api, this.grouped = false, this.onLongPress});
+
+  final Message message;
+  final Api api;
+
+  /// Follows another message from the same person, so it has no corner and no name of its own.
+  final bool grouped;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final attachment = message.isDeleted ? null : message.attachment;
+    final (color, side) = message.isNote ? (Brand.privateNote, AlignmentDirectional.center) : message.isOut ? (Brand.outBubble, AlignmentDirectional.centerEnd) : (Colors.white, AlignmentDirectional.centerStart);
+    final failed = message.deliveryStatus == 'failed';
+    final tail = !grouped && !message.isNote;
+    final right = message.isOut == (Directionality.of(context) == TextDirection.ltr);
+    final corner = Radius.circular(tail ? 0 : 8);
+    final shape = BorderRadius.only(
+      topLeft: right ? const Radius.circular(8) : corner,
+      topRight: right ? corner : const Radius.circular(8),
+      bottomLeft: const Radius.circular(8),
+      bottomRight: const Radius.circular(8),
+    );
+    final body = IntrinsicWidth(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        if (message.isNote)
+          Text('ملاحظة خاصة${message.author.isEmpty ? '' : '، ${message.author}'}', style: const TextStyle(fontSize: 13, height: 1.6, fontWeight: FontWeight.w900, color: Brand.chatInk))
+        else if (message.isOut && !grouped && message.author.isNotEmpty)
+          Text(message.author, style: const TextStyle(fontSize: 12.5, height: 1.3, fontWeight: FontWeight.w900, color: Brand.send)),
+        if (message.replyText.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: const BoxDecoration(color: Color(0x0D0B141A), border: BorderDirectional(start: BorderSide(color: Brand.send, width: 3))),
+            child: Text(message.replyText, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.chatMeta, fontSize: 13)),
+          ),
+        if (attachment != null) Align(alignment: AlignmentDirectional.centerStart, child: AttachmentView(attachment: attachment, api: api)),
+        if (attachment == null || message.hasOwnText) LinkedText(message.text),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
+            Text(message.createdAt == null ? message.time : clock(message.createdAt!), style: const TextStyle(fontSize: 11, height: 1.6, color: Brand.chatMeta)),
+            if (message.isOut && !failed && message.deliveryStatus.isNotEmpty)
+              Icon(
+                message.deliveryStatus == 'sent' ? Icons.done : Icons.done_all,
+                size: 15,
+                color: message.deliveryStatus == 'read' ? const Color(0xFF027EB5) : Brand.chatMeta,
+                semanticLabel: switch (message.deliveryStatus) { 'read' => 'قُرئت', 'delivered' => 'وصلت', _ => 'أُرسلت' },
+              ),
+          ]),
+        ),
+        if (failed) ...[
+          const Text('✗ فشل التسليم', style: TextStyle(fontSize: 12, height: 1.6, fontWeight: FontWeight.w900, color: Brand.chatInk)),
+          if (message.deliveryError.isNotEmpty) Text(message.deliveryError, style: const TextStyle(fontSize: 12, color: Brand.danger)),
+        ],
+      ]),
+    );
+    return Padding(
+      padding: EdgeInsets.only(top: grouped ? 3 : 8),
+      child: Align(
+        alignment: side,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .8),
+          child: Stack(clipBehavior: Clip.none, children: [
+            if (tail) Positioned(top: 0, left: right ? null : -8, right: right ? -8 : null, child: CustomPaint(size: const Size(9, 13), painter: _Tail(color, right: right))),
+            DecoratedBox(
+              decoration: BoxDecoration(color: color, borderRadius: shape, boxShadow: _paperShadow),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: shape,
+                  onLongPress: onLongPress,
+                  child: Padding(padding: const EdgeInsets.fromLTRB(9, 6, 9, 4), child: body),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+final _linkPattern = RegExp(r'https?://[^\s<>"]+');
+
+/// Message text whose web links open in the browser.
+class LinkedText extends StatelessWidget {
+  const LinkedText(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final spans = <InlineSpan>[];
+    text.splitMapJoin(
+      _linkPattern,
+      onMatch: (match) {
+        final link = match[0]!;
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: Semantics(
+            link: true,
+            child: GestureDetector(
+              onTap: () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication),
+              // The surrounding text already applies the phone's text size.
+              child: Text(link, textScaler: TextScaler.noScaling, textDirection: TextDirection.ltr, style: const TextStyle(color: Brand.chatInk, decoration: TextDecoration.underline)),
+            ),
+          ),
+        ));
+        return '';
+      },
+      onNonMatch: (plain) {
+        spans.add(TextSpan(text: plain));
+        return '';
+      },
+    );
+    return Text.rich(TextSpan(children: spans), style: const TextStyle(fontSize: 14.5, height: 1.65, color: Brand.chatInk));
+  }
+}
+
+class AttachmentView extends StatelessWidget {
+  const AttachmentView({super.key, required this.attachment, required this.api});
+
+  final Attachment attachment;
+  final Api api;
+
+  @override
+  Widget build(BuildContext context) => switch (attachment.type) {
+        'image' || 'sticker' => GestureDetector(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                backgroundColor: Colors.black,
+                appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+                body: Center(child: InteractiveViewer(maxScale: 5, child: _image(BoxFit.contain))),
+              ),
+            )),
+            child: ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 240, height: attachment.type == 'sticker' ? 140 : 220, child: _image(attachment.type == 'sticker' ? BoxFit.contain : BoxFit.cover))),
+          ),
+        'audio' => AudioAttachment(attachment: attachment, api: api),
+        _ => FileAttachment(attachment: attachment, api: api),
+      };
+
+  Widget _image(BoxFit fit) => Image.network(
+        Api.fileUrl(attachment.url),
+        headers: api.fileHeaders(attachment.url),
+        fit: fit,
+        semanticLabel: 'صورة',
+        loadingBuilder: (_, child, progress) => progress == null ? child : const Center(child: CircularProgressIndicator()),
+        errorBuilder: (_, _, _) => const Center(child: Text('تعذر تحميل الصورة', style: TextStyle(color: Brand.muted))),
+      );
+}
+
+class AudioAttachment extends StatefulWidget {
+  const AudioAttachment({super.key, required this.attachment, required this.api});
+
+  final Attachment attachment;
+  final Api api;
+
+  @override
+  State<AudioAttachment> createState() => _AudioAttachmentState();
+}
+
+class _AudioAttachmentState extends State<AudioAttachment> {
+  AudioPlayer? _player;
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _player?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggle() async {
+    final ready = _player;
+    if (ready != null) {
+      return ready.state == PlayerState.playing ? ready.pause() : ready.resume();
+    }
+    setState(() => _loading = true);
+    try {
+      final file = await _saveTemporarily(widget.api, widget.attachment);
+      if (!mounted) return;
+      final player = AudioPlayer();
+      await player.setReleaseMode(ReleaseMode.stop);
+      _player = player;
+      await player.play(DeviceFileSource(file.path));
+    } on ApiException catch (error) {
+      if (mounted) showMessage(context, error.message);
+    } catch (_) {
+      _player?.dispose();
+      _player = null;
+      if (mounted) showMessage(context, 'تعذر تشغيل التسجيل.');
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<PlayerState>(
+        stream: _player?.onPlayerStateChanged,
+        initialData: _player?.state,
+        builder: (_, state) {
+          final playing = state.data == PlayerState.playing;
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            _loading
+                ? const Padding(padding: EdgeInsets.all(14), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+                : IconButton(tooltip: playing ? 'إيقاف' : 'تشغيل', color: Brand.main, iconSize: 32, icon: Icon(playing ? Icons.pause_circle : Icons.play_circle), onPressed: _toggle),
+            const Text('تسجيل صوتي'),
+            const SizedBox(width: 8),
+          ]);
+        },
+      );
+}
+
+class FileAttachment extends StatefulWidget {
+  const FileAttachment({super.key, required this.attachment, required this.api});
+
+  final Attachment attachment;
+  final Api api;
+
+  @override
+  State<FileAttachment> createState() => _FileAttachmentState();
+}
+
+class _FileAttachmentState extends State<FileAttachment> {
+  bool _loading = false;
+
+  Future<void> _open() async {
+    setState(() => _loading = true);
+    try {
+      final file = await _saveTemporarily(widget.api, widget.attachment);
+      final result = await OpenFilex.open(file.path);
+      if (result.type != ResultType.done && mounted) showMessage(context, 'لا يوجد تطبيق يفتح هذا الملف.');
+    } on ApiException catch (error) {
+      if (mounted) showMessage(context, error.message);
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final video = widget.attachment.type == 'video';
+    return TextButton.icon(
+      onPressed: _loading ? null : _open,
+      icon: _loading ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(video ? Icons.play_circle_outline : Icons.description_outlined),
+      label: Text(widget.attachment.name.isEmpty ? (video ? 'فيديو' : 'ملف') : widget.attachment.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+    );
+  }
+}
+
+/// The name comes from the customer, so only its safe characters reach the file system.
+Future<File> _saveTemporarily(Api api, Attachment attachment) async {
+  final bytes = await api.download(attachment.url);
+  final folder = await (await getTemporaryDirectory()).createTemp('attachment');
+  return File('${folder.path}/${safeFileName(attachment.name)}').writeAsBytes(bytes);
+}
+
+String safeFileName(String name) {
+  final clean = name.replaceAll(RegExp(r'[^\p{L}\p{N}._ -]', unicode: true), '_').replaceAll(RegExp(r'^\.+'), '').trim();
+  if (clean.isEmpty) return 'attachment';
+  return clean.length > 100 ? clean.substring(clean.length - 100) : clean;
+}
