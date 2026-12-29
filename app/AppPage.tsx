@@ -2,12 +2,11 @@ import Image from "next/image";
 import Link from "next/link";
 import QRCode from "qrcode";
 import AppPhone from "./AppPhone";
+import { GooglePlayIcon, PLAY_URL } from "./GooglePlayBadge";
 import { Shell, type Lang } from "./ProductPages";
 import inbox from "../public/assets/app-inbox.webp";
 import s from "./page.module.css";
 import a from "./app-page.module.css";
-
-const PLAY_URL = "https://play.google.com/store/apps/details?id=com.linklysa.app";
 
 const copy = {
   ar: {
@@ -61,7 +60,7 @@ export default async function AppPage({ lang }: { lang: Lang }) {
           <div className={a.words}>
             <h1>{text.h1}</h1>
             <p>{text.intro}</p>
-            <a className={a.get} href={store}>{text.get}</a>
+            <a className={a.get} href={store}><GooglePlayIcon />{text.get}</a>
             <div className={a.qr}>
               <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: qr }} />
               <p>{text.qr}</p>

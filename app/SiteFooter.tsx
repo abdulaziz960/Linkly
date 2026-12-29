@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import logo from "../public/assets/linkly-logo.png";
+import GooglePlayBadge from "./GooglePlayBadge";
 import s from "./page.module.css";
 
 const copy = {
@@ -29,6 +30,7 @@ export default function SiteFooter({ lang = "ar" }: { lang?: "ar" | "en" }) {
         <section>
           <Link className={s.brand} href={home}><Image src={logo} alt="" width={56} height={31} /><span>Linkly</span></Link>
           <p>{text.about}</p>
+          <GooglePlayBadge lang={lang} />
         </section>
         <nav>
           <b>{text.product}</b>

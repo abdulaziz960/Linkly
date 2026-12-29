@@ -1,0 +1,35 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  margin-top: 16px;
+  padding: 4px 20px;
+  border-radius: 11px;
+  background: #000;
+  color: #fff;
+  transition: background-color 0.18s ease;
+}
+.badge:hover {
+  background: #262626;
+}
+.badge:focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: 3px;
+}
+.icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+.badge span {
+  display: grid;
+  line-height: 1.35;
+}
+.badge small {
+  font-size: 12px;
+}
+.badge b {
+  font-size: 19px;
+  font-weight: 700;
+}

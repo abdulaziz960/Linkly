@@ -38,6 +38,7 @@
 .words .get {
   display: inline-flex;
   align-items: center;
+  gap: 12px;
   min-height: 56px;
   padding: 0 28px;
   border-radius: 11px;
@@ -45,6 +46,11 @@
   color: #062725;
   font-size: 18px;
   font-weight: 700;
+}
+.words .get svg {
+  flex: none;
+  width: 26px;
+  height: 26px;
 }
 .words .get:hover {
   background: #d7f0ec;
