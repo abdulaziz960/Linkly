@@ -22,6 +22,8 @@ export const KNOWN_PAGES: Array<{ path: string; label: string }> = [
   { path: "/en/features", label: "Features (English)" },
   { path: "/how-it-works", label: "طريقة العمل (عربي)" },
   { path: "/en/how-it-works", label: "How it works (English)" },
+  { path: "/app", label: "تطبيق الجوال (عربي)" },
+  { path: "/en/app", label: "Mobile app (English)" },
   { path: "/solutions", label: "الحلول - فهرس الأدلة (عربي)" },
   { path: "/en/solutions", label: "Solutions - guides index (English)" },
   { path: "/faq", label: "الأسئلة الشائعة (عربي)" },

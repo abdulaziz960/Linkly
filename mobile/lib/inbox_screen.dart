@@ -360,7 +360,7 @@ class ConversationCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
             decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.row))),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-              _avatar(),
+              customerAvatar(item),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(item.customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.7, fontWeight: FontWeight.bold)),
@@ -403,44 +403,45 @@ class ConversationCard extends StatelessWidget {
       ),
     );
   }
-
-  Widget _avatar() => SizedBox(
-        width: 50,
-        height: 50,
-        child: Stack(children: [
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            child: CircleAvatar(
-              radius: 22,
-              backgroundColor: const Color(0xFFDCEFEC),
-              child: ExcludeSemantics(child: Text(item.initial, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF0F5F5A)))),
-            ),
-          ),
-          PositionedDirectional(
-            end: 0,
-            bottom: 0,
-            child: Container(
-              width: 20,
-              height: 20,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: item.channel == 'instagram' ? const Color(0xFFFDEEF6) : Colors.white,
-                border: Border.all(color: item.channel == 'instagram' ? const Color(0xFFF2B6D6) : Brand.card),
-              ),
-              child: Image.asset(
-                'assets/channels/${item.channel}.png',
-                width: 12,
-                height: 12,
-                semanticLabel: channelNames[item.channel] ?? item.channel,
-                errorBuilder: (_, _, _) => const Icon(Icons.chat_bubble_outline, size: 12),
-              ),
-            ),
-          ),
-        ]),
-      );
 }
+
+/// The customer's letter with the channel they write from.
+Widget customerAvatar(Conversation item) => SizedBox(
+      width: 50,
+      height: 50,
+      child: Stack(children: [
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          child: CircleAvatar(
+            radius: 22,
+            backgroundColor: const Color(0xFFDCEFEC),
+            child: ExcludeSemantics(child: Text(item.initial, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF0F5F5A)))),
+          ),
+        ),
+        PositionedDirectional(
+          end: 0,
+          bottom: 0,
+          child: Container(
+            width: 20,
+            height: 20,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: item.channel == 'instagram' ? const Color(0xFFFDEEF6) : Colors.white,
+              border: Border.all(color: item.channel == 'instagram' ? const Color(0xFFF2B6D6) : Brand.card),
+            ),
+            child: Image.asset(
+              'assets/channels/${item.channel}.png',
+              width: 12,
+              height: 12,
+              semanticLabel: channelNames[item.channel] ?? item.channel,
+              errorBuilder: (_, _, _) => const Icon(Icons.chat_bubble_outline, size: 12),
+            ),
+          ),
+        ),
+      ]),
+    );
 
 /// The list's own shape while it loads, so nothing moves when the conversations arrive.
 class _LoadingRows extends StatelessWidget {

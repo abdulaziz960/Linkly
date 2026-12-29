@@ -19,21 +19,96 @@ class _Figures extends StatelessWidget {
         builder: (_, size) {
           // One column when the person enlarged the text.
           final two = size.maxWidth > 300 && MediaQuery.textScalerOf(context).scale(1) < 1.5;
-          return Wrap(spacing: 10, runSpacing: 0, children: [
-            for (final (label, value) in items)
-              SizedBox(
-                width: two ? (size.maxWidth - 10) / 2 : size.maxWidth,
-                child: MergeSemantics(
-                  child: Panel(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
+          final inner = size.maxWidth - 30;
+          return Panel(
+            child: Wrap(spacing: 16, runSpacing: 18, children: [
+              for (final (label, value) in items)
+                SizedBox(
+                  width: two ? (inner - 16) / 2 : inner,
+                  child: MergeSemantics(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(value, style: const TextStyle(fontSize: 22, height: 1.3, fontWeight: FontWeight.w900)),
                       Text(label, style: const TextStyle(fontSize: 13, color: Brand.muted)),
-                      Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                     ]),
                   ),
                 ),
-              ),
-          ]);
+            ]),
+          );
         },
+      );
+}
+
+/// A share of a whole, drawn; the words beside it say the same.
+class _Bar extends StatelessWidget {
+  const _Bar(this.percent, {this.height = 10, this.rest = Brand.line});
+
+  final int percent;
+  final double height;
+  final Color rest;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: SizedBox(
+            height: height,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (percent > 0) Expanded(flex: percent, child: const ColoredBox(color: Brand.action)),
+              if (percent < 100) Expanded(flex: 100 - percent, child: ColoredBox(color: rest)),
+            ]),
+          ),
+        ),
+      );
+}
+
+const _openShare = Color(0xFF9FD3CC);
+const _big = TextStyle(fontSize: 44, height: 1.25, fontWeight: FontWeight.w900);
+const _question = TextStyle(fontSize: 15, fontWeight: FontWeight.w500);
+
+/// What the owner opens the page for: how fast customers are answered.
+class _Speed extends StatelessWidget {
+  const _Speed(this.report);
+
+  final Report report;
+
+  @override
+  Widget build(BuildContext context) {
+    final within = report.withinSla;
+    return Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('متوسط أول رد', style: _question), Text(durationText(report.firstReply), style: _big)])),
+        if (within != null) ...[
+          const SizedBox(height: 10),
+          _Bar(within),
+          const SizedBox(height: 8),
+          Text('$within% من أول الردود خلال $slaMinutes دقيقة${report.late > 0 ? '، وتأخر ${report.late}' : ''}', style: const TextStyle(fontSize: 14, height: 1.6, color: Brand.muted)),
+        ],
+      ]),
+    );
+  }
+}
+
+class _Volume extends StatelessWidget {
+  const _Volume(this.report);
+
+  final Report report;
+
+  Widget _part(Color color, String text) => Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
+        Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+      ]);
+
+  @override
+  Widget build(BuildContext context) => Panel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('إجمالي المحادثات', style: _question), Text('${report.total}', style: _big)])),
+          if (report.total > 0) ...[
+            const SizedBox(height: 10),
+            _Bar(percent(report.closed, report.total)!, rest: _openShare),
+            const SizedBox(height: 8),
+            Wrap(spacing: 18, runSpacing: 4, children: [_part(Brand.action, 'المغلقة ${report.closed}'), _part(_openShare, 'المفتوحة ${report.open}')]),
+          ],
+        ]),
       );
 }
 
@@ -109,16 +184,12 @@ class _ReportsPageState extends State<ReportsPage> {
             children: [
               if (!inbox.loaded) inbox.error == null ? const Loading() : Problem(text: inbox.error!, onRetry: inbox.refresh),
               if (inbox.loaded) ...[
+                _Speed(report),
+                _Volume(report),
                 _Figures([
-                  ('إجمالي المحادثات', '${report.total}'),
-                  ('المحادثات الواردة', '${report.incoming}'),
-                  ('المفتوحة', '${report.open}'),
-                  ('المغلقة', '${report.closed}'),
-                  ('غير المسندة', '${report.unassigned}'),
-                  ('تأخر أول رد', '${report.late}'),
-                  ('متوسط أول رد', durationText(report.firstReply)),
                   ('متوسط الحل', durationText(report.resolution)),
-                  ('الرد خلال $slaMinutes دقيقة', rate(report.withinSla)),
+                  ('غير المسندة', '${report.unassigned}'),
+                  ('المحادثات الواردة', '${report.incoming}'),
                 ]),
                 if (_employees.isNotEmpty) const _Title('أداء الموظفين'),
                 for (final name in _employees) _performance(name, report.of(name), rate, report.rating(name)),
@@ -133,10 +204,11 @@ class _ReportsPageState extends State<ReportsPage> {
   Widget _performance(String name, Report own, String Function(int?) rate, [(double, int)? rating]) => Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
           Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          Fact('المحادثات', '${own.total} (${own.replied} رُدّ عليها، ${own.closed} مغلقة، ${own.unanswered} دون رد)'),
           Fact('متوسط أول رد', durationText(own.firstReply)),
-          Fact('متوسط الحل', durationText(own.resolution)),
           Fact('الرد خلال $slaMinutes دقيقة', rate(own.withinSla)),
+          if (own.withinSla case final within?) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: _Bar(within, height: 6)),
+          Fact('المحادثات', '${own.total} (${own.replied} رُدّ عليها، ${own.closed} مغلقة، ${own.unanswered} دون رد)'),
+          Fact('متوسط الحل', durationText(own.resolution)),
           if (rating != null) Fact('التقييم', '${rating.$1} من 5 (${rating.$2})'),
         ]),
       );
