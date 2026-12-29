@@ -1,9 +1,9 @@
 .badge {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 12px;
   min-height: 52px;
+  margin-top: 16px;
   padding: 4px 20px;
   border-radius: 11px;
   background: #000;
@@ -32,7 +32,4 @@
 .badge b {
   font-size: 19px;
   font-weight: 700;
-}
-footer .badge {
-  margin-top: 16px;
 }

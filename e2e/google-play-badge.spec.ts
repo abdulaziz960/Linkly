@@ -7,12 +7,11 @@ for (const [lang, home, other, name] of [
   ["en", "/en", "/en/pricing", "Get the Linkly app on Google Play"]
 ] as const) {
   test(`Google Play button opens the store listing (${lang})`, async ({ page }) => {
-    await page.goto(home);
-    const badges = page.getByRole("link", { name });
-    await expect(badges).toHaveCount(2);
-    for (const badge of await badges.all()) await expect(badge).toHaveAttribute("href", `${STORE}&hl=${lang}`);
-
-    await page.goto(other);
-    await expect(page.locator("footer").getByRole("link", { name })).toHaveAttribute("href", `${STORE}&hl=${lang}`);
+    for (const path of [home, other]) {
+      await page.goto(path);
+      const badge = page.getByRole("link", { name });
+      await expect(badge).toHaveCount(1);
+      await expect(page.getByRole("contentinfo").getByRole("link", { name })).toHaveAttribute("href", `${STORE}&hl=${lang}`);
+    }
   });
 }
