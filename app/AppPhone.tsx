@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useRef, useState } from "react";
 import chat from "../public/assets/app-chat.webp";
-import mark from "../public/assets/linkly-logo-inverse.svg";
+import mark from "../public/assets/linkly-logo.png";
 import a from "./app-page.module.css";
 
 const copy = {
