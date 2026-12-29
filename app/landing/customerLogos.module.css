@@ -1,0 +1,103 @@
+.section {
+  padding-block: 64px;
+  text-align: center;
+}
+.section h2 {
+  margin: 0 0 36px;
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3vw, 36px);
+  font-weight: 700;
+  line-height: 1.35;
+}
+.row,
+.set {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 32px 64px;
+  width: min(1180px, calc(100% - 40px));
+  margin-inline: auto;
+}
+.logo {
+  display: block;
+  width: 180px;
+  height: 76px;
+  object-fit: contain;
+  /* A logo saved on a white background melts into the page. */
+  mix-blend-mode: multiply;
+}
+/* A white logo is shown as a dark one: there is no card behind it. */
+.logo[data-light] {
+  filter: brightness(0);
+  opacity: 0.82;
+}
+
+/* Many logos: the row runs across the whole page and fades at both edges. */
+.window {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+}
+.track {
+  display: flex;
+  width: max-content;
+  /* The page's colour: a moving layer blends only with what is inside it. */
+  background: var(--paper);
+  animation: logosMove var(--loop) linear infinite;
+}
+.window:hover .track {
+  animation-play-state: paused;
+}
+.set li {
+  margin-right: 64px;
+}
+@keyframes logosMove {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (max-width: 700px) {
+  .section {
+    padding-block: 44px;
+  }
+  .section h2 {
+    margin-bottom: 26px;
+  }
+  .row {
+    gap: 24px 36px;
+  }
+  .logo {
+    width: 128px;
+    height: 58px;
+  }
+  .set li {
+    margin-right: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .window {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .track {
+    width: auto;
+    animation: none;
+  }
+  .set {
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 32px 64px;
+  }
+  .set li {
+    margin-right: 0;
+  }
+  .set[aria-hidden] {
+    display: none;
+  }
+}

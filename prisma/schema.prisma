@@ -1406,6 +1406,21 @@ model FaqItem {
   @@map("faq_items")
 }
 
+// A customer's logo on the home page, managed from the admin panel (lib/customer-logos.ts).
+model CustomerLogo {
+  id        String @id
+  name      String
+  image     String
+  dark      Int    @default(0)
+  sortOrder Int    @default(0) @map("sort_order")
+  active    Int    @default(1)
+  createdAt String @map("created_at")
+  updatedAt String @map("updated_at")
+
+  @@index([active, sortOrder])
+  @@map("customer_logos")
+}
+
 // A blog post, managed from the admin panel (lib/blog-store.ts). Bodies are plain text:
 // a line starting with "## " is a heading, blank-line-separated text is a paragraph.
 model BlogPost {

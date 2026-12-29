@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   const file = form?.get("file");
   if (!(file instanceof File)) return jsonError("اختر صورة للرفع", 400);
 
-  const saved = await saveUploadedImage({ data: Buffer.from(await file.arrayBuffer()), mime: file.type, filename: file.name });
+  const saved = await saveUploadedImage({ data: Buffer.from(await file.arrayBuffer()), mime: file.type, filename: file.name, logo: form?.get("logo") === "1" });
   if (!saved.ok) return jsonError(saved.error, 400);
   await recordAdminAction(admin, "upload-image", { type: "image", id: saved.name }, JSON.stringify({ bytes: saved.bytes, width: saved.width, height: saved.height }));
   return jsonOk({ url: saved.url, width: saved.width, height: saved.height, bytes: saved.bytes });
