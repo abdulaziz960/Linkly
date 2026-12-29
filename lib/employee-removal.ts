@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { teamLeadNames } from "./team-leads";
 
 /** The status of an employee who was removed from a workspace: hidden everywhere, no longer counted against the seat limit, history kept. */
 export const REMOVED_STATUS = "مُزال";
@@ -18,8 +19,8 @@ export async function removeEmployee(input: { tenantId: string; employeeId: stri
   if (employee.role === "مالك الحساب") return { ok: false, error: "لا يمكن إزالة مالك الحساب", status: 403 };
   if (employee.email.toLowerCase() === input.actorEmail.toLowerCase()) return { ok: false, error: "لا يمكنك إزالة حسابك الخاص", status: 403 };
 
-  const ledTeams = await prisma.team.findMany({ where: { tenantId: input.tenantId, lead: employee.name }, select: { name: true } });
-  if (ledTeams.length) return { ok: false, error: `الموظف قائد فريق «${ledTeams[0].name}». غيّر قائد الفريق أولًا.`, status: 409 };
+  const ledTeams = (await prisma.team.findMany({ where: { tenantId: input.tenantId }, select: { name: true, lead: true, coLeads: true } })).filter((team) => teamLeadNames(team).includes(employee.name));
+  if (ledTeams.length) return { ok: false, error: `الموظف مشرف على فريق «${ledTeams[0].name}». أزله من مشرفي الفريق أولًا.`, status: 409 };
 
   const open = await prisma.conversation.count({ where: { tenantId: input.tenantId, assignee: employee.name, status: { not: "closed" } } });
   let target: { id: string; name: string; email: string } | null = null;

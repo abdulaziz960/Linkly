@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { teamLeadNames } from "./team-leads";
 import { ensureSchema } from "./database";
 import { isWithinWorkHours } from "./work-hours";
 import { logEscalationMessage } from "./conversation-system-messages";
@@ -36,7 +37,7 @@ export function escalationWindowStart(now = Date.now()): string {
 }
 
 /**
- * Finds the team lead's UserAccount id for whoever a conversation is
+ * Finds the team supervisors' UserAccount ids for whoever a conversation is
  * assigned to (Conversation.assignee is a display name, matched against
  * Employee.name within the tenant), and separately the tenant owner's
  * UserAccount id - the "team's supervisor and the admin" this escalates to.
@@ -56,8 +57,9 @@ export async function findEscalationTargets(tenantId: string, assignee: string):
         where: { employeeId: assigneeEmployee.id },
         include: { team: true }
       });
-      if (membership && membership.team.lead) {
-        const leadEmployee = await prisma.employee.findFirst({ where: { tenantId, name: membership.team.lead } });
+      // Every supervisor of the team hears about it.
+      for (const name of membership ? teamLeadNames(membership.team) : []) {
+        const leadEmployee = await prisma.employee.findFirst({ where: { tenantId, name } });
         if (leadEmployee?.userId) targets.add(leadEmployee.userId);
       }
     }

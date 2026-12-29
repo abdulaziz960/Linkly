@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { teamLeadNames } from "./team-leads";
 import { assignConversationToProjectEmployee, isProjectEmployeeTarget, PROJECT_EMPLOYEE_PREFIX } from "./workspaces/assign";
 import { ensureSchema, getIntegrationSettings } from "./database";
 import { formatMessageTime } from "./time";
@@ -110,7 +111,7 @@ function evaluateCondition(
  * never left unassigned just because the whole team is away.
  */
 export async function pickTeamAssignee(
-  team: { lead: string; routing: string; members: Array<{ employee: { name: string; status: string } }> } | null,
+  team: { lead: string; coLeads?: string; routing: string; members: Array<{ employee: { name: string; status: string } }> } | null,
   tenantId: string
 ): Promise<string> {
   if (!team) return "";
@@ -121,11 +122,12 @@ export async function pickTeamAssignee(
   const memberNames = Array.from(new Set(eligibleMembers.map((member) => member.employee.name)));
 
   if (team.routing !== "تلقائي بالتساوي" || !memberNames.length) {
-    const lead = team.lead?.trim() || "";
-    const leadIsEligible = !lead || !onlineMembers.length || onlineMembers.some((member) => member.employee.name === lead);
-    // The designated lead is busy/offline but a teammate is online - route
-    // to that online teammate instead of queuing on someone away.
-    return leadIsEligible ? lead : (memberNames[0] || lead);
+    const leads = teamLeadNames(team);
+    const lead = leads[0] ?? "";
+    if (!lead || !onlineMembers.length) return lead;
+    // The first supervisor who is online. When they are all busy/offline but a
+    // teammate is online, route to that teammate instead of queuing on someone away.
+    return leads.find((name) => onlineMembers.some((member) => member.employee.name === name)) ?? (memberNames[0] || lead);
   }
 
   const counts = await prisma.conversation.groupBy({

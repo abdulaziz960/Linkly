@@ -2291,6 +2291,16 @@ body:has(.dashboard-shell)::-webkit-scrollbar {
   border-bottom: 0;
 }
 
+@media (max-width: 640px) {
+  .member-row {
+    grid-template-columns: 20px 36px minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .member-row small {
+    overflow-wrap: anywhere;
+  }
+}
+
 .member-row input {
   width: 18px !important;
   height: 18px;

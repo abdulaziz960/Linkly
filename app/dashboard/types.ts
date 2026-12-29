@@ -192,7 +192,10 @@ export type Employee = {
 export type Team = {
   id: string;
   name: string;
+  /** The first supervisor. */
   lead: string;
+  /** Every supervisor, the first one included. */
+  leads: string[];
   memberIds: string[];
   routing: "تلقائي بالتساوي" | "يدوي";
 };

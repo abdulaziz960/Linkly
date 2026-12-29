@@ -60,7 +60,7 @@ export const VIEW_BLURBS: Partial<Record<ViewKey, FeatureBlurb>> = {
   },
   teams: {
     ar: { text: "نظّم موظفيك في فرق وزّع عليها المحادثات تلقائيًا بالتساوي.", points: ["توزيع تلقائي على المتصلين", "مسؤول لكل فريق", "تقارير أداء لكل فريق"] },
-    en: { text: "Organize agents into teams and route chats to them evenly and automatically.", points: ["Automatic routing to online agents", "A lead for each team", "Performance reports per team"] }
+    en: { text: "Organize agents into teams and route chats to them evenly and automatically.", points: ["Automatic routing to online agents", "One or more leads for each team", "Performance reports per team"] }
   },
   operations: {
     ar: { text: "لوحة للمالك ترى منها كل أنشطة الموظفين وحالة المحادثات لحظة بلحظة.", points: ["نظرة على كل الموظفين", "المحادثات المتأخرة والمتصاعدة", "مؤشرات التزام الرد"] },

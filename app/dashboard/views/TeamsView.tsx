@@ -7,7 +7,6 @@ import type { Employee, Team } from "../types";
 import { KpiRow, PageHero } from "../components/PageHero";
 import { useLanguage } from "../i18n";
 import { billingLabel } from "../../../lib/billing-labels";
-import CustomSelect from "../../components/CustomSelect";
 
 function routingLabel(routing: string, t: (ar: string, en: string) => string) {
   if (routing === "تلقائي بالتساوي") return t("تلقائي بالتساوي", "Automatic (even split)");
@@ -17,7 +16,7 @@ function routingLabel(routing: string, t: (ar: string, en: string) => string) {
 type TeamFormState = {
   id?: string;
   name: string;
-  lead: string;
+  leads: string[];
   memberIds: string[];
   autoRouting: boolean;
 };
@@ -36,7 +35,7 @@ export default function TeamsView({
   const emptyTeamForm = useMemo<TeamFormState>(
     () => ({
       name: "",
-      lead: employees[0]?.name || "",
+      leads: employees[0] ? [employees[0].name] : [],
       memberIds: [],
       autoRouting: true
     }),
@@ -60,11 +59,15 @@ export default function TeamsView({
     setTeamForm({
       id: team.id,
       name: team.name,
-      lead: team.lead,
+      leads: team.leads,
       memberIds: team.memberIds,
       autoRouting: team.routing === "تلقائي بالتساوي"
     });
     setTeamFormOpen(true);
+  }
+
+  function toggleLead(name: string) {
+    setTeamForm((current) => ({ ...current, leads: current.leads.includes(name) ? current.leads.filter((lead) => lead !== name) : [...current.leads, name] }));
   }
 
   function toggleMember(employeeId: string) {
@@ -91,7 +94,7 @@ export default function TeamsView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: teamForm.name,
-        lead: teamForm.lead,
+        leads: teamForm.leads,
         routing: teamForm.autoRouting ? "تلقائي بالتساوي" : "يدوي",
         memberIds: teamForm.memberIds
       })
@@ -127,19 +130,19 @@ export default function TeamsView({
       <KpiRow items={[
         { tone: "t", label: t("عدد الفرق", "Teams"), value: teams.length },
         { tone: "g", label: t("إجمالي الأعضاء", "Total members"), value: teams.reduce((sum, team) => sum + team.memberIds.length, 0) },
-        { tone: "o", label: t("فرق بلا مشرف", "Teams without a lead"), value: teams.filter((team) => !team.lead).length }
+        { tone: "o", label: t("فرق بلا مشرف", "Teams without a lead"), value: teams.filter((team) => !team.leads.length).length }
       ]} />
       <div className="panel">
         {(
           <div className="panel-body table-wrap">
             <p className="muted-copy">{t("استخدم الفرق لتنظيم الموظفين حسب مهامهم مثل الدعم، المبيعات، الشحن، والفواتير، وتحديد آلية توزيع المحادثات لكل فريق. المستخدمون وصلاحياتهم تُدار من صفحة «الموظفون والصلاحيات».", "Use teams to organize employees by function, such as support, sales, shipping, and billing, and to set the conversation routing method for each team. Users and their permissions are managed on the Employees & permissions page.")}</p>
             <table className="mobile-card-table">
-              <thead><tr><th>{t("الفريق", "Team")}</th><th>{t("المشرف", "Lead")}</th><th>{t("الأعضاء", "Members")}</th><th>{t("التوزيع", "Routing")}</th><th>{t("إجراء", "Action")}</th></tr></thead>
+              <thead><tr><th>{t("الفريق", "Team")}</th><th>{t("المشرفون", "Leads")}</th><th>{t("الأعضاء", "Members")}</th><th>{t("التوزيع", "Routing")}</th><th>{t("إجراء", "Action")}</th></tr></thead>
               <tbody>
                 {teams.map((team) => (
                   <tr key={team.id}>
                     <td><b>{team.name}</b></td>
-                    <td data-label={t("المشرف", "Lead")}>{team.lead || "-"}</td>
+                    <td data-label={t("المشرفون", "Leads")}>{team.leads.join(t("، ", ", ")) || "-"}</td>
                     <td data-label={t("الأعضاء", "Members")}>{team.memberIds.length}</td>
                     <td data-label={t("التوزيع", "Routing")}>{routingLabel(team.routing, t)}</td>
                     <td className="row-actions" data-label={t("إجراء", "Action")}>
@@ -164,20 +167,29 @@ export default function TeamsView({
             <div className="account-modal-body form-grid">
               <div className="form-intro">
                 <h3>{teamForm.id ? t("تحديث بيانات الفريق", "Update Team Details") : t("إنشاء فريق جديد", "Create a New Team")}</h3>
-                <p>{t("أضف اسم الفريق والمشرف، ثم اختر الأعضاء وطريقة توزيع المحادثات.", "Add the team name and lead, then choose the members and the conversation routing method.")}</p>
+                <p>{t("أضف اسم الفريق ومشرفيه، ثم اختر الأعضاء وطريقة توزيع المحادثات.", "Add the team name and leads, then choose the members and the conversation routing method.")}</p>
               </div>
               <label>
                 <span>{t("اسم الفريق", "Team Name")}</span>
                 <input value={teamForm.name} onChange={(event) => setTeamForm((current) => ({ ...current, name: event.target.value }))} required placeholder={t("مثال: الدعم، الشحن، الفواتير", "e.g. Support, Shipping, Billing")} />
               </label>
-              <label>
-                <span>{t("المشرف", "Lead")}</span>
-                <CustomSelect
-                  value={teamForm.lead}
-                  onChange={(value) => setTeamForm((current) => ({ ...current, lead: value }))}
-                  options={[{ value: "", label: t("بدون مشرف", "No lead") }, ...employees.map((employee) => ({ value: employee.name, label: employee.name }))]}
-                />
-              </label>
+              <div className="permissions-box" role="group" aria-label={t("مشرفو الفريق", "Team leads")}>
+                <div className="permissions-head">
+                  <b>{t("مشرفو الفريق", "Team leads")}</b>
+                  <span className="muted-inline">{teamForm.leads.length ? t(`المشرفون: ${teamForm.leads.length}`, `Selected: ${teamForm.leads.length}`) : t("بدون مشرف", "No lead")}</span>
+                </div>
+                <p className="muted-copy">{t("تقدر تختار أكثر من مشرف، وتوصلهم كلهم تنبيهات التصعيد. ومن دوره «مشرف» يشوف محادثات أعضاء الفريق.", "You can choose more than one lead; they all receive escalation alerts. Those whose role is Supervisor see the team members' conversations.")}</p>
+                <div className="member-picker">
+                  {employees.map((employee) => (
+                    <label key={employee.id} className="member-row">
+                      <input type="checkbox" checked={teamForm.leads.includes(employee.name)} onChange={() => toggleLead(employee.name)} />
+                      <span className="avatar small">{employee.initial}</span>
+                      <b>{employee.name}</b>
+                      <small>{billingLabel(employee.role, language)}</small>
+                    </label>
+                  ))}
+                </div>
+              </div>
               <label className="check-row team-routing">
                 <input
                   type="checkbox"

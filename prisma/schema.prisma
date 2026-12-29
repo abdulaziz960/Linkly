@@ -144,6 +144,8 @@ model Team {
   tenantId  String       @map("tenant_id")
   name      String
   lead      String
+  // The other supervisors, as a JSON list of names (lib/team-leads.ts).
+  coLeads   String       @default("") @map("co_leads")
   routing   String
   members   TeamMember[]
 

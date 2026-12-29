@@ -226,6 +226,11 @@ describe("escalateUnansweredConversations", () => {
     const targets = await findEscalationTargets(tenantId, "موظف الدعم");
     expect(targets).toEqual(expect.arrayContaining(["user-sla-owner", "user-sla-lead"]));
     expect(targets).toHaveLength(2);
+
+    // A second supervisor of the same team is alerted too.
+    await prisma.employee.create({ data: { id: "emp-sla-lead-2", name: "المشرف الثاني", role: "مشرف", status: "متصل", permissions: "", email: "lead2-sla@test.sa", initial: "م", tenantId, userId: "user-sla-lead-2" } });
+    await prisma.team.update({ where: { id: "team-sla" }, data: { coLeads: JSON.stringify(["المشرف الثاني"]) } });
+    expect((await findEscalationTargets(tenantId, "موظف الدعم")).sort()).toEqual(["user-sla-lead", "user-sla-lead-2", "user-sla-owner"]);
   });
 
   it("honors a tenant's custom escalation threshold (shorter than the 30-minute default)", async () => {

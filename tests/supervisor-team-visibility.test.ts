@@ -61,4 +61,17 @@ describe("getVisibleAssigneeNames", () => {
     const result = await getVisibleAssigneeNames({ email: "other-lead@test.sa", tenantId, role: "مشرف" }, { name: "مشرف آخر" });
     expect(result).toEqual(["مشرف آخر"]);
   });
+
+  it("gives every supervisor of a team the same view of it", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { getVisibleAssigneeNames } = await import("../lib/permissions-server");
+    const { leadColumns } = await import("../lib/team-leads");
+    await prisma.team.update({ where: { id: "team-1" }, data: leadColumns({ leads: ["المشرف سالم", "مشرف آخر"] }) });
+    for (const name of ["المشرف سالم", "مشرف آخر"]) {
+      const result = await getVisibleAssigneeNames({ email: "x@test.sa", tenantId, role: "مشرف" }, { name });
+      expect([...result!].sort()).toEqual([name, "موظف أ", "موظف ب"].sort());
+    }
+    // Part of a supervisor's name is not that supervisor.
+    expect(await getVisibleAssigneeNames({ email: "x@test.sa", tenantId, role: "مشرف" }, { name: "آخر" })).toEqual(["آخر"]);
+  });
 });
