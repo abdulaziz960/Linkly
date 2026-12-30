@@ -483,6 +483,17 @@ export async function activateDueRecurringCampaigns(tenantId: string) {
     const expired = isRecurrenceExpired(nextRun.toISOString(), recurrence.endAt);
 
     await prisma.$transaction(async (tx) => {
+      // The cron and an open campaigns page run this at the same time: only the one that moves the schedule sends.
+      const claimed = await tx.campaignRecurrence.updateMany({
+        where: { id: recurrence.id, status: "نشطة", nextRunAt: recurrence.nextRunAt },
+        data: {
+          occurrences: { increment: 1 },
+          nextRunAt: nextRun.toISOString(),
+          status: expired ? "منتهية" : "نشطة",
+          updatedAt: new Date().toISOString()
+        }
+      });
+      if (!claimed.count) return;
       await spawnCampaignOccurrence(tx, {
         tenantId,
         name: recurrence.name,
@@ -492,15 +503,6 @@ export async function activateDueRecurringCampaigns(tenantId: string) {
         recipients,
         status: "قيد الإرسال",
         recurrenceId: recurrence.id
-      });
-      await tx.campaignRecurrence.update({
-        where: { id: recurrence.id },
-        data: {
-          occurrences: { increment: 1 },
-          nextRunAt: nextRun.toISOString(),
-          status: expired ? "منتهية" : "نشطة",
-          updatedAt: new Date().toISOString()
-        }
       });
     });
   }

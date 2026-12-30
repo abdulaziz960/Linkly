@@ -11,7 +11,7 @@ const stamp = (conversation: Conversation) => conversation.lastActivityAt || "";
  * Conversations the viewer was handed from a project they are NOT a member of. Only those conversations, nothing else of that
  * project, and only while the hand-over row exists.
  */
-export async function crossProjectConversations(viewer: WorkspaceViewer): Promise<Conversation[]> {
+export async function crossProjectConversations(viewer: WorkspaceViewer, recent = false): Promise<Conversation[]> {
   await ensureWorkspacesSchema();
   const memberTenants = new Set(viewer.memberships.map((entry) => entry.project.tenantId));
   const rows = await prisma.$queryRaw<Array<{ tenant_id: string; conversation_id: string; assignee_name: string }>>`SELECT tenant_id, conversation_id, assignee_name FROM workspace_assignments WHERE user_id = ${viewer.user.id}`;
@@ -26,7 +26,7 @@ export async function crossProjectConversations(viewer: WorkspaceViewer): Promis
   for (const [tenantId, items] of byTenant) {
     const project = projectByTenant.get(tenantId)!;
     const ids = new Set(items.map((item) => item.id));
-    const loaded = await getConversations(tenantId, [...new Set(items.map((item) => item.name))]);
+    const loaded = await getConversations(tenantId, [...new Set(items.map((item) => item.name))], { recent });
     for (const conversation of loaded) {
       if (!ids.has(conversation.id)) continue;
       result.push({ ...conversation, projectId: project.id, projectName: project.name, projectColor: project.color, crossProject: true });
@@ -36,13 +36,13 @@ export async function crossProjectConversations(viewer: WorkspaceViewer): Promis
 }
 
 /** Every conversation the viewer may see across the projects they belong to, each by that project's own visibility rules. */
-export async function aggregatedConversations(viewer: WorkspaceViewer): Promise<Conversation[]> {
+export async function aggregatedConversations(viewer: WorkspaceViewer, recent = false): Promise<Conversation[]> {
   const all: Conversation[] = [];
   for (const { project, employee } of viewer.memberships) {
     const visible = await getVisibleAssigneeNames({ role: employee.role, email: viewer.user.email, tenantId: project.tenantId }, employee);
-    const conversations = await getConversations(project.tenantId, visible);
+    const conversations = await getConversations(project.tenantId, visible, { recent });
     for (const conversation of conversations) all.push({ ...conversation, projectId: project.id, projectName: project.name, projectColor: project.color });
   }
-  all.push(...await crossProjectConversations(viewer));
+  all.push(...await crossProjectConversations(viewer, recent));
   return all.sort((a, b) => stamp(b).localeCompare(stamp(a)));
 }

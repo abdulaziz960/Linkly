@@ -807,6 +807,51 @@ describe("subscription auto-renewal", () => {
     await prisma.subscription.update({ where: { tenantId }, data: { autoRenewEnabled: 0 } });
   });
 
+  it("keeps a renewal without a clear answer pending, then retries it once it is settled as unpaid", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { attemptAutoRenewals } = await import("../lib/subscriptions");
+    const { markPaymentOutcome } = await import("../lib/subscriptions");
+    const tenantId = "tenant-autorenew-lost";
+    await seedAutoRenewSubscription(tenantId);
+    const failCount = async () => (await prisma.subscription.findUnique({ where: { tenantId } }))?.autoRenewFailCount;
+    const rows = () => prisma.subscriptionPayment.findMany({ where: { tenantId }, orderBy: { createdAt: "asc" } });
+
+    // The connection drops, then a server error: neither may count as refused, and the card is not charged again.
+    const gateway = vi.fn(async (): Promise<Response> => { throw new TypeError("fetch failed"); });
+    vi.stubGlobal("fetch", gateway);
+    expect(await attemptAutoRenewals("https://app.example")).toEqual({ charged: 0, failed: 0 });
+    expect(await attemptAutoRenewals("https://app.example")).toEqual({ charged: 0, failed: 0 });
+    expect(gateway).toHaveBeenCalledTimes(1);
+    expect(await failCount()).toBe(0);
+    expect((await rows()).map((row) => row.status)).toEqual(["قيد الانتظار"]);
+
+    // A day later the reconciler finds no payment for it.
+    const [lost] = await rows();
+    await prisma.subscriptionPayment.update({ where: { id: lost.id }, data: { createdAt: new Date(Date.now() - 25 * 3_600_000).toISOString() } });
+    await markPaymentOutcome("subscription", lost.id, "expired");
+    gateway.mockImplementation(async () => new Response(JSON.stringify({ id: "pay_after_loss", status: "paid", amount: 19900, currency: "SAR", source: { type: "token", token: "tok_test_123", company: "visa" } }), { status: 201 }));
+    expect(await attemptAutoRenewals("https://app.example")).toEqual({ charged: 0, failed: 1 });
+    expect(await attemptAutoRenewals("https://app.example")).toEqual({ charged: 1, failed: 0 });
+    expect(await failCount()).toBe(0);
+    expect((await rows()).map((row) => row.status)).toEqual(["منتهي الصلاحية", "مكتمل"]);
+  });
+
+  it("treats a gateway server error as unknown, and one client's own error does not stop the next client", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { attemptAutoRenewals } = await import("../lib/subscriptions");
+    const { chargeSavedCard } = await import("../lib/moyasar");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("bad gateway", { status: 502 })));
+    expect(await chargeSavedCard({ token: "t", amountHalalas: 100, description: "x" })).toMatchObject({ ok: false, unknown: true });
+
+    await seedAutoRenewSubscription("tenant-autorenew-broken");
+    await prisma.subscription.update({ where: { tenantId: "tenant-autorenew-broken" }, data: { savedCardToken: "enc:v1:broken" } });
+    await seedAutoRenewSubscription("tenant-autorenew-next");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: "pay_next", status: "paid", amount: 19900, currency: "SAR", source: { type: "token", token: "tok_test_123", company: "visa" } }), { status: 201 })));
+    const result = await attemptAutoRenewals("https://app.example");
+    await prisma.subscription.update({ where: { tenantId: "tenant-autorenew-broken" }, data: { autoRenewEnabled: 0 } });
+    expect(result).toEqual({ charged: 1, failed: 0 });
+  });
+
   it("skips a subscription whose renewalAt hasn't arrived yet", async () => {
     const { prisma } = await import("../lib/prisma");
     const { attemptAutoRenewals } = await import("../lib/subscriptions");

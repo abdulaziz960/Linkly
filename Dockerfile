@@ -9,6 +9,8 @@ COPY package.json package-lock.json ./
 # exist in this stage yet - the actual generate runs explicitly in the
 # builder stage below, once the full source is present.
 RUN npm ci --ignore-scripts
+# --ignore-scripts also skips ffmpeg-static's own download, and voice messages (lib/audio-conversion.ts) cannot be sent without it.
+RUN node node_modules/ffmpeg-static/install.js && test -x node_modules/ffmpeg-static/ffmpeg
 
 FROM node:22-slim AS builder
 WORKDIR /app

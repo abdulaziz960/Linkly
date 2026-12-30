@@ -14,6 +14,7 @@ import { usePlanAccess } from "../plan-access-context";
 import { channelNames } from "../../channel-names";
 import { buildCsv } from "../../../lib/csv-export";
 import { ACTIVE_WAIT_MAX_DAYS, getWaitingConversations, SLA_MINUTES } from "../../../lib/operations-metrics";
+import { withActivity, type MessageActivity } from "../../../lib/conversation-window";
 
 type Period = "today" | "yesterday" | "7d" | "30d" | "month" | "lastMonth" | "custom";
 type Granularity = "daily" | "weekly" | "monthly";
@@ -75,11 +76,16 @@ function matchesReportFilters(conversation:Conversation,filters:Filters,teamMemb
 function downloadBlob(content:BlobPart,type:string,name:string){const url=URL.createObjectURL(new Blob([content],{type}));const anchor=document.createElement("a");anchor.href=url;anchor.download=name;anchor.click();URL.revokeObjectURL(url);}
 function downloadCsv(name:string,headers:string[],rows:Array<Array<string|number>>){downloadBlob(`\uFEFF${buildCsv(headers,rows)}`,"text/csv;charset=utf-8",name);}
 
-export default function ReportsView({ conversations, employees, teams, workSchedules, onOpenConversation }: ReportsProps) {
+export default function ReportsView({ conversations: recentConversations, employees, teams, workSchedules, onOpenConversation }: ReportsProps) {
   const { t, language } = useLanguage();
   const { access } = usePlanAccess();
   const basicOnly = access.basicReports; const [now,setNow]=useState(()=>new Date());
   const initialRange=rangeForPeriod("7d","","",now); const [draft,setDraft]=useState<Filters>({period:"7d",...initialRange,channel:"all",team:"all",employee:"all",status:"all",tag:"all",hours:"all",customerType:"all"}); const [filters,setFilters]=useState(draft); const [filterError,setFilterError]=useState(""); const [moreFilters,setMoreFilters]=useState(false); const filtersAppliedOnce=useRef(false); const dataLoading=useDataLoading(); const [exportOpen,setExportOpen]=useState(false); const [granularity,setGranularity]=useState<Granularity>("daily"); const [employeeSearch,setEmployeeSearch]=useState(""); const deferredEmployeeSearch=useDeferredValue(employeeSearch); const [sortKey,setSortKey]=useState("assigned"); const [selectedEmployee,setSelectedEmployee]=useState<Employee|null>(null); const [hiddenSeries,setHiddenSeries]=useState<Set<string>>(new Set());
+  // The inbox carries only the latest messages of a conversation: the older ones of this period and the one before it are counted from here.
+  const [activity,setActivity]=useState<MessageActivity>({});
+  const conversations=useMemo(()=>withActivity(recentConversations,activity),[recentConversations,activity]);
+  useEffect(()=>{const start=Date.parse(`${filters.from}T00:00:00`),end=Date.parse(`${filters.to}T23:59:59.999`);if(!Number.isFinite(start)||!Number.isFinite(end))return;let cancelled=false;fetch(`/api/conversations/activity?since=${new Date(start-Math.max(86400000,end-start+1)).toISOString()}`).then((r)=>r.json()).then((body)=>{if(!body?.ok)throw new Error();if(!cancelled)setActivity(body.data);}).catch(()=>{if(!cancelled)setFilterError(t("تعذر تحميل كل رسائل الفترة، فقد تكون الأرقام ناقصة. حدّث الصفحة.","Could not load every message of the period, so the figures may be incomplete. Refresh the page."));});return()=>{cancelled=true;};// eslint-disable-next-line react-hooks/exhaustive-deps
+  },[filters.from,filters.to]);
   const [aiInsights,setAiInsights]=useState<AiInsightsData|null>(null); const [aiInsightsLoading,setAiInsightsLoading]=useState(false);
   useEffect(()=>{if(basicOnly)return;let cancelled=false;setAiInsightsLoading(true);fetch(`/api/reports/ai-insights?from=${filters.from}&to=${filters.to}`).then((r)=>r.json()).then((body)=>{if(!cancelled)setAiInsights(body?.ok?body.data:{items:[],breakdown:{total:0,byIntent:{},bySatisfaction:{}}});}).catch(()=>{if(!cancelled)setAiInsights({items:[],breakdown:{total:0,byIntent:{},bySatisfaction:{}}});}).finally(()=>{if(!cancelled)setAiInsightsLoading(false);});return()=>{cancelled=true;};},[filters.from,filters.to,basicOnly]);
   const [clicksByPage,setClicksByPage]=useState<Array<{pageId:string;clicks:number;matched:number}>>([]);

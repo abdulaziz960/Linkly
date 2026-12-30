@@ -129,8 +129,9 @@ export async function POST(request: NextRequest) {
       // live activation link in a network response. Without this fallback a
       // production email-provider outage leaves a brand-new signup with no
       // way at all to activate their account (see the Resend domain-verification
-      // incident this guarded against).
-      activationUrl: process.env.NODE_ENV !== "production" || !inviteDelivery.sent ? inviteDelivery.activationUrl : undefined,
+      // incident this guarded against). Never for an account that already existed: whoever typed its email here
+      // may be a stranger, and the link sets that account's password.
+      activationUrl: process.env.NODE_ENV !== "production" || (created && !inviteDelivery.sent) ? inviteDelivery.activationUrl : undefined,
       emailSent: inviteDelivery.sent,
       message: inviteDelivery.message
     });

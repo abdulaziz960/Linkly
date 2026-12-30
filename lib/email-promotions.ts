@@ -248,10 +248,8 @@ export function calculateEmailPromotionChargeAmountHalalas(credits: number) {
 
 async function reserveEmailCampaignCredit(tenantId: string) {
   await ensureEmailPromotionsSchema();
-  const row = await prisma.emailCampaignBalance.findUnique({ where: { tenantId } });
-  if (!row || row.balance <= 0) return false;
-  await prisma.emailCampaignBalance.update({ where: { tenantId }, data: { balance: { decrement: 1 }, updatedAt: nowIso() } });
-  return true;
+  const taken = await prisma.emailCampaignBalance.updateMany({ where: { tenantId, balance: { gte: 1 } }, data: { balance: { decrement: 1 }, updatedAt: nowIso() } });
+  return taken.count === 1;
 }
 
 function recipientCounts(rows: Array<{ status: string; openCount: number; clickCount: number; unsubscribedAt: string }>) {
@@ -424,6 +422,20 @@ export async function activateDueEmailCampaigns(tenantId: string) {
   await prisma.emailCampaign.updateMany({ where: { tenantId, status: "scheduled", scheduledAt: { lte: now } }, data: { status: "sending", updatedAt: now } });
 }
 
+const STUCK_SEND_MS = 10 * 60 * 1000;
+
+/** A send cut off midway (server restart) fails with its credit back, and is not sent again: the email may have gone out. */
+async function releaseStuckEmailRecipients(campaignId: string, tenantId: string) {
+  const stuck = await prisma.emailCampaignRecipient.findMany({
+    where: { campaignId, status: "sending", sentAt: { lt: new Date(Date.now() - STUCK_SEND_MS).toISOString() } },
+    select: { id: true }
+  });
+  for (const { id } of stuck) {
+    const released = await prisma.emailCampaignRecipient.updateMany({ where: { id, status: "sending" }, data: { status: "failed", sentAt: "", error: "انقطع الإرسال ولم تُعرف نتيجته" } });
+    if (released.count) await creditEmailCampaignBalance(tenantId, 1, "refund");
+  }
+}
+
 export async function processEmailCampaignBatch(tenantId: string, batchSize = 20) {
   await ensureEmailPromotionsSchema();
   await activateDueEmailCampaigns(tenantId);
@@ -431,28 +443,40 @@ export async function processEmailCampaignBatch(tenantId: string, batchSize = 20
   for (const campaign of campaigns) {
     const recipients = await prisma.emailCampaignRecipient.findMany({ where: { tenantId, campaignId: campaign.id, status: "pending" }, take: batchSize });
     if (!recipients.length) {
+      await releaseStuckEmailRecipients(campaign.id, tenantId);
+      // Another run is still sending the last ones: it, or the next run, closes the campaign.
+      if (await prisma.emailCampaignRecipient.count({ where: { campaignId: campaign.id, status: "sending" } })) continue;
       const failed = await prisma.emailCampaignRecipient.count({ where: { campaignId: campaign.id, status: { in: ["failed", "bounced"] } } });
       await syncEmailCampaignAnalytics(campaign.id);
       await prisma.emailCampaign.update({ where: { id: campaign.id }, data: { status: failed && failed === campaign.totalRecipients ? "failed" : "sent", updatedAt: nowIso() } });
       continue;
     }
     for (const recipient of recipients) {
+      // The cron and an open campaigns page run this at the same time: each recipient belongs to the run that claims it.
+      const claimed = await prisma.emailCampaignRecipient.updateMany({ where: { id: recipient.id, status: "pending" }, data: { status: "sending", sentAt: nowIso() } });
+      if (!claimed.count) continue;
       const html = decorateEmailHtml(campaign, recipient.id);
       const unsubscribeUrl = `${baseUrl()}/api/email-promotions/unsubscribe/${encodeURIComponent(recipient.id)}`;
       const text = `${campaign.bodyText}\n\n${campaign.ctaText && campaign.ctaUrl ? `${campaign.ctaText}: ${campaign.ctaUrl}\n\n` : ""}إلغاء الاشتراك: ${unsubscribeUrl}`;
       const from = `${campaign.senderName} <${campaign.senderEmail}>`;
+      if (!(await reserveEmailCampaignCredit(tenantId))) {
+        await prisma.emailCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "failed", sentAt: "", error: "رصيد البريد غير كافٍ" } });
+        continue;
+      }
+      let providerId = "";
+      let failure: unknown = null;
       try {
-        const hasCredit = await reserveEmailCampaignCredit(tenantId);
-        if (!hasCredit) {
-          await prisma.emailCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "failed", error: "رصيد البريد غير كافٍ" } });
-          continue;
-        }
-        const providerId = await sendProviderEmail({ from, to: recipient.email, subject: campaign.subject, html, text, idempotencyKey: recipient.id });
+        providerId = await sendProviderEmail({ from, to: recipient.email, subject: campaign.subject, html, text, idempotencyKey: recipient.id });
+      } catch (error) {
+        failure = error ?? new Error("send failed");
+      }
+      // Saved outside the try: a database error after a delivered email must not refund it or call it failed.
+      if (!failure) {
         const sentAt = nowIso();
         await prisma.emailCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "sent", providerId, sentAt, deliveredAt: sentAt } });
-      } catch (error) {
+      } else {
         await creditEmailCampaignBalance(tenantId, 1, "refund").catch(() => undefined);
-        await prisma.emailCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "failed", error: error instanceof Error ? error.message.slice(0, 500) : "send failed" } });
+        await prisma.emailCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "failed", sentAt: "", error: failure instanceof Error ? failure.message.slice(0, 500) : "send failed" } });
       }
     }
     await syncEmailCampaignAnalytics(campaign.id);

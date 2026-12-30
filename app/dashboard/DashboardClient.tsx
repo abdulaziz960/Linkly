@@ -8,6 +8,7 @@ import DialogHost from "../components/DialogHost";
 import { confirmDialog, notify } from "../../lib/ui-dialogs";
 import { useConversationDrafts } from "./components/chat-experience";
 import type { HeldAttachments } from "../../lib/chat-ui";
+import { RECENT_MESSAGES, withThread } from "../../lib/conversation-window";
 import { chatAttachmentTooLargeMessage } from "../../lib/chat-attachment-limits";
 import { attachmentFormData, dataUrlToBlob, postWithUploadProgress } from "./attachment-upload";
 import { FormEvent, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -36,6 +37,7 @@ import type {
   DashboardUser,
   Employee,
   IntegrationSettings,
+  Message,
   MessageAttachment,
   MessageTemplate,
   QuickReply,
@@ -207,11 +209,11 @@ async function fetchData<T>(path: string) {
  * a single project is its own inbox plus the conversations handed to the user from other projects. Everyone else: the normal inbox.
  */
 async function fetchConversations(workspace: WorkspaceState | null): Promise<Conversation[] | null> {
-  if (!workspace) return fetchData<Conversation[]>("/api/conversations");
-  if (workspace.scope === "all") return fetchData<Conversation[]>("/api/workspaces/inbox?mode=all");
-  const own = await fetchData<Conversation[]>("/api/conversations");
+  if (!workspace) return fetchData<Conversation[]>("/api/conversations?recent=1");
+  if (workspace.scope === "all") return fetchData<Conversation[]>("/api/workspaces/inbox?mode=all&recent=1");
+  const own = await fetchData<Conversation[]>("/api/conversations?recent=1");
   if (!own) return own;
-  const extras = await fetchData<Conversation[]>("/api/workspaces/inbox?mode=extras");
+  const extras = await fetchData<Conversation[]>("/api/workspaces/inbox?mode=extras&recent=1");
   if (!extras?.length) return own;
   return [...own, ...extras].sort((a, b) => (b.lastActivityAt || "").localeCompare(a.lastActivityAt || ""));
 }
@@ -513,9 +515,25 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
       })
       .catch(() => setWhatsappPaymentIssue(false));
   }, []);
-  const activeConversation =
+  const openConversation =
     channelFilteredConversations.find((conversation) => conversation.id === activeConversationId) ??
     emptyConversation;
+  // The inbox brings only the latest messages; the rest of a long conversation is loaded while it is open, and again
+  // whenever the inbox changes, so a deleted or transcribed older message is up to date too.
+  const [thread, setThread] = useState<{ id: string; messages: Message[] }>({ id: "", messages: [] });
+  useEffect(() => {
+    const { id, messages } = openConversation;
+    if (!id || messages.length < RECENT_MESSAGES) return;
+    let cancelled = false;
+    fetchData<Message[]>(`/api/conversations/${encodeURIComponent(id)}/messages`)
+      .then((loaded) => { if (loaded && !cancelled) setThread({ id, messages: loaded }); })
+      .catch(() => { /* The latest messages stay on screen; the next inbox change tries again. */ });
+    return () => { cancelled = true; };
+  }, [openConversation]);
+  const activeConversation = useMemo(
+    () => thread.id && thread.id === openConversation.id ? withThread(openConversation, thread.messages) : openConversation,
+    [openConversation, thread]
+  );
   const { drafts, message, composerMode, replyTargetId, setMessage, setComposerMode, setReplyTarget, clearSent } = useConversationDrafts(activeConversation.id);
   // Held here, not in the inbox, so a file waiting for review is still there after a visit to another page.
   const [heldAttachments, setHeldAttachments] = useState<HeldAttachments<MessageAttachment>>({});

@@ -29,10 +29,10 @@ const NEAR_BOTTOM_PX = 96;
  */
 export function useChatScroll(
   containerRef: RefObject<HTMLDivElement | null>,
-  { conversationId, count, lastIsMine, view }: { conversationId: string; count: number; lastIsMine: boolean; view: string }
+  { conversationId, count, newestId, lastIsMine, view }: { conversationId: string; count: number; newestId: string; lastIsMine: boolean; view: string }
 ) {
   const stick = useRef(true);
-  const seen = useRef({ conversationId: "", count: 0 });
+  const seen = useRef({ conversationId: "", count: 0, newestId: "" });
   const [away, setAway] = useState(false);
   const [unseen, setUnseen] = useState(0);
 
@@ -46,8 +46,9 @@ export function useChatScroll(
 
   useLayoutEffect(() => {
     const switched = seen.current.conversationId !== conversationId;
-    const added = switched ? 0 : count - seen.current.count;
-    seen.current = { conversationId, count };
+    // Older messages loaded above the ones on screen are not new.
+    const added = switched || seen.current.newestId === newestId ? 0 : count - seen.current.count;
+    seen.current = { conversationId, count, newestId };
     const next = scrollAfterChange({ switched, following: stick.current, added, lastIsMine });
     if (next === "latest") {
       jumpToLatest();
@@ -56,7 +57,7 @@ export function useChatScroll(
       return () => window.clearTimeout(timer);
     }
     if (next === "count") setUnseen((current) => current + added);
-  }, [conversationId, count, lastIsMine, view, jumpToLatest]);
+  }, [conversationId, count, newestId, lastIsMine, view, jumpToLatest]);
 
   const onScroll = useCallback(() => {
     const container = containerRef.current;

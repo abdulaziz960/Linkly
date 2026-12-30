@@ -113,6 +113,65 @@ describe("email promotion recipient targeting", () => {
   });
 });
 
+describe("sending an email campaign", () => {
+  const recipient = (id: string, campaignId: string, tenantId: string, data: object = {}) => ({ id, campaignId, tenantId, email: `${id}@example.com`, createdAt: new Date().toISOString(), ...data });
+  async function campaign(tenantId: string, balance: number, recipients: object[]) {
+    const { prisma } = await import("../lib/prisma");
+    const at = new Date().toISOString();
+    await prisma.emailCampaignBalance.create({ data: { tenantId, balance, updatedAt: at } });
+    await prisma.emailCampaign.create({ data: { id: `c-${tenantId}`, tenantId, name: "x", subject: "x", senderName: "x", senderEmail: "a@example.com", bodyHtml: "<p>x</p>", bodyText: "x", audienceMode: "all", audienceJson: "{}", status: "sending", totalRecipients: recipients.length, createdAt: at, updatedAt: at } });
+    await prisma.emailCampaignRecipient.createMany({ data: recipients as never });
+    return prisma;
+  }
+
+  it("two runs at the same time send and charge each recipient once", async () => {
+    const tenantId = "tenant-email-race";
+    const prisma = await campaign(tenantId, 10, ["r1", "r2", "r3"].map((id) => recipient(id, `c-${tenantId}`, tenantId)));
+    vi.stubEnv("RESEND_API_KEY", "test");
+    const send = vi.fn(async (...call: unknown[]) => { void call; await new Promise((resolve) => setTimeout(resolve, 20)); return new Response(JSON.stringify({ id: "p" }), { status: 200 }); });
+    vi.stubGlobal("fetch", send);
+    const { processEmailCampaignBatch, getEmailCampaignBalance } = await import("../lib/email-promotions");
+    await Promise.all([processEmailCampaignBatch(tenantId), processEmailCampaignBatch(tenantId)]);
+    vi.unstubAllGlobals();
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(await getEmailCampaignBalance(tenantId)).toBe(7);
+    expect(await prisma.emailCampaignRecipient.count({ where: { campaignId: `c-${tenantId}`, status: "sent" } })).toBe(3);
+  });
+
+  it("stops at an empty balance, and gives back the credit of a refused email", async () => {
+    const tenantId = "tenant-email-empty";
+    const prisma = await campaign(tenantId, 1, ["e1", "e2"].map((id) => recipient(id, `c-${tenantId}`, tenantId)));
+    vi.stubEnv("RESEND_API_KEY", "test");
+    let refuse = false;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(refuse ? { message: "bad address" } : { id: "p" }), { status: refuse ? 422 : 200 })));
+    const { processEmailCampaignBatch, creditEmailCampaignBalance, getEmailCampaignBalance } = await import("../lib/email-promotions");
+    await processEmailCampaignBatch(tenantId);
+    expect(await getEmailCampaignBalance(tenantId)).toBe(0);
+    expect(await prisma.emailCampaignRecipient.count({ where: { campaignId: `c-${tenantId}`, status: "failed" } })).toBe(1);
+
+    await creditEmailCampaignBalance(tenantId, 5);
+    await prisma.emailCampaignRecipient.create({ data: recipient("e3", `c-${tenantId}`, tenantId) });
+    refuse = true;
+    await processEmailCampaignBatch(tenantId);
+    vi.unstubAllGlobals();
+    expect(await getEmailCampaignBalance(tenantId)).toBe(5);
+    expect(await prisma.emailCampaignRecipient.findUnique({ where: { id: "e3" } })).toMatchObject({ status: "failed", error: "bad address" });
+  });
+
+  it("waits for a send under way, and releases one that was cut off", async () => {
+    const tenantId = "tenant-email-stuck";
+    const prisma = await campaign(tenantId, 0, [recipient("s1", `c-${tenantId}`, tenantId, { status: "sending", sentAt: new Date().toISOString() })]);
+    const { processEmailCampaignBatch, getEmailCampaignBalance } = await import("../lib/email-promotions");
+    const status = async () => (await prisma.emailCampaign.findUnique({ where: { id: `c-${tenantId}` } }))?.status;
+    await processEmailCampaignBatch(tenantId);
+    expect(await status()).toBe("sending");
+    await prisma.emailCampaignRecipient.update({ where: { id: "s1" }, data: { sentAt: new Date(Date.now() - 11 * 60_000).toISOString() } });
+    await processEmailCampaignBatch(tenantId);
+    expect(await status()).toBe("failed");
+    expect(await getEmailCampaignBalance(tenantId)).toBe(1);
+  });
+});
+
 describe("email promotion file uploads and balance", () => {
   it("parses email CSV files, dedupes, and ignores invalid rows", async () => {
     const { parseEmailRecipientFile } = await import("../lib/email-promotions");

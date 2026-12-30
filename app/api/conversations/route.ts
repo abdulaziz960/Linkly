@@ -48,8 +48,10 @@ export async function GET(request: NextRequest) {
     });
   }
   const assigneeNames = await assigneeScopeFor(user);
+  // recent=1: only each conversation's latest messages. Without it, as before: installed apps up to 1.0.2 expect every message.
+  const recent = request.nextUrl.searchParams.get("recent") === "1";
 
-  const cacheKey = `${user.tenantId}|${Array.isArray(assigneeNames) ? [...assigneeNames].sort().join(",") : assigneeNames ?? "*"}`;
+  const cacheKey = `${recent ? "recent" : "all"}|${user.tenantId}|${Array.isArray(assigneeNames) ? [...assigneeNames].sort().join(",") : assigneeNames ?? "*"}`;
   const version = await inboxFingerprint(user.tenantId, assigneeNames);
   const cached = builtInboxes.get(cacheKey);
   if (cached && cached.version === version && Date.now() - cached.at < MAX_AGE_MS) {
@@ -58,7 +60,7 @@ export async function GET(request: NextRequest) {
     return new Response(cached.body, { status: 200, headers: { ...headers, "Content-Type": "application/json" } });
   }
 
-  const body = JSON.stringify({ ok: true, data: await withLinkedinNames(user.tenantId, await getConversations(user.tenantId, assigneeNames)) });
+  const body = JSON.stringify({ ok: true, data: await withLinkedinNames(user.tenantId, await getConversations(user.tenantId, assigneeNames, { recent })) });
 
   // The dashboard re-fetches this every few seconds and the body is the whole
   // inbox (about 2 MB), which made it ~90% of the site's outbound traffic. The
@@ -141,8 +143,7 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const conversations = await getConversations(user.tenantId);
-  const conversation = conversations.find((item) => item.id === conversationId);
+  const [conversation] = await getConversations(user.tenantId, undefined, { recent: true, id: conversationId });
 
   if (!conversation) return jsonError("تعذر فتح محادثة العميل");
 

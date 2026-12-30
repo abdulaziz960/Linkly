@@ -1128,7 +1128,7 @@ export async function attemptAutoRenewals(baseUrl: string) {
   let charged = 0;
   let failed = 0;
 
-  for (const subscription of dueSubscriptions) {
+  const renewOne = async (subscription: (typeof dueSubscriptions)[number]) => {
     // A plan change the platform team scheduled for this renewal wins over the current plan and cycle.
     const scheduled = await getScheduledPlan(subscription.tenantId).catch(() => null);
     const plan = await prisma.plan.findFirst({ where: { name: scheduled?.planName ?? subscription.plan, active: 1 } });
@@ -1154,7 +1154,7 @@ export async function attemptAutoRenewals(baseUrl: string) {
         `[auto-renew] فشل التجديد التلقائي (محاولة ${failCount}/${AUTO_RENEW_MAX_FAILURES})${disableAutoRenew ? " - تم إيقاف التجديد التلقائي" : ""}: الباقة "${subscription.plan}" غير متاحة حاليًا.`,
         "خطأ"
       );
-      continue;
+      return;
     }
 
     // Deterministic id, not randomUUID(): two overlapping cron runs (a
@@ -1164,18 +1164,20 @@ export async function attemptAutoRenewals(baseUrl: string) {
     // (caught below), so only one of them ever reaches chargeSavedCard -
     // the actual guard against double-charging the saved card.
     // One id per attempt: a retry after a recorded failure gets its own row,
-    // while an attempt with an unknown outcome (fail count unmoved) is never repeated.
+    // while an attempt with an unknown outcome (fail count unmoved) waits: reconcileStalePendingPayments asks Moyasar
+    // about it after a day, and only once it is settled as unpaid does it count as failed and make room for a retry.
     const attemptId = (attempt: number) => `sub-pay-autorenew-${subscription.tenantId}-${subscription.renewalAt}${attempt ? `-retry${attempt}` : ""}`;
     const failedAttempts = subscription.autoRenewFailCount;
     if (failedAttempts > 0) {
       const previous = await prisma.subscriptionPayment.findUnique({ where: { id: attemptId(failedAttempts - 1) } });
-      if (previous && now.getTime() - new Date(previous.createdAt).getTime() < AUTO_RENEW_RETRY_MS) continue;
+      if (previous && now.getTime() - new Date(previous.createdAt).getTime() < AUTO_RENEW_RETRY_MS) return;
     }
     const paymentId = attemptId(failedAttempts);
     const billingCycle: BillingCycle = scheduled?.billingCycle ?? (isBillingCycle(subscription.billingCycle) ? subscription.billingCycle : "شهري");
     // The price agreed with this client (for this plan and cycle) replaces the list price.
     const renewAmount = cyclePriceFor(subscription, plan, billingCycle) + await extraProjectsCharge(subscription.tenantId, billingCycle) + await extraStorageCharge(subscription.tenantId, billingCycle, plan.name);
     const amountHalalas = await chargeHalalas(subscription.tenantId, renewAmount);
+    let charge: Awaited<ReturnType<typeof chargeSavedCard>> | null = null;
     try {
       await prisma.subscriptionPayment.create({
         data: {
@@ -1196,8 +1198,11 @@ export async function attemptAutoRenewals(baseUrl: string) {
         }
       });
     } catch (error) {
-      if ((error as { code?: string })?.code === "P2002") continue; // already claimed by a concurrent run
-      throw error;
+      if ((error as { code?: string })?.code !== "P2002") throw error;
+      const earlier = await prisma.subscriptionPayment.findUnique({ where: { id: paymentId } });
+      // Claimed by a concurrent run, or its outcome is not known yet.
+      if (!earlier || (earlier.status !== PAYMENT_STATUS.failed && earlier.status !== PAYMENT_STATUS.expired)) return;
+      charge = { ok: false, error: earlier.failureReason || "لم تكتمل محاولة الدفع السابقة" };
     }
 
     const metadata = buildPaymentMetadata({
@@ -1209,12 +1214,13 @@ export async function attemptAutoRenewals(baseUrl: string) {
       planName: plan.name,
       gateway: PAYMENT_GATEWAY.moyasar
     });
-    const charge = await chargeSavedCard({
+    charge ??= await chargeSavedCard({
       token: decryptSecret(subscription.savedCardToken),
       amountHalalas,
       description: paymentDescription("subscription", { companyName: subscription.companyName, planName: plan.name }),
       metadata
     });
+    if (!charge.ok && charge.unknown) return "gateway-down";
 
     const owner = await prisma.userAccount.findFirst({
       where: { tenantId: subscription.tenantId, role: "مالك الحساب" },
@@ -1237,7 +1243,7 @@ export async function attemptAutoRenewals(baseUrl: string) {
           `[auto-renew] تم تجديد الاشتراك تلقائيًا (${billingCycle}) بقيمة ${renewAmount} ر.س + ضريبة القيمة المضافة 15% (الإجمالي ${amountHalalas / 100} ر.س) عبر البطاقة المحفوظة (••••${subscription.savedCardLast4}).`
         );
       }
-      continue;
+      return;
     }
 
     // Declined, expired card, or the account doesn't actually support
@@ -1271,6 +1277,12 @@ export async function attemptAutoRenewals(baseUrl: string) {
       `[auto-renew] فشل التجديد التلقائي (محاولة ${failCount}/${AUTO_RENEW_MAX_FAILURES})${disableAutoRenew ? " - تم إيقاف التجديد التلقائي" : ""}: ${charge.ok ? charge.payment.message || "مرفوضة" : charge.error}`,
       "خطأ"
     );
+  };
+
+  for (const subscription of dueSubscriptions) {
+    // One client's error must not stop the renewals after it. When Moyasar itself does not answer, the rest wait for the next run.
+    const outcome = await renewOne(subscription).catch((error) => console.error("Auto-renewal failed", { tenantId: subscription.tenantId, error }));
+    if (outcome === "gateway-down") break;
   }
 
   return { charged, failed };
