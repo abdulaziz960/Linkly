@@ -115,7 +115,7 @@
   align-items: center;
   overflow: hidden;
   padding: 44px 12px 0;
-  background: #106b65;
+  background: #062725;
   color: #fff;
   transition: transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1), visibility 0s;
 }
@@ -126,12 +126,11 @@
 }
 .mark {
   position: absolute;
-  bottom: -40px;
-  left: -120px;
-  width: 620px;
-  max-width: none;
+  bottom: 56px;
+  left: 50%;
+  width: 210px;
   height: auto;
-  opacity: 0.14;
+  transform: translateX(-50%);
 }
 .clock,
 .day {
