@@ -180,6 +180,12 @@ class Api {
 
   Future<void> updateConversation(String id, Map<String, Object?> changes) => _json('PATCH', '/api/conversations/${Uri.encodeComponent(id)}', changes);
 
+  /// The customer's stage, changed from the conversation: unlike a move on the leads page it never closes the conversation.
+  Future<void> setStage(String id, String stage) => _json('PUT', '/api/conversations/${Uri.encodeComponent(id)}/lead-status', {'status': stage});
+
+  /// A private note on the customer: on their timeline and in the conversation, for the team only.
+  Future<void> addNote(String id, String text) => _json('POST', '/api/crm/leads/${Uri.encodeComponent(id)}/note', {'text': text});
+
   Future<void> sendText(String id, String text, {bool note = false, String? replyToMessageId, String? replyToCommentId}) => _json('POST', _messages(id), {
         'direction': note ? 'note' : 'out',
         'text': text,

@@ -269,6 +269,33 @@ void main() {
     await stop(tester);
   });
 
+  testWidgets('an employee changes the stage in the customer file and writes a note about it', (tester) async {
+    // Conversations only: the leads section is not theirs.
+    final server = FakeServer()
+      ..role = 'موظف مبيعات'
+      ..views = ['inbox'];
+    server.rows.first.addAll({'assignee': 'سارة', 'status': 'assigned'});
+    await start(tester, server);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    await tester.tap(find.text('ملف العميل'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تغيير'));
+    await settle(tester);
+    await shot(tester, '19-stages');
+    await tester.tap(find.widgetWithText(ListTile, 'مهتم'));
+    await settle(tester);
+    expect(server.lastBody('PUT', '/api/conversations/c1/lead-status'), {'status': 'مهتم'});
+    await tester.enterText(find.byType(TextField), 'يبي يتواصل بعد الراتب');
+    await tester.pump();
+    await shot(tester, '20-stage-note');
+    await tester.tap(find.text('حفظ الملاحظة'));
+    await settle(tester);
+    expect(server.lastBody('POST', '/api/crm/leads/c1/note'), {'text': 'يبي يتواصل بعد الراتب'});
+    expect(find.text('حفظ الملاحظة'), findsNothing);
+    await stop(tester);
+  });
+
   testWidgets('opens a conversation, marks it read, and sends a reply', (tester) async {
     final server = FakeServer();
     await start(tester, server);
@@ -409,6 +436,10 @@ void main() {
     await tester.tap(find.text('نقل'));
     await settle(tester);
     expect(server.lastBody('PATCH', '/api/conversations/c1'), {'pipelineStage': 'فاز', 'status': 'closed'});
+    // The note is optional.
+    await tester.tap(find.text('بدون ملاحظة'));
+    await settle(tester);
+    expect(server.sent.where((request) => request.url.path.endsWith('/note')), isEmpty);
     await stop(tester);
   });
 

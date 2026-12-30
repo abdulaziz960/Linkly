@@ -31,7 +31,76 @@ Future<bool> _move(BuildContext context, InboxStore inbox, Conversation item, St
   }
 }
 
-Future<List<String>> _stages(Api api) async => listOf((await api.data('GET', '/api/pipeline/stages') as Map)['stages']);
+/// Asks which stage to move to; null when none, or the one it is in, is chosen.
+Future<String?> pickStage(BuildContext context, List<String> stages, String current, User user) async {
+  final stage = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      child: ListView(shrinkWrap: true, children: [
+        for (final stage in stages) ListTile(title: Text(stageName(stage, user)), selected: stage == current, onTap: () => Navigator.pop(context, stage)),
+      ]),
+    ),
+  );
+  return stage == current ? null : stage;
+}
+
+/// After a stage change, which is already saved: an optional note about it. True when one was written.
+Future<bool> askStageNote(BuildContext context, Api api, String id) async => await showDialog<bool>(context: context, builder: (_) => _StageNote(api: api, id: id)) ?? false;
+
+class _StageNote extends StatefulWidget {
+  const _StageNote({required this.api, required this.id});
+
+  final Api api;
+  final String id;
+
+  @override
+  State<_StageNote> createState() => _StageNoteState();
+}
+
+class _StageNoteState extends State<_StageNote> {
+  final _text = TextEditingController();
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final text = _text.text.trim();
+    if (text.isEmpty) return setState(() => _error = 'اكتب الملاحظة أولًا.');
+    setState(() => (_saving = true, _error = null));
+    try {
+      await widget.api.addNote(widget.id, text);
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (error) {
+      // The dialog stays open, so what was written is not lost.
+      if (mounted) setState(() => (_saving = false, _error = error.message));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('ملاحظة على تغيير الحالة'),
+        content: TextField(
+          controller: _text,
+          autofocus: true,
+          minLines: 2,
+          maxLines: 5,
+          maxLength: 2000,
+          decoration: InputDecoration(hintText: 'اختيارية، يشوفها فريقك فقط', errorText: _error, counterText: ''),
+        ),
+        actions: [
+          TextButton(onPressed: _saving ? null : () => Navigator.pop(context, false), child: const Text('بدون ملاحظة')),
+          TextButton(onPressed: _saving ? null : _save, child: const Text('حفظ الملاحظة')),
+        ],
+      );
+}
+
+Future<List<String>> loadStages(Api api) async => listOf((await api.data('GET', '/api/pipeline/stages') as Map)['stages']);
 
 class LeadsPage extends StatefulWidget {
   const LeadsPage({super.key, required this.section, required this.inbox});
@@ -64,7 +133,7 @@ class _LeadsPageState extends State<LeadsPage> {
   Future<void> _load() async {
     widget.inbox.refresh();
     try {
-      final stages = await _stages(widget.inbox.api);
+      final stages = await loadStages(widget.inbox.api);
       if (mounted) setState(() => (_stageList = stages, _error = null));
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -205,17 +274,12 @@ class _LeadPageState extends State<LeadPage> {
   }
 
   Future<void> _pickStage(Conversation item) async {
-    final stage = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: ListView(shrinkWrap: true, children: [
-          for (final stage in widget.stages) ListTile(title: Text(stageName(stage, widget.inbox.user)), selected: stage == stageOf(item), onTap: () => Navigator.pop(context, stage)),
-        ]),
-      ),
-    );
-    if (stage == null || stage == stageOf(item) || !mounted) return;
-    await _change(() => _move(context, widget.inbox, item, stage));
+    final stage = await pickStage(context, widget.stages, stageOf(item), widget.inbox.user);
+    if (stage == null || !mounted) return;
+    var moved = false;
+    await _change(() async => moved = await _move(context, widget.inbox, item, stage));
+    if (!moved || !mounted) return;
+    if (await askStageNote(context, widget.inbox.api, item.id) && mounted) await _load();
   }
 
   Future<void> _editValue(Conversation item) async {
