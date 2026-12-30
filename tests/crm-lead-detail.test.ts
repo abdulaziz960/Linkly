@@ -79,6 +79,21 @@ describe("lead timeline", () => {
   });
 });
 
+describe("a note written on the lead's panel", () => {
+  it("lands on the timeline with its author and leaves the last message and activity alone", async () => {
+    await seed("0009", "2026-11-01T08:00:00.000Z");
+    const { prisma } = await import("../lib/prisma");
+    const { addLeadNote, getLeadTimeline } = await import("../lib/lead-timeline");
+    const entry = await addLeadNote({ tenantId, conversationId: "conv-0009", text: "يبي يتواصل بعد الراتب", actor: "عزام" });
+    expect(entry).toMatchObject({ kind: "note", text: "يبي يتواصل بعد الراتب", actor: "عزام" });
+    expect((await getLeadTimeline(tenantId, "conv-0009"))[0]).toEqual(entry);
+    expect(await prisma.conversation.findUnique({ where: { id: "conv-0009" } })).toMatchObject({ lastMessage: "x", lastActivityAt: "2026-11-01T08:00:00.000Z" });
+    // Another workspace cannot write on it.
+    expect(await addLeadNote({ tenantId: "other", conversationId: "conv-0009", text: "x", actor: "y" })).toBeNull();
+    expect(await prisma.message.count({ where: { conversationId: "conv-0009", direction: "note" } })).toBe(1);
+  });
+});
+
 describe("lead detail", () => {
   it("collects the customer, project, answers, visits and interactions", async () => {
     await seed("0004", "2026-11-02T08:00:00.000Z");

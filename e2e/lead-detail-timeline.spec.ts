@@ -40,7 +40,21 @@ test("pressing a lead opens its details and a timeline of everything that happen
   await expect(dialog.getByText("لم يحدد زيارة بعد")).toHaveCount(0); // the visit is there
   await expect(dialog).toContainText(day);
 
+  // A note is written right here and stays after the panel is opened again.
+  const noteBox = dialog.getByRole("textbox", { name: "ملاحظات العميل" });
+  await expect(dialog.getByRole("button", { name: "حفظ الملاحظة" })).toBeDisabled();
+  await noteBox.fill("يبي يتواصل بعد الراتب");
+  await dialog.getByRole("button", { name: "حفظ الملاحظة" }).click();
+  await expect(dialog.locator("[data-lead-note]")).toContainText("يبي يتواصل بعد الراتب");
+  await expect(noteBox).toHaveValue("");
+  if (process.env.QUOTE_SHOTS_DIR) await page.screenshot({ path: join(process.env.QUOTE_SHOTS_DIR, "lead-note.png") });
+  await dialog.getByRole("button", { name: "إغلاق" }).click();
+  await card.locator(".pipeline-card-top").click();
+  await expect(dialog.locator("[data-lead-note]")).toHaveCount(1);
+  expect((await page.request.post(`/api/crm/leads/${conversationId}/note`, { data: { text: "  " } })).status()).toBe(400);
+
   await dialog.getByRole("tab", { name: "الخط الزمني" }).click();
+  await expect(dialog.locator("li", { hasText: "يبي يتواصل بعد الراتب" })).toHaveCount(1);
   await expect(dialog.getByText("تم تحديث مرحلة العميل من").first()).toBeVisible();
   const stageLines = dialog.locator("li", { hasText: "تم تحديث مرحلة العميل من" });
   await expect(stageLines).toHaveCount(2);
@@ -56,6 +70,24 @@ test("pressing a lead opens its details and a timeline of everything that happen
   await dialog.getByRole("tab", { name: "نظرة عامة" }).click();
   if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: join(shots, "lead-overview.png") }); }
   await dialog.getByRole("button", { name: "إغلاق" }).click();
+
+  // --- inside the conversation: changing the stage opens the note box, once
+  await card.getByRole("button", { name: "معاينة" }).click();
+  const control = page.locator(".lead-status-control:visible").first();
+  await expect(control).toBeVisible();
+  await expect(control.getByRole("textbox")).toHaveCount(0);
+  await control.locator("button").first().click();
+  await page.getByRole("option", { name: "مهتم", exact: true }).click();
+  const quickNote = control.getByRole("textbox", { name: "ملاحظة على تغيير الحالة (اختياري)" });
+  await expect(quickNote).toBeFocused();
+  await quickNote.fill("طلب صور إضافية");
+  if (shots) await page.screenshot({ path: join(shots, "inbox-note.png") });
+  await control.getByRole("button", { name: "حفظ الملاحظة" }).click();
+  await expect(control.getByText("حُفظت الملاحظة")).toBeVisible();
+  await expect(quickNote).toHaveCount(0);
+  const timeline = (await (await page.request.get(`/api/crm/leads/${conversationId}`)).json()).data.timeline as Array<{ kind: string; text: string; to?: string }>;
+  expect(timeline.slice(0, 2)).toMatchObject([{ kind: "note", text: "طلب صور إضافية" }, { kind: "stage", to: "مهتم" }]);
+  await page.goto("/dashboard?view=pipeline");
 
   // --- stats: today's arrivals and the visit booked today
   await page.getByRole("tab", { name: "الإحصائيات" }).click();

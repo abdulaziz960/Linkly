@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import CustomSelect from "../../components/CustomSelect";
+import LeadNoteBox from "./LeadNoteBox";
 import { useLanguage } from "../i18n";
 import { stageDisplayLabel } from "../stage-labels";
 import { useClinic } from "../hooks/use-clinic";
@@ -81,6 +82,9 @@ export default function LeadDetailDrawer({ conversationId, onClose, onOpenConver
     setDetail((current) => (current ? { ...current, unit: picked ? { unitId: picked.id, name: picked.name, sold: false } : null } : current));
   }
 
+  // Notes a person wrote; the automatic ones (no author) stay in the timeline only.
+  const notes = (detail?.timeline ?? []).filter((entry) => entry.kind === "note" && entry.actor);
+
   const chip = (stage: string) => {
     const color = STAGE_COLORS[stage] ?? { bg: "#e2e8f0", fg: "#334155" };
     return <span style={{ padding: "2px 10px", borderRadius: 999, background: color.bg, color: color.fg, fontWeight: 700, whiteSpace: "nowrap" }}>{stageDisplayLabel(stage, lang)}</span>;
@@ -134,6 +138,16 @@ export default function LeadDetailDrawer({ conversationId, onClose, onOpenConver
                     <span style={{ opacity: 0.75 }}>{t("الموظف", "Employee")}: <b>{detail.assignee || "—"}</b></span>
                     <button type="button" className="btn" style={{ marginInlineStart: "auto" }} onClick={() => { onClose(); onOpenConversation(detail.conversationId); }}>{t("فتح المحادثة", "Open conversation")}</button>
                   </div>
+                  <section style={{ border: "1px solid var(--line, #dfe7e5)", borderRadius: 12, padding: 12, display: "grid", gap: 10 }}>
+                    <LeadNoteBox conversationId={conversationId} title={t("ملاحظات العميل", "Customer notes")} onSaved={(entry) => setDetail((current) => (current ? { ...current, timeline: [entry, ...current.timeline] } : current))} />
+                    {notes.slice(0, 3).map((entry) => (
+                      <div key={entry.id} data-lead-note style={{ borderTop: "1px solid var(--line, #dfe7e5)", paddingTop: 8, display: "grid", gap: 2 }}>
+                        <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{entry.text}</span>
+                        <small style={{ opacity: 0.65 }}>{entry.actor} · {whenOf(entry.at)}</small>
+                      </div>
+                    ))}
+                    {notes.length > 3 ? <button type="button" className="btn soft" style={{ justifySelf: "start" }} onClick={() => { setTab("timeline"); setSub("log"); }}>{t(`عرض كل الملاحظات (${notes.length})`, `Show all notes (${notes.length})`)}</button> : null}
+                  </section>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 14 }}>
                     {field(t("المشروع المهتم به", "Interested in"), detail.project)}
                     {field(t("الجوال", "Phone"), <bdi dir="ltr">{detail.customer.phone}</bdi>)}
@@ -191,7 +205,7 @@ export default function LeadDetailDrawer({ conversationId, onClose, onOpenConver
                             {entries.map((entry) => (
                               <li key={entry.id} style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: 12, alignItems: "start", position: "relative" }}>
                                 <span aria-hidden style={{ width: 34, height: 34, borderRadius: "50%", border: "1px solid var(--line, #dfe7e5)", background: "var(--surface, #fff)", display: "grid", placeItems: "center", marginInlineStart: -34 }}>{ICONS[entry.kind]}</span>
-                                <div style={{ display: "grid", gap: 3, marginInlineStart: -18 }}>
+                                <div style={{ display: "grid", gap: 3, marginInlineStart: -4 }}>
                                   <small style={{ opacity: 0.65 }}>{timeOf(entry.at)}{entry.actor ? ` · ${entry.actor}` : ""}</small>
                                   <div>{entryText(entry)}</div>
                                 </div>
