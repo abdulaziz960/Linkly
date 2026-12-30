@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { prisma } from "./prisma";
+import { formatMessageTime } from "./time";
 
 /**
  * The history of one lead (customer): what happened to it and when - stage changes, visits booked / changed,
@@ -52,6 +53,22 @@ export async function recordLeadEvent(input: { tenantId: string; conversationId:
   } catch (error) {
     console.error("Lead event failed", error);
   }
+}
+
+export const LEAD_NOTE_MAX = 2000;
+
+/**
+ * A private note written on the lead's CRM panel. It is the same kind of note as the inbox's, so it shows in both places, but it
+ * leaves the conversation's last message and activity as they are: the board keeps showing what the customer said.
+ */
+export async function addLeadNote(input: { tenantId: string; conversationId: string; text: string; actor: string }): Promise<TimelineEntry | null> {
+  const conversation = await prisma.conversation.findFirst({ where: { id: input.conversationId, tenantId: input.tenantId }, select: { id: true } });
+  if (!conversation) return null;
+  const now = new Date();
+  const note = await prisma.message.create({
+    data: { id: `crm-note-${randomUUID()}`, conversationId: conversation.id, direction: "note", text: input.text, time: formatMessageTime(now), createdAt: now.toISOString(), author: input.actor }
+  });
+  return { id: note.id, kind: "note", at: note.createdAt, text: note.text, actor: note.author };
 }
 
 /** Newest first. Merges the recorded events with the notes / assignment lines of the conversation. */

@@ -2,6 +2,7 @@
 
 import CustomSelect from "../../components/CustomSelect";
 import { useEffect, useState } from "react";
+import LeadNoteBox from "./LeadNoteBox";
 import { useLanguage } from "../i18n";
 import { stageDisplayLabel } from "../stage-labels";
 
@@ -25,9 +26,13 @@ export default function LeadStatusControl({ conversationId }: { conversationId: 
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<{ type: "ok" | "error"; text: string } | null>(null);
 
+  // The conversation whose stage was just changed: the note box opens for it.
+  const [noteFor, setNoteFor] = useState("");
+
   useEffect(() => {
     let cancelled = false;
     setNote(null);
+    setNoteFor("");
     setPendingStage("");
     fetch(`/api/conversations/${encodeURIComponent(conversationId)}/lead-status`, { cache: "no-store" })
       .then((response) => response.json())
@@ -62,6 +67,7 @@ export default function LeadStatusControl({ conversationId }: { conversationId: 
       }
       setStatus(next);
       setPendingStage("");
+      if (next !== previous) setNoteFor(conversationId);
       const event = result.data?.event;
       if (event?.sent && event.ok) setNote({ type: "ok", text: t(`تم الحفظ، وأُرسل الحدث ${event.eventName} إلى TikTok`, `Saved, and the ${event.eventName} event was sent to TikTok`) });
       else if (event?.sent) setNote({ type: "error", text: t(`تم الحفظ لكن تعذر إرسال الحدث إلى TikTok: ${event.message ?? ""}`, `Saved, but the event could not be sent to TikTok: ${event.message ?? ""}`) });
@@ -127,6 +133,19 @@ export default function LeadStatusControl({ conversationId }: { conversationId: 
       ) : null}
 
       {note ? <small role="status" style={{ color: note.type === "error" ? "#c0392b" : "#14804a", fontWeight: 600, lineHeight: 1.6 }}>{note.text}</small> : null}
+
+      {noteFor === conversationId ? (
+        <span style={{ display: "grid", padding: 12, borderRadius: 12, border: "1px solid var(--line, #dfe7e5)", background: "var(--surface-soft, rgba(0,0,0,0.02))", fontSize: 13 }}>
+          <LeadNoteBox
+            key={`${conversationId}:${status}`}
+            conversationId={conversationId}
+            title={t("ملاحظة على تغيير الحالة (اختياري)", "Note on this change (optional)")}
+            autoFocus
+            onSkip={() => setNoteFor("")}
+            onSaved={() => { setNoteFor(""); setNote({ type: "ok", text: t("حُفظت الملاحظة", "Note saved") }); }}
+          />
+        </span>
+      ) : null}
     </span>
   );
 }
