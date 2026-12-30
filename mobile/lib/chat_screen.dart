@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'inbox_screen.dart' show Outlined, Pill, clock, dayTitle;
 import 'inbox_store.dart';
+import 'leads_screen.dart' show askStageNote, loadStages, pickStage, stageName, stageOf;
 import 'models.dart';
 import 'theme.dart';
 
@@ -82,6 +83,16 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted) setState(() => _busy = false);
     widget.inbox.refreshAfterChange();
     return done;
+  }
+
+  Future<void> _changeStage(Conversation item) async {
+    var stages = const <String>[];
+    if (!await _run(() async => stages = await loadStages(_api)) || !mounted) return;
+    final stage = await pickStage(context, stages, stageOf(item), widget.inbox.user);
+    if (stage == null || !mounted) return;
+    if (!await _run(() => _api.setStage(item.id, stage)) || !mounted) return;
+    showMessage(context, 'تم حفظ الحالة');
+    if (await askStageNote(context, _api, item.id)) widget.inbox.refreshAfterChange();
   }
 
   Future<void> _send(Conversation item) async {
@@ -255,7 +266,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: Row(spacing: 6, children: [_tab('المحادثة', Icons.chat_bubble_outline, false), _tab('ملف العميل', Icons.person_outline, true)]),
                 ),
                 if (_busy) const LinearProgressIndicator(minHeight: 2),
-                Expanded(child: _customerFile ? CustomerFile(item: item) : _messages(item)),
+                Expanded(child: _customerFile ? CustomerFile(item: item, user: user, onStage: _busy ? null : () => _changeStage(item)) : _messages(item)),
                 if (!_customerFile) _composer(item, user),
               ]),
             ),
@@ -610,9 +621,13 @@ class _Tail extends CustomPainter {
 
 /// The dashboard's customer panel, with what the app knows. The phone number is copied with a tap.
 class CustomerFile extends StatelessWidget {
-  const CustomerFile({super.key, required this.item});
+  const CustomerFile({super.key, required this.item, required this.user, this.onStage});
 
   final Conversation item;
+  final User user;
+
+  /// Changes the customer's stage; null while something else is being saved.
+  final VoidCallback? onStage;
 
   @override
   Widget build(BuildContext context) {
@@ -649,7 +664,26 @@ class CustomerFile extends StatelessWidget {
           showMessage(context, 'نُسخ رقم العميل');
         }),
       line('المسؤول', item.isAssigned ? item.assignee : unassignedName),
-      if (item.stage.isNotEmpty) line('الحالة', item.stage),
+      // Someone who commented on LinkedIn is never a lead (lib/linkedin-data.ts at the root).
+      if (item.channel != 'linkedin')
+        Semantics(
+          button: true,
+          child: InkWell(
+            onTap: onStage,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 52),
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.card))),
+              child: Row(spacing: 6, children: [
+                const Text('الحالة', style: TextStyle(fontSize: 13, color: Brand.controlText)),
+                const Spacer(),
+                Text(stageName(stageOf(item), user), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+                const SizedBox(width: 4),
+                const Text('تغيير', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Brand.actionText)),
+                const Icon(Icons.keyboard_arrow_down, size: 18, color: Brand.actionText),
+              ]),
+            ),
+          ),
+        ),
       if (item.tags.isNotEmpty) ...[
         const SizedBox(height: 18),
         const Text('الوسوم', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
