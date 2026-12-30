@@ -12,7 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'inbox_screen.dart' show Outlined, Pill, clock, dayTitle;
 import 'inbox_store.dart';
-import 'leads_screen.dart' show askStageNote, loadStages, pickStage, stageName, stageOf;
+import 'leads_screen.dart' show askStageNote, loadStages, pickStage, stageOf, stagePill;
 import 'models.dart';
 import 'theme.dart';
 
@@ -45,6 +45,10 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _busy = false;
   Message? _replyTo;
 
+  /// The whole conversation when it is longer than what the inbox brings, and the inbox item it was loaded for.
+  List<Message> _thread = const [];
+  Conversation? _threadOf;
+
   Api get _api => widget.inbox.api;
   Conversation? get _conversation => widget.inbox.byId(widget.conversationId);
 
@@ -52,6 +56,8 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     widget.inbox.addListener(_markRead);
+    widget.inbox.addListener(_loadThread);
+    _loadThread();
     widget.inbox.loadQuickReplies();
     WidgetsBinding.instance.addPostFrameCallback((_) => _markRead());
   }
@@ -59,8 +65,22 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     widget.inbox.removeListener(_markRead);
+    widget.inbox.removeListener(_loadThread);
     _text.dispose();
     super.dispose();
+  }
+
+  /// Again with every new inbox, so an older message that was deleted shows as deleted.
+  Future<void> _loadThread() async {
+    final item = _conversation;
+    if (item == null || identical(item, _threadOf) || item.messages.length < recentMessages) return;
+    _threadOf = item;
+    try {
+      final thread = await _api.thread(item.id);
+      if (mounted && identical(item, _threadOf)) setState(() => _thread = thread);
+    } on ApiException {
+      // The latest messages stay on screen; the next inbox tries again.
+    }
   }
 
   void _markRead() {
@@ -91,8 +111,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final stage = await pickStage(context, stages, stageOf(item), widget.inbox.user);
     if (stage == null || !mounted) return;
     if (!await _run(() => _api.setStage(item.id, stage)) || !mounted) return;
-    showMessage(context, 'تم حفظ الحالة');
-    if (await askStageNote(context, _api, item.id)) widget.inbox.refreshAfterChange();
+    if (await askStageNote(context, _api, item.id, stage, widget.inbox.user)) widget.inbox.refreshAfterChange();
   }
 
   Future<void> _send(Conversation item) async {
@@ -119,7 +138,7 @@ class _ChatScreenState extends State<ChatScreen> {
         content: type == 'image' ? Image.memory(bytes, height: 280, fit: BoxFit.contain, semanticLabel: name) : Text(name),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('إرسال')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('إرسال')),
         ],
       ),
     );
@@ -209,7 +228,7 @@ class _ChatScreenState extends State<ChatScreen> {
         content: SingleChildScrollView(child: Text(picked.message)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('إرسال')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('إرسال')),
         ],
       ),
     );
@@ -224,7 +243,7 @@ class _ChatScreenState extends State<ChatScreen> {
         content: const Text('قد يصل للعميل طلب تقييم أو رسالة تلقائية حسب إعداداتكم.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('إغلاق المحادثة')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('إغلاق المحادثة')),
         ],
       ),
     );
@@ -265,8 +284,13 @@ class _ChatScreenState extends State<ChatScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                   child: Row(spacing: 6, children: [_tab('المحادثة', Icons.chat_bubble_outline, false), _tab('ملف العميل', Icons.person_outline, true)]),
                 ),
-                if (_busy) const LinearProgressIndicator(minHeight: 2),
-                Expanded(child: _customerFile ? CustomerFile(item: item, user: user, onStage: _busy ? null : () => _changeStage(item)) : _messages(item)),
+                // The bar lies over the content: in the column it would push the messages down and back.
+                Expanded(
+                  child: Stack(children: [
+                    Positioned.fill(child: _customerFile ? CustomerFile(item: item, user: user, onStage: _busy ? null : () => _changeStage(item)) : _messages(item)),
+                    if (_busy) const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator(minHeight: 2)),
+                  ]),
+                ),
                 if (!_customerFile) _composer(item, user),
               ]),
             ),
@@ -280,44 +304,48 @@ class _ChatScreenState extends State<ChatScreen> {
         : item.isAssigned
             ? ('مسندة', const Color(0xFFE3F6EC), const Color(0xFF0B7A43))
             : ('غير مسندة', Brand.warnBack, Brand.noteText);
+    // Enlarged text leaves no room for the name beside the controls: they get a line of their own.
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.2;
+    final assign = !user.isOwner
+        ? null
+        : Tooltip(
+          message: 'إسناد لموظف',
+          child: Outlined(
+            border: const Color(0xFFE3EAED),
+            radius: 14,
+            tap: (content) => InkWell(onTap: _busy ? null : () => _assign(item), child: content),
+            child: Row(children: [
+              Expanded(child: Text(item.isAssigned ? item.assignee : unassignedName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+              const Icon(Icons.keyboard_arrow_down, size: 18, color: Brand.muted),
+            ]),
+          ),
+          );
+    final finish = item.isClosed && !user.canReopen
+        ? null
+        : Outlined(
+            border: Brand.card,
+            tap: (content) => InkWell(onTap: _busy ? null : () => item.isClosed ? _reopen(item) : _close(item), child: content),
+            child: Text(item.isClosed ? 'فتح المحادثة' : 'إنهاء', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+          );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: Row(spacing: 8, children: [
-        IconButton.outlined(
-          tooltip: 'رجوع',
-          style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, fixedSize: const Size.square(44), side: const BorderSide(color: Brand.card)),
-          icon: const Icon(Icons.arrow_back, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
-            Text(item.customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.35, fontWeight: FontWeight.w900, color: Color(0xFF0F1F1C))),
-            Pill(label, back: back, color: color, size: 12, icon: item.isAssigned || item.isClosed ? Icons.check_circle_outline : null),
-          ]),
-        ),
-        if (user.isOwner)
-          SizedBox(
-            width: 112,
-            child: Tooltip(
-              message: 'إسناد لموظف',
-              child: InkWell(
-                onTap: _busy ? null : () => _assign(item),
-                child: Outlined(
-                  border: const Color(0xFFE3EAED),
-                  radius: 14,
-                  child: Row(children: [
-                    Expanded(child: Text(item.isAssigned ? item.assignee : unassignedName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
-                    const Icon(Icons.keyboard_arrow_down, size: 18, color: Brand.muted),
-                  ]),
-                ),
-              ),
-            ),
+      child: Column(spacing: 6, children: [
+        Row(spacing: 8, children: [
+          IconButton.outlined(
+            tooltip: 'رجوع',
+            style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, fixedSize: const Size.square(44), side: const BorderSide(color: Brand.card)),
+            icon: const Icon(Icons.arrow_back, size: 20),
+            onPressed: () => Navigator.pop(context),
           ),
-        if (!item.isClosed || user.canReopen)
-          InkWell(
-            onTap: _busy ? null : () => item.isClosed ? _reopen(item) : _close(item),
-            child: Outlined(border: Brand.card, child: Text(item.isClosed ? 'فتح المحادثة' : 'إنهاء', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900))),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
+              Text(item.customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.35, fontWeight: FontWeight.bold, color: Color(0xFF0F1F1C))),
+              Pill(label, back: back, color: color, size: 12, icon: item.isAssigned || item.isClosed ? Icons.check_circle_outline : null),
+            ]),
           ),
+          if (!large) ...[if (assign != null) SizedBox(width: 112, child: assign), ?finish],
+        ]),
+        if (large && (assign != null || finish != null)) Row(spacing: 8, children: [assign == null ? const Spacer() : Expanded(child: assign), ?finish]),
       ]),
     );
   }
@@ -339,7 +367,7 @@ class _ChatScreenState extends State<ChatScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
               Icon(icon, size: 20, color: color),
-              Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: color)),
+              Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
             ]),
           ),
         ),
@@ -348,7 +376,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _messages(Conversation item) {
-    final messages = item.messages;
+    final messages = item.withThread(_thread);
     return DecoratedBox(
       decoration: const BoxDecoration(
         color: Brand.chatPaper,
@@ -429,6 +457,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 style: const TextStyle(fontSize: 16, height: 1.6),
                 decoration: InputDecoration(
                   hintText: _note ? 'ملاحظة يراها فريقك فقط' : 'اكتب رسالتك هنا',
+                  fillColor: _note ? Brand.privateNote : Colors.white,
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
@@ -439,7 +468,7 @@ class _ChatScreenState extends State<ChatScreen> {
             IconButton.filled(
               tooltip: _note ? 'حفظ الملاحظة' : 'إرسال',
               style: IconButton.styleFrom(backgroundColor: Brand.send, foregroundColor: Colors.white, fixedSize: const Size.square(44)),
-              icon: const Icon(Icons.send, size: 20),
+              icon: Icon(_note ? Icons.check : Icons.send, size: 20),
               onPressed: _busy ? null : () => _send(item),
             ),
           ]),
@@ -485,13 +514,13 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _mode(String label, IconData icon, bool note) {
     final active = _note == note;
-    final color = active ? const Color(0xFF0F766E) : Brand.chatMeta;
+    final color = !active ? Brand.chatMeta : note ? Brand.noteText : const Color(0xFF0F766E);
     return Semantics(
       button: true,
       selected: active,
       child: Material(
-        // Red behind the note, so it is never mistaken for a reply to the customer.
-        color: active && note ? Brand.dangerBack : Colors.transparent,
+        // The note's own yellow, here and behind the text, so it is never mistaken for a reply to the customer.
+        color: active && note ? Brand.privateNote : Colors.transparent,
         shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -501,7 +530,7 @@ class _ChatScreenState extends State<ChatScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
               Icon(icon, size: 20, color: color, textDirection: TextDirection.ltr),
-              Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color)),
+              Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
             ]),
           ),
         ),
@@ -512,7 +541,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _windowNotice(Conversation item) {
     DateTime? last;
     Message? failed;
-    for (final message in item.messages) {
+    for (final message in item.withThread(_thread)) {
       if (message.direction == 'in') last = message.createdAt ?? last;
       if (message.isOut && message.deliveryStatus == 'failed') failed = message;
     }
@@ -538,7 +567,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 decoration: BoxDecoration(color: const Color(0xFFFFF1F2), border: Border.all(color: const Color(0xFFFECDD3)), borderRadius: BorderRadius.circular(12)),
                 child: Text(
                   'تعذر تسليم آخر رسالة: ${failed.deliveryError.isEmpty ? 'رفضت القناة الرسالة' : failed.deliveryError}.',
-                  style: const TextStyle(fontSize: 12, height: 1.7, fontWeight: FontWeight.w900, color: Brand.danger),
+                  style: const TextStyle(fontSize: 12, height: 1.7, fontWeight: FontWeight.bold, color: Brand.danger),
                 ),
               ),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -593,8 +622,8 @@ class _SystemLine extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         margin: const EdgeInsets.fromLTRB(19, 8, 19, 0),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(color: Brand.control, borderRadius: BorderRadius.circular(28)),
-        child: Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, height: 1.7, fontWeight: FontWeight.bold, color: Color(0xFF54503A), backgroundColor: Color(0xFFFFF5D6))),
+        decoration: BoxDecoration(color: const Color(0xFFFFF5D6), borderRadius: BorderRadius.circular(12), boxShadow: _paperShadow),
+        child: Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, height: 1.6, fontWeight: FontWeight.w500, color: Color(0xFF54503A))),
       );
 }
 
@@ -634,11 +663,11 @@ class CustomerFile extends StatelessWidget {
     Widget line(String label, String value, {VoidCallback? onTap}) => InkWell(
           onTap: onTap,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 46),
+            constraints: const BoxConstraints(minHeight: 52),
             decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.card))),
             child: Row(spacing: 12, children: [
-              Text(label, style: const TextStyle(fontSize: 13, color: Brand.controlText)),
-              Expanded(child: Text(value, textAlign: TextAlign.left, textDirection: onTap == null ? null : TextDirection.ltr, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900))),
+              Text(label, style: const TextStyle(fontSize: 15, color: Brand.controlText)),
+              Expanded(child: Text(value, textAlign: TextAlign.left, textDirection: onTap == null ? null : TextDirection.ltr, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold))),
               if (onTap != null) const Icon(Icons.copy, size: 16, color: Brand.muted, semanticLabel: 'نسخ'),
             ]),
           ),
@@ -650,7 +679,7 @@ class CustomerFile extends StatelessWidget {
           height: 56,
           alignment: Alignment.center,
           decoration: BoxDecoration(color: const Color(0xFFDCEFEC), borderRadius: BorderRadius.circular(14)),
-          child: ExcludeSemantics(child: Text(item.initial, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF0F5F5A)))),
+          child: ExcludeSemantics(child: Text(item.initial, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0F5F5A)))),
         ),
       ),
       const SizedBox(height: 10),
@@ -674,11 +703,10 @@ class CustomerFile extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 52),
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.card))),
               child: Row(spacing: 6, children: [
-                const Text('الحالة', style: TextStyle(fontSize: 13, color: Brand.controlText)),
-                const Spacer(),
-                Text(stageName(stageOf(item), user), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+                const Text('الحالة', style: TextStyle(fontSize: 15, color: Brand.controlText)),
+                Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: stagePill(stageOf(item), user, size: 13))),
                 const SizedBox(width: 4),
-                const Text('تغيير', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Brand.actionText)),
+                const Text('تغيير', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Brand.actionText)),
                 const Icon(Icons.keyboard_arrow_down, size: 18, color: Brand.actionText),
               ]),
             ),
@@ -721,9 +749,9 @@ class MessageBubble extends StatelessWidget {
     final body = IntrinsicWidth(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         if (message.isNote)
-          Text('ملاحظة خاصة${message.author.isEmpty ? '' : '، ${message.author}'}', style: const TextStyle(fontSize: 13, height: 1.6, fontWeight: FontWeight.w900, color: Brand.chatInk))
+          Text('ملاحظة خاصة${message.author.isEmpty ? '' : '، ${message.author}'}', style: const TextStyle(fontSize: 13, height: 1.6, fontWeight: FontWeight.bold, color: Brand.chatInk))
         else if (message.isOut && !grouped && message.author.isNotEmpty)
-          Text(message.author, style: const TextStyle(fontSize: 12.5, height: 1.3, fontWeight: FontWeight.w900, color: Brand.send)),
+          Text(message.author, style: const TextStyle(fontSize: 13, height: 1.3, fontWeight: FontWeight.bold, color: Brand.send)),
         if (message.replyText.isNotEmpty)
           Container(
             margin: const EdgeInsets.symmetric(vertical: 4),
@@ -736,7 +764,7 @@ class MessageBubble extends StatelessWidget {
         Align(
           alignment: AlignmentDirectional.centerEnd,
           child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-            Text(message.createdAt == null ? message.time : clock(message.createdAt!), style: const TextStyle(fontSize: 11, height: 1.6, color: Brand.chatMeta)),
+            Text(message.createdAt == null ? message.time : clock(message.createdAt!), style: const TextStyle(fontSize: 12, height: 1.6, color: Brand.chatMeta)),
             if (message.isOut && !failed && message.deliveryStatus.isNotEmpty)
               Icon(
                 message.deliveryStatus == 'sent' ? Icons.done : Icons.done_all,
@@ -747,7 +775,7 @@ class MessageBubble extends StatelessWidget {
           ]),
         ),
         if (failed) ...[
-          const Text('✗ فشل التسليم', style: TextStyle(fontSize: 12, height: 1.6, fontWeight: FontWeight.w900, color: Brand.chatInk)),
+          const Text('✗ فشل التسليم', style: TextStyle(fontSize: 12, height: 1.6, fontWeight: FontWeight.bold, color: Brand.chatInk)),
           if (message.deliveryError.isNotEmpty) Text(message.deliveryError, style: const TextStyle(fontSize: 12, color: Brand.danger)),
         ],
       ]),
@@ -812,7 +840,7 @@ class LinkedText extends StatelessWidget {
         return '';
       },
     );
-    return Text.rich(TextSpan(children: spans), style: const TextStyle(fontSize: 14.5, height: 1.65, color: Brand.chatInk));
+    return Text.rich(TextSpan(children: spans), style: const TextStyle(fontSize: 15, height: 1.65, color: Brand.chatInk));
   }
 }
 

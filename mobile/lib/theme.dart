@@ -38,11 +38,29 @@ abstract final class Brand {
   static const danger = Color(0xFFB91C1C);
 }
 
+const _font = 'Thmanyah Sans';
+
+/// Android's own page change and back gesture, shorter: conversations are opened and left all day.
+class _PageChange extends PredictiveBackPageTransitionsBuilder {
+  const _PageChange();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 280);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 200);
+}
+
 final linklyTheme = ThemeData(
-  fontFamily: 'Thmanyah Sans',
+  fontFamily: _font,
+  pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.android: _PageChange()}),
   scaffoldBackgroundColor: Brand.background,
   colorScheme: ColorScheme.fromSeed(seedColor: Brand.main, primary: Brand.main, onPrimary: Colors.white, surface: Colors.white, onSurface: Brand.ink, error: Brand.danger),
-  appBarTheme: const AppBarTheme(backgroundColor: Colors.white, foregroundColor: Brand.ink, surfaceTintColor: Colors.transparent),
+  appBarTheme: const AppBarTheme(
+    backgroundColor: Colors.white, foregroundColor: Brand.ink, surfaceTintColor: Colors.transparent,
+    titleTextStyle: TextStyle(fontFamily: _font, fontSize: 18, fontWeight: FontWeight.bold, color: Brand.ink),
+    shape: Border(bottom: BorderSide(color: Brand.line)),
+  ),
   inputDecorationTheme: InputDecorationTheme(
     filled: true,
     fillColor: Colors.white,
@@ -53,13 +71,29 @@ final linklyTheme = ThemeData(
   ),
   filledButtonTheme: FilledButtonThemeData(
     style: FilledButton.styleFrom(
+      backgroundColor: Brand.action,
       minimumSize: const Size(64, 48),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      textStyle: const TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 19, fontWeight: FontWeight.bold),
+      textStyle: const TextStyle(fontFamily: _font, fontSize: 16, fontWeight: FontWeight.bold),
     ),
   ),
-  dialogTheme: const DialogThemeData(backgroundColor: Colors.white, titleTextStyle: TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 20, fontWeight: FontWeight.bold, color: Brand.ink)),
-  textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: Brand.link)),
+  dialogTheme: DialogThemeData(backgroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)), titleTextStyle: const TextStyle(fontFamily: _font, fontSize: 20, fontWeight: FontWeight.bold, color: Brand.ink)),
+  textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: Brand.link, minimumSize: const Size(48, 48), textStyle: const TextStyle(fontFamily: _font, fontSize: 15, fontWeight: FontWeight.bold))),
+  bottomSheetTheme: const BottomSheetThemeData(backgroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20)))),
+  popupMenuTheme: PopupMenuThemeData(color: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+  floatingActionButtonTheme: const FloatingActionButtonThemeData(
+    backgroundColor: Brand.action, foregroundColor: Colors.white, elevation: 0,
+    extendedTextStyle: TextStyle(fontFamily: _font, fontSize: 15, fontWeight: FontWeight.bold),
+  ),
+  // The same pill as the conversations' filters.
+  chipTheme: ChipThemeData(
+    backgroundColor: Colors.white,
+    selectedColor: Brand.soft,
+    checkmarkColor: Brand.actionText,
+    shape: const StadiumBorder(),
+    side: WidgetStateBorderSide.resolveWith((states) => BorderSide(color: states.contains(WidgetState.selected) ? Brand.main : Brand.card)),
+    labelStyle: const TextStyle(fontFamily: _font, fontSize: 13, fontWeight: FontWeight.bold, color: Brand.ink),
+  ),
   snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: Brand.dark),
 );
 

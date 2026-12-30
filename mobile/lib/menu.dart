@@ -117,41 +117,62 @@ class SectionsDrawer extends StatelessWidget {
   void _open(BuildContext context, AppSection section) {
     final navigator = Navigator.of(context)..pop();
     if (section.view == current) return;
-    navigator.popUntil((route) => route.isFirst);
     final home = inbox.user.views.contains('inbox') ? 'inbox' : sectionsFor(inbox.user).first.$2.first.view;
-    if (section.view != home) navigator.push(MaterialPageRoute<void>(builder: (_) => pageFor(section, inbox)));
+    if (section.view == home) return navigator.popUntil((route) => route.isFirst);
+    navigator.pushAndRemoveUntil(_sectionRoute(pageFor(section, inbox)), (route) => route.isFirst);
   }
+
+  /// Sections are side by side, not one inside the other: the new one fades in over the closing menu, without sliding.
+  static Route<void> _sectionRoute(Widget page) => PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 200),
+        reverseTransitionDuration: const Duration(milliseconds: 150),
+        pageBuilder: (_, _, _) => page,
+        transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation.drive(CurveTween(curve: Curves.ease)), child: child),
+      );
 
   @override
   Widget build(BuildContext context) {
     final logout = context.getInheritedWidgetOfExactType<LogoutScope>()?.onLogout;
-    return Drawer(
-      backgroundColor: Colors.white,
-      child: SafeArea(
-        child: ListView(padding: const EdgeInsets.symmetric(vertical: 12), children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(inbox.user.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              Text(inbox.user.role, style: const TextStyle(fontSize: 13, color: Brand.muted)),
-            ]),
-          ),
-          for (final (label, sections) in sectionsFor(inbox.user)) ...[
-            Padding(padding: const EdgeInsets.fromLTRB(20, 14, 20, 4), child: Semantics(header: true, child: Text(label, style: const TextStyle(fontSize: 13, color: Brand.muted)))),
-            for (final section in sections)
-              ListTile(
-                minTileHeight: 48,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                leading: Icon(section.icon, size: 22),
-                title: Text(section.label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                selected: section.view == current,
-                selectedColor: Brand.actionText,
-                selectedTileColor: Brand.soft,
-                onTap: () => _open(context, section),
-              ),
-          ],
-          if (logout != null) ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: const Icon(Icons.logout, size: 22), title: const Text('تسجيل الخروج'), onTap: logout),
-        ]),
+    // It is built only while open. Android is not told that an open menu takes "back", so on the first
+    // page it would close the app; this tells it.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Scaffold.of(context).closeDrawer();
+      },
+      child: Drawer(
+        backgroundColor: Colors.white,
+        child: SafeArea(
+          child: ListView(padding: const EdgeInsets.symmetric(vertical: 12), children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Row(spacing: 12, children: [
+                ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.asset('assets/icon.png', width: 44, height: 44, semanticLabel: 'Linkly')),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(inbox.user.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    Text(inbox.user.role, style: const TextStyle(fontSize: 13, color: Brand.muted)),
+                  ]),
+                ),
+              ]),
+            ),
+            for (final (label, sections) in sectionsFor(inbox.user)) ...[
+              Padding(padding: const EdgeInsets.fromLTRB(20, 14, 20, 4), child: Semantics(header: true, child: Text(label, style: const TextStyle(fontSize: 13, color: Brand.muted)))),
+              for (final section in sections)
+                ListTile(
+                  minTileHeight: 48,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  leading: Icon(section.icon, size: 22),
+                  title: Text(section.label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                  selected: section.view == current,
+                  selectedColor: Brand.actionText,
+                  selectedTileColor: Brand.soft,
+                  onTap: () => _open(context, section),
+                ),
+            ],
+            if (logout != null) ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: const Icon(Icons.logout, size: 22), title: const Text('تسجيل الخروج'), onTap: logout),
+          ]),
+        ),
       ),
     );
   }

@@ -163,9 +163,9 @@ class Api {
   /// Changes whenever anything in the inbox does; far lighter than the inbox itself.
   Future<String> inboxVersion() async => (await _json('GET', '/api/conversations/version'))['version'] as String? ?? '';
 
-  /// Null when nothing changed since the last call.
+  /// Null when nothing changed since the last call. Each conversation brings only its latest messages ([recentMessages]).
   Future<List<Conversation>?> conversations() async {
-    final request = http.Request('GET', _uri('/api/conversations'));
+    final request = http.Request('GET', _uri('/api/conversations?recent=1'));
     if (_inboxEtag != null) request.headers['If-None-Match'] = _inboxEtag!;
     final response = await _send(request, timeout: const Duration(seconds: 60));
     if (response.statusCode == 304) return null;
@@ -173,6 +173,15 @@ class Api {
     _inboxEtag = response.headers['etag'];
     return list;
   }
+
+  /// Every message of one conversation.
+  Future<List<Message>> thread(String id) async => messagesFrom(await data('GET', _messages(id)));
+
+  /// Who wrote and when since [since], for the conversations whose period is longer than what the inbox brings.
+  Future<Map<String, List<Message>>> activity(DateTime since) async => {
+        for (final MapEntry(:key, :value) in (await data('GET', '/api/conversations/activity?since=${since.toUtc().toIso8601String()}') as Map<String, dynamic>).entries)
+          key: [for (final row in value as List) Message.fromJson({'id': '', 'direction': row[0], 'createdAt': row[1]})],
+      };
 
   /// Opens the customer's WhatsApp conversation, creating it when there is none, and answers with its id.
   Future<String> openByPhone(String phone, String name) async =>

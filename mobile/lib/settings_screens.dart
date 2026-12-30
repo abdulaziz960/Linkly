@@ -76,23 +76,19 @@ class _BrandingPageState extends State<BrandingPage> with PageWork {
                     CircleAvatar(radius: 11, backgroundColor: colorOf(textOf(_brand['color']))),
                     Text(textOf(_brand['color']), textDirection: TextDirection.ltr),
                   ]),
-                  Wrap(spacing: 4, children: [
-                    TextButton.icon(onPressed: busy ? null : _edit, icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('تعديل الاسم واللون')),
-                    TextButton.icon(
-                      onPressed: busy
+                  ActionRow([
+                    ('تعديل الاسم واللون', Icons.edit_outlined, busy ? null : _edit),
+                    (
+                      'تغيير الشعار',
+                      Icons.image_outlined,
+                      busy
                           ? null
                           : () => act(() async {
                                 final picture = await pickPicture();
                                 return picture == null ? null : _save({'logoDataUrl': picture});
                               }),
-                      icon: const Icon(Icons.image_outlined, size: 18),
-                      label: const Text('تغيير الشعار'),
                     ),
-                    TextButton.icon(
-                      onPressed: busy ? null : () => act(() => _save({'name': '', 'logoDataUrl': '', 'color': ''}), ask: 'يرجع الاسم والشعار واللون إلى Linkly. هل تريد المتابعة؟', button: 'استرجاع'),
-                      icon: const Icon(Icons.restart_alt, size: 18),
-                      label: const Text('استرجاع الافتراضي'),
-                    ),
+                    ('استرجاع الافتراضي', Icons.restart_alt, busy ? null : () => act(() => _save({'name': '', 'logoDataUrl': '', 'color': ''}), ask: 'يرجع الاسم والشعار واللون إلى Linkly. هل تريد المتابعة؟', button: 'استرجاع')),
                   ]),
                 ]),
               ),
@@ -207,14 +203,14 @@ class _AiPageState extends State<AiPage> with PageWork {
           if (_managed && !_hasKey) Text('الحد ${_settings['managedDailyLimit']} يوميًا و${_settings['managedMonthlyLimit']} شهريًا.', style: const TextStyle(color: Brand.muted)),
           if (_managed && !_hasKey && _settings['managedReplies'] == true) const Text('يردّ أيضًا على عملائك ضمن هذا الحد.', style: TextStyle(color: Brand.muted)),
           if (_managed && _settings['managedReady'] != true) const Text('لم تكتمل إعدادات خادم المساعد بعد. تواصل مع إدارة المنصة.', style: TextStyle(color: Brand.danger)),
-          Wrap(spacing: 4, children: [
-            TextButton.icon(onPressed: busy ? null : _editKey, icon: const Icon(Icons.key_outlined, size: 18), label: const Text('مفتاحك الخاص')),
-            TextButton.icon(onPressed: busy ? null : _editPrompt, icon: const Icon(Icons.edit_note, size: 18), label: const Text('تعليمات أسلوب الرد')),
+          ActionRow([
+            ('مفتاحك الخاص', Icons.key_outlined, busy ? null : _editKey),
+            ('تعليمات أسلوب الرد', Icons.edit_note, busy ? null : _editPrompt),
             if (_managed && _hasKey)
-              TextButton.icon(
-                onPressed: busy || _settings['managedReady'] != true ? null : () => act(() => _saveManaged(true), ask: 'سيُحذف مفتاح المزود المحفوظ وتنتقل إلى المساعد المُدار. متابعة؟', button: 'حذف المفتاح والانتقال'),
-                icon: const Icon(Icons.swap_horiz, size: 18),
-                label: const Text('استخدام مساعد Linkly'),
+              (
+                'استخدام مساعد Linkly',
+                Icons.swap_horiz,
+                busy || _settings['managedReady'] != true ? null : () => act(() => _saveManaged(true), ask: 'سيُحذف مفتاح المزود المحفوظ وتنتقل إلى المساعد المُدار. متابعة؟', button: 'حذف المفتاح والانتقال'),
               ),
           ]),
         ]),
@@ -301,8 +297,8 @@ class _DevelopersPageState extends State<DevelopersPage> with PageWork {
             SelectableText(secret, textDirection: TextDirection.ltr),
           ]),
           actions: [
-            TextButton(onPressed: () => copyText(context, secret), child: const Text('نسخ')),
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('تم')),
+            FilledButton(onPressed: () => copyText(context, secret), child: const Text('نسخ')),
           ],
         ),
       );
@@ -332,9 +328,9 @@ class _DevelopersPageState extends State<DevelopersPage> with PageWork {
   @override
   Widget build(BuildContext context) => SectionFrame(section: widget.section, inbox: widget.inbox, onRefresh: load, children: bodyOr(_sections));
 
-  Widget _title(String text) => Padding(padding: const EdgeInsets.fromLTRB(4, 14, 4, 2), child: Semantics(header: true, child: Text(text, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))));
+  Widget _title(String text) => Padding(padding: const EdgeInsets.fromLTRB(4, 14, 4, 2), child: Semantics(header: true, child: Text(text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))));
 
-  Widget _add(String label, VoidCallback run) => Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(onPressed: busy ? null : run, icon: const Icon(Icons.add, size: 18), label: Text(label)));
+  Widget _add(String label, VoidCallback run) => ActionRow([(label, Icons.add, busy ? null : run)]);
 
   List<Widget> _sections() {
     final api = widget.inbox.api;

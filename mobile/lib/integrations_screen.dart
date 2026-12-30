@@ -77,11 +77,9 @@ class _IntegrationsPageState extends State<IntegrationsPage> with PageWork {
           ('ربط المتجر', Icons.link, busy ? null : () => act(() => widget.inbox.api.raw('POST', '/api/salla/claim').then((_) => 'تم ربط متجر سلة بحسابك'), ask: 'ربط متجر ${textOf(_claim!['merchantName'])} بهذا الحساب؟', button: 'ربط المتجر')),
         ]),
       for (final id in _platforms)
-        InfoPanel(_platformNames[id]!, pills: [state(_receiving[id], 'يستقبل العملاء', 'غير متصل'), state(_feedback[id], 'الأحداث مفعّلة', 'الأحداث متوقفة')], about: 'استقبل عملاء نماذج الإعلانات، وأخبر المنصة أي المحادثات صارت مبيعات.', actions: [
-          if (_receiving[id] != null) ('إدارة', Icons.tune, () => _open(PlatformPage(platform: id, inbox: widget.inbox))),
-        ]),
+        InfoPanel(_platformNames[id]!, pills: [state(_receiving[id], 'يستقبل العملاء', 'غير متصل'), state(_feedback[id], 'الأحداث مفعّلة', 'الأحداث متوقفة')], about: 'استقبل عملاء نماذج الإعلانات، وأخبر المنصة أي المحادثات صارت مبيعات.', onTap: _receiving[id] == null ? null : () => _open(PlatformPage(platform: id, inbox: widget.inbox))),
       for (final id in linked.isEmpty ? _stores : linked)
-        InfoPanel('متجر ${_storeNames[id]}', pills: [state(_linked[id], 'متصل', 'غير متصل')], about: 'الطلبات والسلات المتروكة وإشعارات واتساب.', actions: [('إعدادات المتجر', Icons.tune, () => _open(StorePage(store: id, inbox: widget.inbox)))]),
+        InfoPanel('متجر ${_storeNames[id]}', pills: [state(_linked[id], 'متصل', 'غير متصل')], about: 'الطلبات والسلات المتروكة وإشعارات واتساب.', onTap: () => _open(StorePage(store: id, inbox: widget.inbox))),
       if (_platforms.isEmpty && _stores.isEmpty) const Empty('لا توجد تكاملات في باقتك.'),
     ];
   }

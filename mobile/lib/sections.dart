@@ -258,7 +258,7 @@ final recordSpecs = <String, RecordSpec>{
       if (row['role'] != 'مالك الحساب' && row['hasAccount'] == true && row['pendingActivation'] != true)
         RecordAction(
           row['disabled'] == true ? 'تفعيل الحساب' : 'تعطيل الحساب',
-          row['disabled'] == true ? Icons.lock_open : Icons.lock_outline,
+          row['disabled'] == true ? Icons.lock_open : Icons.block,
           (_, inbox) => _change(inbox, '/api/employees/${row['id']}', {for (final key in ['name', 'email', 'role', 'status', 'permissions']) key: row[key], 'disabled': row['disabled'] != true}),
           confirm: row['disabled'] == true ? 'تفعيل حساب «${row['name']}»؟' : 'تعطيل حساب «${row['name']}»؟ يخرج من كل أجهزته فورًا ولا يستطيع الدخول.',
           done: row['disabled'] == true ? 'فُعّل الحساب' : 'عُطّل الحساب',
@@ -446,7 +446,7 @@ class ConversationsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+        appBar: AppBar(title: Text(title)),
         backgroundColor: Colors.white,
         body: ListenableBuilder(
           listenable: inbox,

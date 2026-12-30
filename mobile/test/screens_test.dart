@@ -39,6 +39,9 @@ class FakeServer {
   List<String>? views;
   bool basicReports = false;
   bool offlineChanges = false;
+
+  /// The whole conversation, for one longer than what the inbox brings.
+  List<Map<String, Object?>> thread = const [];
   Duration sendTime = Duration.zero;
   Duration listTime = Duration.zero;
 
@@ -126,6 +129,8 @@ class FakeServer {
       ('GET', '/api/crm/leads/c1') => json({'ok': true, 'data': {'customer': {'name': 'أحمد القحطاني', 'phone': '0500000001', 'email': ''}, 'assignee': 'بدون موظف', 'project': 'مشروع النخيل', 'source': 'سناب شات', 'answers': [{'question': 'الميزانية', 'answer': 'نصف مليون'}], 'tags': ['عميل مميز'], 'timeline': [{'id': 'x', 'kind': 'stage', 'from': 'مهتم', 'to': 'جديد', 'at': ago(50), 'actor': 'سارة', 'text': ''}]}}),
       ('GET', '/api/conversations/version') => json({'version': 'v'}),
       ('GET', '/api/conversations') => json({'ok': true, 'data': rows}),
+      ('GET', final path) when path.endsWith('/messages') => json({'ok': true, 'data': thread}),
+      ('GET', '/api/conversations/activity') => json({'ok': true, 'data': <String, Object>{}}),
       ('GET', '/api/quick-replies') => json({'ok': true, 'data': [{'id': 'q1', 'shortcut': '/شحن', 'text': 'يوصلك الطلب خلال يومين'}, {'id': 'q2', 'shortcut': '/شكرا', 'text': 'شكرًا لتواصلك معنا'}]}),
       ('POST', '/api/conversations') => json({'ok': true, 'data': {'id': 'c2'}}),
       ('POST', final path) when path.endsWith('/messages') => sendStatus == 200 ? json({'ok': true, 'data': <String, Object>{}}) : json({'error': 'تعذر الإرسال الآن'}, sendStatus),
@@ -288,6 +293,12 @@ void main() {
     expect(server.lastBody('PUT', '/api/conversations/c1/lead-status'), {'status': 'مهتم'});
     await tester.enterText(find.byType(TextField), 'يبي يتواصل بعد الراتب');
     await tester.pump();
+    // Going back does not throw the note away without asking.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(find.text('يبي يتواصل بعد الراتب'), findsOneWidget);
     await shot(tester, '20-stage-note');
     await tester.tap(find.text('حفظ الملاحظة'));
     await settle(tester);
@@ -308,6 +319,24 @@ void main() {
     await settle(tester);
     expect(server.lastBody('POST', '/api/conversations/c1/messages'), {'direction': 'out', 'text': 'طلبك في الطريق'});
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    await stop(tester);
+  });
+
+  testWidgets('a long conversation shows the messages older than the inbox brings', (tester) async {
+    final server = FakeServer();
+    server.thread = [for (var number = 0; number < 60; number++) message('t$number', 'in', number == 0 ? 'أول رسالة' : 'رسالة رقم $number', 600 - number)];
+    server.rows[0]['messages'] = server.thread.sublist(10);
+    await start(tester, server);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    expect(find.text('رسالة رقم 59'), findsOneWidget);
+    expect(server.sent.where((request) => request.method == 'GET' && request.url.path == '/api/conversations/c1/messages'), hasLength(1));
+    final list = find.byType(Scrollable).evaluate().map((element) => (element as StatefulElement).state as ScrollableState).firstWhere((state) => state.position.axisDirection == AxisDirection.up);
+    for (var step = 0; step < 40 && find.text('أول رسالة').evaluate().isEmpty; step++) {
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await tester.pump();
+    }
+    expect(find.text('أول رسالة'), findsOneWidget);
     await stop(tester);
   });
 
@@ -345,6 +374,7 @@ void main() {
     await start(tester, server);
     await tester.tap(find.byTooltip('فتح القائمة'));
     await settle(tester);
+    await shot(tester, '12-drawer');
     final names = tester.widgetList<ListTile>(find.descendant(of: find.byType(Drawer), matching: find.byType(ListTile))).map((tile) => (tile.title! as Text).data);
     expect(names, ['المحادثات', 'الوسوم']);
     await stop(tester);
@@ -360,7 +390,7 @@ void main() {
   testWidgets('someone without the conversations starts at their own section and can sign out', (tester) async {
     await start(tester, FakeServer()..views = ['contacts']);
     expect(find.text('reem.style'), findsOneWidget);
-    expect(find.text('فتح المحادثة'), findsNothing);
+    expect(find.byTooltip('فتح المحادثة'), findsNothing);
     await tester.tap(find.byTooltip('فتح القائمة'));
     await settle(tester);
     await tester.tap(find.text('تسجيل الخروج'));
@@ -374,7 +404,7 @@ void main() {
     await start(tester, server);
     await openSection(tester, 'العملاء');
     await shot(tester, '13-contacts');
-    expect(find.text('تعديل'), findsOneWidget, reason: 'an Instagram customer has no phone number to edit');
+    expect(find.byIcon(Icons.chevron_right), findsOneWidget, reason: 'an Instagram customer has no phone number to edit');
     await tester.enterText(find.byType(TextField), 'reem');
     await settle(tester);
     expect(find.text('أحمد القحطاني'), findsNothing);
@@ -395,7 +425,7 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await settle(tester);
 
-    await tester.tap(find.text('فتح المحادثة').first);
+    await tester.tap(find.byTooltip('فتح المحادثة').first);
     await settle(tester);
     expect(find.text('وين وصل طلبي؟'), findsWidgets);
     await stop(tester);
@@ -406,7 +436,10 @@ void main() {
     await start(tester, server);
     await openSection(tester, 'الموظفين والصلاحيات');
     await shot(tester, '14-employees');
-    expect(find.text('تعديل'), findsOneWidget, reason: 'the owner is not edited here');
+    await tester.tap(find.byTooltip('خيارات')); // One only: the owner is not edited here.
+    await tester.pumpAndSettle();
+    expect(find.text('تعطيل الحساب'), findsOneWidget);
+    await shot(tester, '14-employees-menu');
     await tester.tap(find.text('تعديل'));
     await settle(tester);
     await shot(tester, '15-employee-form');
@@ -428,7 +461,7 @@ void main() {
     await settle(tester);
     expect(find.textContaining('نصف مليون'), findsOneWidget);
     await shot(tester, '17-lead');
-    await tester.tap(find.text('تغيير المرحلة'));
+    await tester.tap(find.text('تغيير الحالة'));
     await settle(tester);
     await tester.tap(find.widgetWithText(ListTile, 'تم البيع'));
     await settle(tester);
@@ -569,7 +602,7 @@ void main() {
     expect(server.sent.where((request) => request.method == 'PATCH').length, before);
     await tester.tap(find.text('فصل القناة'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'فصل القناة').last);
+    await tester.tap(find.widgetWithText(FilledButton, 'فصل القناة'));
     await settle(tester);
     final body = server.lastBody('PATCH', '/api/settings/integration');
     expect(body, containsPair('reset', true));
@@ -582,7 +615,7 @@ void main() {
     await start(tester, server);
     await openSection(tester, 'التكاملات');
     await shot(tester, '25-integrations');
-    await tester.tap(find.text('إدارة').first);
+    await tester.tap(find.text('ميتا (فيسبوك وإنستغرام)'));
     await settle(tester);
     await shot(tester, '26-meta');
     await tester.tap(find.text('الإعدادات'));
@@ -602,9 +635,9 @@ void main() {
     final server = FakeServer()..views = everything;
     await start(tester, server);
     await openSection(tester, 'التكاملات');
-    await reach(tester, find.text('إعدادات المتجر'));
+    await reach(tester, find.text('متجر سلة'));
     expect(find.text('متجر زد'), findsNothing);
-    await tester.tap(find.text('إعدادات المتجر'));
+    await tester.tap(find.text('متجر سلة'));
     await settle(tester);
     expect(find.text('إشعار «تم الشحن / جاري التوصيل»'), findsOneWidget);
     await shot(tester, '28-store');
@@ -667,6 +700,105 @@ void main() {
     await settle(tester);
     expect(server.lastBody('POST', '/api/conversations/c1/messages')['text'], 'الأولى');
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'الثانية');
+    await stop(tester);
+  });
+
+  testWidgets('the white controls show a press on their own surface', (tester) async {
+    await start(tester, FakeServer()..views = everything);
+    void expectSurface(Finder content) {
+      final surface = tester.widget<Material>(find.ancestor(of: content, matching: find.byType(Material)).first);
+      expect(surface.color, Colors.white);
+      expect(surface.shape, isA<RoundedRectangleBorder>());
+    }
+
+    expectSurface(find.byIcon(Icons.menu));
+    expectSurface(find.text('حسابي'));
+    expectSurface(find.descendant(of: find.byTooltip('عرض بقية الحالات'), matching: find.byIcon(Icons.keyboard_arrow_down)));
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    expectSurface(find.text('إنهاء'));
+    expectSurface(find.descendant(of: find.byTooltip('إسناد لموظف'), matching: find.text('بدون موظف')));
+    await stop(tester);
+  });
+
+  testWidgets('back closes the open menu instead of leaving the app', (tester) async {
+    // What the app tells Android: whether it takes the next "back" itself, or Android closes it.
+    bool? takesBack;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemNavigator.setFrameworkHandlesBack') takesBack = call.arguments as bool;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    // The conversations, and the first section of someone who may not open them.
+    for (final views in [everything, ['contacts']]) {
+      await start(tester, FakeServer()..views = views);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.tap(find.byTooltip('فتح القائمة'));
+      await settle(tester);
+      expect(takesBack, isTrue);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(Drawer), findsNothing);
+      expect(takesBack, isFalse, reason: 'the next one leaves the app');
+      await stop(tester);
+    }
+  });
+
+  testWidgets('changing section is one short fade', (tester) async {
+    await start(tester, FakeServer()..views = everything);
+    await openSection(tester, 'العملاء');
+    await tester.tap(find.byTooltip('فتح القائمة'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'الوسوم'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final titles = find.descendant(of: find.byType(AppBar), matching: find.text('الوسوم'));
+    final during = tester.getCenter(titles);
+    expect(find.descendant(of: find.byType(Scaffold), matching: find.text('إضافة وسم')), findsOneWidget, reason: 'the add button fades with its page, not above the menu');
+    await tester.pump(const Duration(milliseconds: 110));
+    await tester.pump();
+    expect(tester.getCenter(titles), during, reason: 'it must not slide');
+    expect(find.descendant(of: find.byType(AppBar), matching: find.text('العملاء'), skipOffstage: false), findsNothing);
+    // Back still leads to the conversations.
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
+    await tester.pump();
+    expect(find.text('أحمد القحطاني'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('a page opens in under 300 ms', (tester) async {
+    await start(tester, FakeServer());
+    await tester.tap(find.text('أحمد القحطاني'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 299));
+    await tester.pump();
+    expect(find.text('المحادثات'), findsNothing);
+    await tester.tap(find.byTooltip('رجوع'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 219));
+    await tester.pump();
+    expect(find.byTooltip('رجوع'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('the messages stay in place while a reply is being sent', (tester) async {
+    final server = FakeServer()..sendTime = const Duration(milliseconds: 200);
+    await start(tester, server);
+    // A short conversation starts at the top, where the bar appears.
+    await tester.tap(find.text('ريم الشهري'));
+    await settle(tester);
+    final before = tester.getTopLeft(find.text('عندكم توصيل اليوم؟'));
+    await tester.enterText(find.byType(TextField), 'نعم');
+    await tester.runAsync(() async {
+      await tester.tap(find.byTooltip('إرسال'));
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(tester.getTopLeft(find.text('عندكم توصيل اليوم؟')), before);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    });
+    await settle(tester);
     await stop(tester);
   });
 
@@ -756,6 +888,19 @@ void main() {
     await settle(tester);
     expect(tester.takeException(), isNull);
     await shot(tester, '5-large-text');
+    await tester.tap(find.text('ملف العميل'));
+    await settle(tester);
+    await tester.ensureVisible(find.text('تغيير'));
+    await tester.tap(find.text('تغيير'));
+    await settle(tester);
+    await shot(tester, '21-large-stages');
+    await tester.tap(find.widgetWithText(ListTile, 'مهتم'));
+    await settle(tester);
+    // With the keyboard open.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 840);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await shot(tester, '22-large-note');
     await stop(tester);
   });
 }

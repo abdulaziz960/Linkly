@@ -109,6 +109,11 @@ class Message {
 /// Who sent an outbound message that no one on the team wrote (the dashboard's lib/reply-status.ts).
 const _automaticAuthors = {'الرد الآلي', 'رد آلي - خارج أوقات الدوام', 'الأتمتة', 'نظام', 'نظام التقييم', 'Linkly', 'Google Business'};
 
+/// At least this many of a conversation's latest messages come with the inbox (lib/conversation-window.ts).
+const recentMessages = 50;
+
+List<Message> messagesFrom(Object? rows) => [for (final row in rows as List? ?? const []) Message.fromJson(row as Map<String, dynamic>)];
+
 enum Priority { normal, high, urgent }
 
 class Conversation {
@@ -132,7 +137,7 @@ class Conversation {
         ratingEmployee = json['ratingEmployee'] as String? ?? '',
         unread = (json['unread'] as num?)?.toInt() ?? 0,
         windowExpired = json['windowExpired'] == true,
-        messages = [for (final row in json['messages'] as List? ?? const []) Message.fromJson(row as Map<String, dynamic>)];
+        messages = messagesFrom(json['messages']);
 
   final String id;
   final String channel;
@@ -156,6 +161,12 @@ class Conversation {
   int unread;
   final bool windowExpired;
   final List<Message> messages;
+
+  /// The whole [thread], once loaded, before the latest messages the inbox keeps fresh.
+  List<Message> withThread(List<Message> thread) {
+    final recent = {for (final message in messages) message.id};
+    return [...thread.takeWhile((message) => !recent.contains(message.id)), ...messages];
+  }
 
   /// How long the customer has waited since their last message, or null when no one on the team owes them an answer.
   Duration? waitedFor(DateTime now) {
