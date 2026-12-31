@@ -404,6 +404,12 @@ async function applyPricingTierRestructure() {
   }
 }
 
+// WhatsApp receipts look a recipient up by message id, inbound messages by tenant and phone. Also in prisma/migrations.
+const campaignRecipientIndexes = [
+  ["campaign_recipients_message_id_idx", "message_id"],
+  ["campaign_recipients_tenant_id_phone_idx", "tenant_id, phone"]
+];
+
 async function runRequiredProductionMigrations() {
   if (!isPostgresDatabase) return;
 
@@ -761,6 +767,17 @@ async function runRequiredProductionMigrations() {
   await prisma.$executeRawUnsafe(
     `CREATE INDEX IF NOT EXISTS campaign_recipients_tracking_code_idx ON campaign_recipients(tracking_code)`
   );
+  for (const [name, columns] of campaignRecipientIndexes) {
+    // Looked up first: CREATE INDEX IF NOT EXISTS waits for open writes even when the index is there. New writes queue behind that
+    // wait, hence the short timeout. Never fatal: without the index the app is only slower.
+    try {
+      await prisma.$executeRawUnsafe(
+        `DO $$ BEGIN IF to_regclass('${name}') IS NULL THEN SET LOCAL lock_timeout = '3s'; CREATE INDEX IF NOT EXISTS ${name} ON campaign_recipients(${columns}); END IF; END $$`
+      );
+    } catch (error) {
+      console.error(`[schema] ${name} was not built; the next start retries it`, error);
+    }
+  }
   await prisma.$executeRawUnsafe(
     `ALTER TABLE plans ADD COLUMN IF NOT EXISTS ai_daily_limit INTEGER NOT NULL DEFAULT 0`
   );
@@ -1982,6 +1999,9 @@ async function runSchemaMigrations() {
   await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS campaign_balance_entries_campaign_id_idx ON campaign_balance_entries(campaign_id)`);
   await backfillCampaignBalanceEntries();
   await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS campaign_recipients_tracking_code_idx ON campaign_recipients(tracking_code)`);
+  for (const [name, columns] of campaignRecipientIndexes) {
+    await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS ${name} ON campaign_recipients(${columns})`);
+  }
   await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS campaign_balances (
     tenant_id TEXT PRIMARY KEY,
     balance INTEGER NOT NULL DEFAULT 0,
