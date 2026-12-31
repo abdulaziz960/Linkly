@@ -1,7 +1,7 @@
 "use client";
 
 import { notify } from "../../../lib/ui-dialogs";
-import type { WorkspaceAssignee } from "../../../lib/workspaces/types";
+import type { WorkspaceAssignee, WorkspaceState } from "../../../lib/workspaces/types";
 import { useWorkspaces } from "../workspaces/WorkspacesContext";
 import { useDataLoading } from "../data-loading-context";
 import { EmptyState, SkeletonLines } from "../components/StateBlocks";
@@ -14,7 +14,7 @@ import { usePlanAccess } from "../plan-access-context";
 import { JumpToLatest, MessageTicks, PendingAttachmentBar, RecordingBar, useAutoGrow, useChatScroll, type ActiveRecording } from "../components/chat-experience";
 import { byLongestWaiting, holdAttachment, isGroupedMessage, releaseAttachment, restoreFailedText, setAttachmentSending, setAttachmentUploaded, settleAttachment, waitingSince, type ConversationDrafts, type HeldAttachments } from "../../../lib/chat-ui";
 import { chatAttachmentTooLargeMessage, isChatAttachmentTooLarge } from "../../../lib/chat-attachment-limits";
-import { ChangeEvent, CSSProperties, Dispatch, Fragment, FormEvent, SetStateAction, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, CSSProperties, Dispatch, Fragment, FormEvent, memo, RefObject, SetStateAction, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { messageDayLabel, riyadhDayKey } from "../../../lib/time";
 import FilterButton from "../components/FilterButton";
@@ -206,6 +206,18 @@ function getConversationLastTime(conversation: Conversation) {
   return conversation.lastMessageTime || conversation.messages.at(-1)?.time || "";
 }
 
+// Built once: creating a formatter costs far more than using it, and every card in the list needs several.
+function buildListFormats(locale: string) {
+  const riyadh = { timeZone: "Asia/Riyadh", numberingSystem: "latn", calendar: "gregory" };
+  return {
+    time: new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", ...riyadh }),
+    day: new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", ...riyadh }),
+    exact: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", ...riyadh }),
+    relative: new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "long" })
+  };
+}
+const listFormats = { ar: buildListFormats("ar-SA-u-nu-latn"), en: buildListFormats("en-US") };
+
 function getRelativeConversationTime(isoDate: string | undefined, language: "ar" | "en") {
   if (!isoDate) return "";
 
@@ -216,31 +228,17 @@ function getRelativeConversationTime(isoDate: string | undefined, language: "ar"
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const targetDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const diffDays = Math.round((today - targetDay) / 86400000);
-  const locale = language === "en" ? "en-US" : "ar-SA-u-nu-latn";
+  const formats = listFormats[language];
 
-  if (diffDays === 0) {
-    return new Intl.DateTimeFormat(locale, {
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: "Asia/Riyadh",
-      numberingSystem: "latn",
-      calendar: "gregory"
-    }).format(date);
-  }
+  if (diffDays === 0) return formats.time.format(date);
   if (diffDays > 0 && diffDays < 365) {
-    const relativeFormatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "long" });
+    const relativeFormatter = formats.relative;
     if (diffDays < 7) return relativeFormatter.format(-diffDays, "day");
     if (diffDays < 30) return relativeFormatter.format(-Math.floor(diffDays / 7), "week");
     return relativeFormatter.format(-Math.floor(diffDays / 30), "month");
   }
 
-  return new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    timeZone: "Asia/Riyadh",
-    numberingSystem: "latn",
-    calendar: "gregory"
-  }).format(date);
+  return formats.day.format(date);
 }
 
 function getConversationTimeLabel(isoDate: string | undefined, fallbackTime: string, language: "ar" | "en") {
@@ -326,6 +324,117 @@ function formatEmailContent(text: string) {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+type ConversationCardProps = {
+  conversation: Conversation;
+  active: boolean;
+  picked: boolean;
+  selecting: boolean;
+  canPick: boolean;
+  canDismiss: boolean;
+  /** A file or recording waiting to be sent, and typed text not sent yet; never given for the open conversation. */
+  held?: HeldAttachments<MessageAttachment>[string];
+  draft: string;
+  tabsMode: InboxViewProps["tabsMode"];
+  currentUserName: string;
+  workspace: WorkspaceState | null;
+  /** Not read: its new value each minute redraws the card, so the waiting and last-message times move on. */
+  minute: number;
+  /** A ref, so the card always calls the latest handlers without being redrawn for them. */
+  handlers: RefObject<{ open: (conversationId: string) => void; dismiss: (conversationId: string) => void } | null>;
+  onOpenMenu: (menu: { conversationId: string; x: number; y: number }) => void;
+  onSelect: Dispatch<SetStateAction<string[]>>;
+};
+
+/** One conversation in the list. Memoised: typing a message redraws the inbox on every key, and none of the cards change. */
+const ConversationCard = memo(function ConversationCard({ conversation, active, picked, selecting, canPick, canDismiss, held, draft, tabsMode, currentUserName, workspace, handlers, onOpenMenu, onSelect }: ConversationCardProps) {
+  const { t, language } = useLanguage();
+  const priority = getConversationPriority(conversation);
+  const safePreview = isDeletedMessageText(conversation.lastMessage) ? t("تم حذف هذه الرسالة", "This message was deleted") : getSafeConversationPreview(localizeCommentText(conversation.channel, conversation.lastMessage, language), t);
+  // Distinguishes an employee/bot reply from the customer's own
+  // message in the list preview, matching the convention of
+  // showing "You: ..." for the side that sent the last message.
+  const previewWithDirection = conversation.lastMessageDirection === "out" ? `${t("أنت", "You")}: ${safePreview}` : safePreview;
+  const timeSource = conversation.lastMessageAt || conversation.lastActivityAt;
+  const exactDate = timeSource ? new Date(timeSource) : null;
+  const exactTime = exactDate && !Number.isNaN(exactDate.getTime()) ? listFormats[language].exact.format(exactDate) : "";
+  const lastTimeLabel = getConversationTimeLabel(timeSource, getConversationLastTime(conversation), language);
+  const waitBadge = getWaitBadge(conversation, language);
+  return (
+  <div className={`conversation-row ${picked ? "picked" : ""}`}>
+  <button
+    className={`conversation-card channel-${conversation.channel || "whatsapp"} priority-${priority} ${conversation.unread ? "unread" : "read"} ${active ? "active" : ""} ${selecting && picked ? "picked" : ""}`}
+    type="button"
+    aria-current={!selecting && active ? "true" : undefined}
+    aria-label={`${conversation.customer}، ${getChannelLabel(conversation, language)}، ${statusLabel(conversation.status, language)}${conversation.unread ? `، ${conversation.unread} ${t("غير مقروء", "unread")}` : ""}`}
+    onContextMenu={(event) => {
+      event.preventDefault();
+      onOpenMenu({
+        conversationId: conversation.id,
+        x: Math.max(12, Math.min(event.clientX, window.innerWidth - 252)),
+        y: Math.max(12, Math.min(event.clientY, window.innerHeight - 360))
+      });
+    }}
+    onClick={() => {
+      if (selecting) {
+        onSelect((current) => (current.includes(conversation.id) ? current.filter((id) => id !== conversation.id) : [...current, conversation.id]));
+        return;
+      }
+      handlers.current?.open(conversation.id);
+    }}
+  >
+    <span className="avatar-wrap">
+      <span className="avatar">{conversation.initial}</span>
+      <em className={`channel-dot ${conversation.channel || "whatsapp"}`} title={getChannelLabel(conversation, language)}><ChannelDotIcon id={conversation.channel || "whatsapp"} /></em>
+    </span>
+    <span className="conversation-copy">
+      <span className="conversation-card-title"><b>{conversation.customer}</b></span>
+      {held ? (
+        <small className="conversation-draft"><em>{t("مرفق لم يُرسل:", "Unsent attachment:")}</em> <bdi>{held.attachment.type === "audio" ? t("تسجيل صوتي", "Voice recording") : held.attachment.name}</bdi></small>
+      ) : draft.trim() ? (
+        <small className="conversation-draft" title={draft}><em>{t("مسودة:", "Draft:")}</em> {draft}</small>
+      ) : <small title={previewWithDirection}>{previewWithDirection}</small>}
+      {(() => {
+        // Your own name on your own conversations says nothing; a colleague's name does.
+        const assignedTo = tabsMode !== "employee" && conversation.assignee && conversation.assignee !== "بدون موظف" && conversation.assignee !== currentUserName ? conversation.assignee : "";
+        // Multi-project accounts: the project (in the combined view) and the platform the customer came from.
+        const projectChip = workspace?.scope === "all" && conversation.projectName ? <em className="project-chip" style={{ background: conversation.projectColor || "#178a82" }}>{conversation.projectName}</em> : null;
+        const platformChip = workspace ? <em className="platform-chip">{conversation.adPlatform && conversation.adPlatform !== "unknown" ? ({ meta: "Meta", tiktok: "TikTok", snapchat: "Snapchat", google: "Google" } as Record<string, string>)[conversation.adPlatform] : getChannelLabel(conversation, language)}</em> : null;
+        return conversation.tags.length || priority !== "normal" || assignedTo || projectChip ? <span className="conversation-card-foot">{projectChip}{platformChip}{assignedTo ? <em className="assignee-chip" title={t("المسند إليه", "Assigned to")}>{assignedTo}</em> : null}{priority !== "normal" ? <em className={`priority-pill ${priority}`}>{priority === "urgent" ? t("عاجلة", "Urgent") : t("مرتفعة", "High")}</em> : null}{conversation.tags.slice(0, 2).map((tag) => <em key={tag} className="tag-chip">{tag}</em>)}</span> : null;
+      })()}
+    </span>
+    <span className="conversation-meta">
+      {conversation.unread ? <strong>{conversation.unread}</strong> : null}
+      {waitBadge ? (
+        <span className={`wait-badge tier-${waitBadge.tier}`} title={waitBadge.ariaLabel} aria-label={waitBadge.ariaLabel}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 7v5l3 3M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
+          {waitBadge.label}
+        </span>
+      ) : null}
+      {!waitBadge && lastTimeLabel ? (
+        <time className="conversation-last-time" dateTime={exactTime ? exactDate?.toISOString() : undefined} title={exactTime ? `${t("آخر رسالة", "Last message")}: ${exactTime}` : t("وقت آخر رسالة", "Last message time")}>
+          {lastTimeLabel}
+        </time>
+      ) : null}
+    </span>
+  </button>
+    {canDismiss ? (
+      <button type="button" className="dismiss-escalation" aria-label={t(`إزالة ${conversation.customer} من التصعيد`, `Remove ${conversation.customer} from the escalated list`)} onClick={() => handlers.current?.dismiss(conversation.id)}>
+        {t("إزالة من التصعيد", "Remove from escalated")}
+      </button>
+    ) : null}
+    {canPick ? (
+      <input
+        className="pick-check"
+        type="checkbox"
+        checked={picked}
+        aria-label={t(`تحديد ${conversation.customer}`, `Select ${conversation.customer}`)}
+        onChange={() => onSelect((current) => (current.includes(conversation.id) ? current.filter((id) => id !== conversation.id) : [...current, conversation.id]))}
+      />
+    ) : null}
+  </div>
+  );
+});
 
 export default function InboxView({
   activeConversation,
@@ -635,8 +744,15 @@ export default function InboxView({
     });
   }, [assigneeFilter, dateFilter, filterReferenceTime, priorityFilter, sortMode, tagFilter, visibleConversations]);
   const pagedConversations = displayedConversations.slice(0, listLimit);
-  const waitingConversations = displayedConversations.filter((conversation) => waitingSince(conversation)).sort((a, b) => waitingSince(a) - waitingSince(b));
+  const waitingConversations = useMemo(() => displayedConversations.filter((conversation) => waitingSince(conversation)).sort((a, b) => waitingSince(a) - waitingSince(b)), [displayedConversations]);
   const longestWaiting = waitingConversations[0];
+  const cardHandlers = useRef<ConversationCardProps["handlers"]["current"]>(null);
+  useLayoutEffect(() => {
+    cardHandlers.current = {
+      open: (conversationId) => { onChangeSelectedConversation(conversationId); onChangeChatPanel("chat"); onSetMobileChatOpen(true); },
+      dismiss: (conversationId) => { void onDismissEscalation?.([conversationId]); }
+    };
+  });
 
   useEffect(() => {
     const timer = window.setInterval(() => setFilterReferenceTime(Date.now()), 60000);
@@ -1405,92 +1521,26 @@ export default function InboxView({
         ) : null}
         <div className={`conversation-list ${onBulkAction && canChangeAssignee ? "has-pick" : ""}`} aria-live="polite">
           {pagedConversations.map((conversation) => {
-            const priority = getConversationPriority(conversation);
-            const safePreview = isDeletedMessageText(conversation.lastMessage) ? t("تم حذف هذه الرسالة", "This message was deleted") : getSafeConversationPreview(localizeCommentText(conversation.channel, conversation.lastMessage, language), t);
-            // Distinguishes an employee/bot reply from the customer's own
-            // message in the list preview, matching the convention of
-            // showing "You: ..." for the side that sent the last message.
-            const previewWithDirection = conversation.lastMessageDirection === "out" ? `${t("أنت", "You")}: ${safePreview}` : safePreview;
-            const timeSource = conversation.lastMessageAt || conversation.lastActivityAt;
-            const exactDate = timeSource ? new Date(timeSource) : null;
-            const exactTime = exactDate && !Number.isNaN(exactDate.getTime()) ? new Intl.DateTimeFormat(language === "en" ? "en-US" : "ar-SA-u-nu-latn", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh", numberingSystem: "latn", calendar: "gregory" }).format(exactDate) : "";
-            const lastTimeLabel = getConversationTimeLabel(timeSource, getConversationLastTime(conversation), language);
-            const waitBadge = getWaitBadge(conversation, language);
+            const active = conversation.id === activeConversation.id;
             return (
-            <div className={`conversation-row ${selectedIds.includes(conversation.id) ? "picked" : ""}`} key={conversation.id}>
-            <button
-              className={`conversation-card channel-${conversation.channel || "whatsapp"} priority-${priority} ${conversation.unread ? "unread" : "read"} ${activeConversation.id === conversation.id ? "active" : ""} ${selecting && selectedIds.includes(conversation.id) ? "picked" : ""}`}
-              type="button"
-              aria-current={!selecting && activeConversation.id === conversation.id ? "true" : undefined}
-              aria-label={`${conversation.customer}، ${getChannelLabel(conversation, language)}، ${statusLabel(conversation.status, language)}${conversation.unread ? `، ${conversation.unread} ${t("غير مقروء", "unread")}` : ""}`}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                setConversationMenu({
-                  conversationId: conversation.id,
-                  x: Math.max(12, Math.min(event.clientX, window.innerWidth - 252)),
-                  y: Math.max(12, Math.min(event.clientY, window.innerHeight - 360))
-                });
-              }}
-              onClick={() => {
-                if (selecting) {
-                  setSelectedIds((current) => (current.includes(conversation.id) ? current.filter((id) => id !== conversation.id) : [...current, conversation.id]));
-                  return;
-                }
-                onChangeSelectedConversation(conversation.id);
-                onChangeChatPanel("chat");
-                onSetMobileChatOpen(true);
-              }}
-            >
-              <span className="avatar-wrap">
-                <span className="avatar">{conversation.initial}</span>
-                <em className={`channel-dot ${conversation.channel || "whatsapp"}`} title={getChannelLabel(conversation, language)}><ChannelDotIcon id={conversation.channel || "whatsapp"} /></em>
-              </span>
-              <span className="conversation-copy">
-                <span className="conversation-card-title"><b>{conversation.customer}</b></span>
-                {conversation.id !== activeConversation.id && heldAttachments[conversation.id] ? (
-                  <small className="conversation-draft"><em>{t("مرفق لم يُرسل:", "Unsent attachment:")}</em> <bdi>{heldAttachments[conversation.id].attachment.type === "audio" ? t("تسجيل صوتي", "Voice recording") : heldAttachments[conversation.id].attachment.name}</bdi></small>
-                ) : conversation.id !== activeConversation.id && drafts?.[conversation.id]?.text.trim() ? (
-                  <small className="conversation-draft" title={drafts[conversation.id].text}><em>{t("مسودة:", "Draft:")}</em> {drafts[conversation.id].text}</small>
-                ) : <small title={previewWithDirection}>{previewWithDirection}</small>}
-                {(() => {
-                  // Your own name on your own conversations says nothing; a colleague's name does.
-                  const assignedTo = tabsMode !== "employee" && conversation.assignee && conversation.assignee !== "بدون موظف" && conversation.assignee !== currentUserName ? conversation.assignee : "";
-                  // Multi-project accounts: the project (in the combined view) and the platform the customer came from.
-                  const projectChip = workspaces.state?.scope === "all" && conversation.projectName ? <em className="project-chip" style={{ background: conversation.projectColor || "#178a82" }}>{conversation.projectName}</em> : null;
-                  const platformChip = workspaces.state ? <em className="platform-chip">{conversation.adPlatform && conversation.adPlatform !== "unknown" ? ({ meta: "Meta", tiktok: "TikTok", snapchat: "Snapchat", google: "Google" } as Record<string, string>)[conversation.adPlatform] : getChannelLabel(conversation, language)}</em> : null;
-                  return conversation.tags.length || priority !== "normal" || assignedTo || projectChip ? <span className="conversation-card-foot">{projectChip}{platformChip}{assignedTo ? <em className="assignee-chip" title={t("المسند إليه", "Assigned to")}>{assignedTo}</em> : null}{priority !== "normal" ? <em className={`priority-pill ${priority}`}>{priority === "urgent" ? t("عاجلة", "Urgent") : t("مرتفعة", "High")}</em> : null}{conversation.tags.slice(0, 2).map((tag) => <em key={tag} className="tag-chip">{tag}</em>)}</span> : null;
-                })()}
-              </span>
-              <span className="conversation-meta">
-                {conversation.unread ? <strong>{conversation.unread}</strong> : null}
-                {waitBadge ? (
-                  <span className={`wait-badge tier-${waitBadge.tier}`} title={waitBadge.ariaLabel} aria-label={waitBadge.ariaLabel}>
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 7v5l3 3M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
-                    {waitBadge.label}
-                  </span>
-                ) : null}
-                {!waitBadge && lastTimeLabel ? (
-                  <time className="conversation-last-time" dateTime={exactTime ? exactDate?.toISOString() : undefined} title={exactTime ? `${t("آخر رسالة", "Last message")}: ${exactTime}` : t("وقت آخر رسالة", "Last message time")}>
-                    {lastTimeLabel}
-                  </time>
-                ) : null}
-              </span>
-            </button>
-              {filter === "escalated" && onDismissEscalation ? (
-                <button type="button" className="dismiss-escalation" aria-label={t(`إزالة ${conversation.customer} من التصعيد`, `Remove ${conversation.customer} from the escalated list`)} onClick={() => void onDismissEscalation([conversation.id])}>
-                  {t("إزالة من التصعيد", "Remove from escalated")}
-                </button>
-              ) : null}
-              {onBulkAction && canChangeAssignee ? (
-                <input
-                  className="pick-check"
-                  type="checkbox"
-                  checked={selectedIds.includes(conversation.id)}
-                  aria-label={t(`تحديد ${conversation.customer}`, `Select ${conversation.customer}`)}
-                  onChange={() => setSelectedIds((current) => (current.includes(conversation.id) ? current.filter((id) => id !== conversation.id) : [...current, conversation.id]))}
-                />
-              ) : null}
-            </div>
+              <ConversationCard
+                key={conversation.id}
+                conversation={conversation}
+                active={active}
+                picked={selectedIds.includes(conversation.id)}
+                selecting={selecting}
+                canPick={Boolean(onBulkAction) && canChangeAssignee}
+                canDismiss={filter === "escalated" && Boolean(onDismissEscalation)}
+                held={active ? undefined : heldAttachments[conversation.id]}
+                draft={active ? "" : drafts?.[conversation.id]?.text ?? ""}
+                tabsMode={tabsMode}
+                currentUserName={currentUserName}
+                workspace={workspaces.state}
+                minute={filterReferenceTime}
+                handlers={cardHandlers}
+                onOpenMenu={setConversationMenu}
+                onSelect={setSelectedIds}
+              />
             );
           })}
           {!displayedConversations.length && dataLoading ? <SkeletonLines count={7} label={t("جارٍ تحميل المحادثات", "Loading conversations")} /> : null}
