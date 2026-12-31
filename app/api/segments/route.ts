@@ -5,7 +5,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "../../../lib/prisma";
 import { getCurrentUser } from "../../../lib/auth";
 import { userHasViewPermission } from "../../../lib/permissions-server";
-import { createSegment, getSegments, resolveEngagementFields, resolveSegmentRecipients } from "../../../lib/segments";
+import { createSegment, getSegments, resolveEngagementFields, resolveSegmentRecipients, shareReads } from "../../../lib/segments";
 import { logAdminAction, getTenantCompanyName } from "../../../lib/subscriptions";
 import { jsonError, jsonOk } from "../_utils/json";
 
@@ -17,9 +17,10 @@ export async function GET() {
   if (!(await userHasViewPermission(user, "segments"))) return jsonError("لا تملك صلاحية الوصول لهذه الميزة", 403);
 
   const segments = await getSegments(user.tenantId);
+  const once = shareReads();
   const withCounts = await Promise.all(segments.map(async (segment) => ({
     ...segment,
-    recipientCount: (await resolveSegmentRecipients(user.tenantId, segment)).length
+    recipientCount: (await resolveSegmentRecipients(user.tenantId, segment, once)).length
   })));
 
   return jsonOk(withCounts);

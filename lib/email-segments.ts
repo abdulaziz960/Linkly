@@ -1,8 +1,7 @@
-import { notLinkedinCustomer } from "./linkedin-data";
 import { randomUUID } from "crypto";
 import { prisma } from "./prisma";
 import { ensureEmailPromotionsSchema } from "./email-promotions-schema";
-import { isCustomerInactive, matchesAnyTag } from "./segments";
+import { isCustomerInactive, loadSegmentCustomers, matchesAnyTag, shareReads } from "./segments";
 import type { EngagementBucket } from "./campaign-engagement";
 
 /** Where an email recipient ended up: opting out wins, then click, open, bounce; a still-pending row has no outcome yet. */
@@ -82,20 +81,22 @@ function validEmail(value: string) {
 }
 
 /** Customers (their email is stored in the phone field) that match the criteria. Opt-outs are NOT removed here - the campaign send does that. */
-export async function resolveEmailSegmentMembers(tenantId: string, criteria: EmailSegmentCriteria): Promise<EmailSegmentMember[]> {
+export async function resolveEmailSegmentMembers(tenantId: string, criteria: EmailSegmentCriteria, once = shareReads()): Promise<EmailSegmentMember[]> {
   await ensureEmailPromotionsSchema();
-  const customers = await prisma.customer.findMany({ where: { tenantId, ...notLinkedinCustomer }, include: { conversations: { include: { tags: true } } } });
+  const customers = await once("customers", () => loadSegmentCustomers(tenantId));
 
   let engaged: Map<string, string> | null = null;
   if (criteria.engagementBucket) {
-    const recipients = await prisma.emailCampaignRecipient.findMany({
-      where: {
-        tenantId,
-        ...(criteria.sourceCampaignId ? { campaignId: criteria.sourceCampaignId } : {}),
-        ...(criteria.engagementDateFrom || criteria.engagementDateTo ? { createdAt: { ...(criteria.engagementDateFrom ? { gte: criteria.engagementDateFrom } : {}), ...(criteria.engagementDateTo ? { lte: `${criteria.engagementDateTo}T23:59:59.999Z` } : {}) } } : {})
-      }
-    });
-    const names = new Map((await prisma.emailCampaign.findMany({ where: { tenantId }, select: { id: true, name: true } })).map((campaign) => [campaign.id, campaign.name]));
+    const where = {
+      tenantId,
+      ...(criteria.sourceCampaignId ? { campaignId: criteria.sourceCampaignId } : {}),
+      ...(criteria.engagementDateFrom || criteria.engagementDateTo ? { createdAt: { ...(criteria.engagementDateFrom ? { gte: criteria.engagementDateFrom } : {}), ...(criteria.engagementDateTo ? { lte: `${criteria.engagementDateTo}T23:59:59.999Z` } : {}) } } : {})
+    };
+    const recipients = await once(JSON.stringify(where), () => prisma.emailCampaignRecipient.findMany({
+      where,
+      select: { campaignId: true, email: true, status: true, openCount: true, clickCount: true, openedAt: true, clickedAt: true, unsubscribedAt: true }
+    }));
+    const names = new Map((await once("campaigns", () => prisma.emailCampaign.findMany({ where: { tenantId }, select: { id: true, name: true } }))).map((campaign) => [campaign.id, campaign.name]));
     engaged = new Map();
     for (const recipient of recipients) {
       if (emailEngagementBucket(recipient) !== criteria.engagementBucket) continue;
@@ -110,10 +111,8 @@ export async function resolveEmailSegmentMembers(tenantId: string, criteria: Ema
   for (const customer of customers) {
     const email = customer.phone.trim().toLowerCase();
     if (!validEmail(email) || seen.has(email)) continue;
-    const tagNames = Array.from(new Set(customer.conversations.flatMap((conversation) => conversation.tags.map((tag) => tag.tagName))));
-    if (!matchesAnyTag(tagNames, criteria.tagNames)) continue;
-    const latest = customer.conversations.reduce((acc, conversation) => (conversation.lastActivityAt > acc ? conversation.lastActivityAt : acc), "");
-    if (criteria.inactiveDays > 0 && !isCustomerInactive(latest, criteria.inactiveDays, now)) continue;
+    if (!matchesAnyTag(customer.tagNames, criteria.tagNames)) continue;
+    if (criteria.inactiveDays > 0 && !isCustomerInactive(customer.lastActivityAt, criteria.inactiveDays, now)) continue;
     if (engaged && !engaged.has(email)) continue;
     seen.add(email);
     members.push({ customerId: customer.id, name: customer.name, email, campaignName: engaged?.get(email) || "" });
@@ -130,10 +129,11 @@ export async function getEmailSegmentRow(tenantId: string, id: string) {
 export async function listEmailSegments(tenantId: string): Promise<EmailSegmentRecord[]> {
   await ensureEmailPromotionsSchema();
   const rows = await prisma.$queryRaw<Row[]>`SELECT * FROM email_segments WHERE tenant_id = ${tenantId} ORDER BY created_at DESC`;
+  const once = shareReads();
   const result: EmailSegmentRecord[] = [];
   for (const row of rows) {
     const segment = toCriteria(row);
-    result.push({ ...segment, recipientCount: (await resolveEmailSegmentMembers(tenantId, segment)).length });
+    result.push({ ...segment, recipientCount: (await resolveEmailSegmentMembers(tenantId, segment, once)).length });
   }
   return result;
 }

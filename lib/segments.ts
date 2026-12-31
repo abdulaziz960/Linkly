@@ -1,5 +1,6 @@
 import { notLinkedinCustomer } from "./linkedin-data";
 import { randomUUID } from "crypto";
+import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { normalizeWhatsAppPhone } from "./whatsapp-inbox";
 import { engagementBucketFor, type EngagementBucket } from "./campaign-engagement";
@@ -210,8 +211,35 @@ export function recipientUnsubscribed(optOuts: Map<string, string>, phone: strin
   return !sentAt || !optOutAt || optOutAt >= sentAt;
 }
 
+/** Shares each read by its key, so a request that resolves several segments asks the database once. */
+export function shareReads() {
+  const reads = new Map<string, Promise<unknown>>();
+  return <T>(key: string, read: () => Promise<T>): Promise<T> => {
+    if (!reads.has(key)) reads.set(key, read());
+    return reads.get(key) as Promise<T>;
+  };
+}
+export type SharedReads = ReturnType<typeof shareReads>;
+
+/** Every customer a segment can match, with the tags and latest activity of all of their conversations. */
+export async function loadSegmentCustomers(tenantId: string) {
+  const [customers, conversations, tags] = await Promise.all([
+    prisma.customer.findMany({ where: { tenantId, ...notLinkedinCustomer }, select: { id: true, name: true, phone: true } }),
+    prisma.conversation.findMany({ where: { customer: { tenantId } }, select: { id: true, customerId: true, lastActivityAt: true } }),
+    prisma.conversationTag.findMany({ where: { conversation: { customer: { tenantId } } } })
+  ]);
+  const byId = new Map(customers.map((customer) => [customer.id, { ...customer, tagNames: [] as string[], lastActivityAt: "" }]));
+  const byConversation = new Map(conversations.map((conversation) => [conversation.id, byId.get(conversation.customerId)]));
+  for (const { customerId, lastActivityAt } of conversations) {
+    const customer = byId.get(customerId);
+    if (customer && lastActivityAt > customer.lastActivityAt) customer.lastActivityAt = lastActivityAt;
+  }
+  for (const tag of tags) byConversation.get(tag.conversationId)?.tagNames.push(tag.tagName);
+  return [...byId.values()];
+}
+
 /** sentAt is only ever set on a successfully-sent recipient row, as a plain ISO string - lexicographic comparison works fine for the range bounds. */
-function sentAtRangeWhere(dateFrom: string, dateTo: string) {
+function sentAtRangeWhere(dateFrom: string, dateTo: string): { sentAt?: { gte?: string; lte?: string } } {
   if (!dateFrom && !dateTo) return {};
   return {
     sentAt: {
@@ -221,6 +249,8 @@ function sentAtRangeWhere(dateFrom: string, dateTo: string) {
   };
 }
 
+type EngagementRow = { campaignId?: string; phone: string; sentAt: string; lastSentAt?: string; status: string; readAt: string; clickedAt: string; repliedAt: string; deliveryFailed: number; clickCount: number };
+
 /**
  * CampaignRecipient has no customerId - it's only ever matched to a
  * customer by normalized phone, same as everywhere else in this file.
@@ -229,27 +259,44 @@ function sentAtRangeWhere(dateFrom: string, dateTo: string) {
  * independently optional beyond that. Maps each matching phone to the name
  * of whichever campaign produced the match (first one found is kept - a
  * phone can only appear more than once here when sourceCampaignId is empty
- * and it matched the bucket in more than one campaign).
+ * and it matched the bucket in more than one campaign). Without "named" the
+ * campaign is not known, and the sends of a number that look the same come as one row.
  */
-async function resolveCampaignEngagementMatches(tenantId: string, criteria: SegmentCriteria): Promise<Map<string, { campaignName: string; clickCount: number }> | null> {
+async function resolveCampaignEngagementMatches(tenantId: string, criteria: SegmentCriteria, once: SharedReads, named: boolean): Promise<Map<string, { campaignName: string; clickCount: number }> | null> {
   if (!criteria.engagementBucket) return null;
-  const recipients = await prisma.campaignRecipient.findMany({
-    where: {
-      tenantId,
-      ...(criteria.sourceCampaignId ? { campaignId: criteria.sourceCampaignId } : {}),
-      ...sentAtRangeWhere(criteria.engagementDateFrom, criteria.engagementDateTo)
-    }
-  });
-  const campaignIds = Array.from(new Set(recipients.map((recipient) => recipient.campaignId)));
-  const campaignNames = new Map((await prisma.campaign.findMany({ where: { id: { in: campaignIds } }, select: { id: true, name: true } })).map((campaign) => [campaign.id, campaign.name]));
+  const range = sentAtRangeWhere(criteria.engagementDateFrom, criteria.engagementDateTo);
+  const where = { tenantId, ...(criteria.sourceCampaignId ? { campaignId: criteria.sourceCampaignId } : {}), ...range };
+  const [recipients, campaigns, optOuts] = await Promise.all([
+    once<EngagementRow[]>(JSON.stringify([named, where]), () => named
+      ? prisma.campaignRecipient.findMany({
+        where,
+        select: { campaignId: true, phone: true, sentAt: true, status: true, readAt: true, clickedAt: true, repliedAt: true, deliveryFailed: true, clickCount: true }
+      })
+      : prisma.$queryRaw`
+        SELECT phone, status, delivery_failed AS "deliveryFailed", click_count AS "clickCount",
+          CASE WHEN read_at <> '' THEN '1' ELSE '' END AS "readAt",
+          CASE WHEN clicked_at <> '' THEN '1' ELSE '' END AS "clickedAt",
+          CASE WHEN replied_at <> '' THEN '1' ELSE '' END AS "repliedAt",
+          MIN(sent_at) AS "sentAt", MAX(sent_at) AS "lastSentAt"
+        FROM campaign_recipients
+        WHERE tenant_id = ${tenantId}
+          ${where.campaignId ? Prisma.sql`AND campaign_id = ${where.campaignId}` : Prisma.empty}
+          ${range.sentAt?.gte ? Prisma.sql`AND sent_at >= ${range.sentAt.gte}` : Prisma.empty}
+          ${range.sentAt?.lte ? Prisma.sql`AND sent_at <= ${range.sentAt.lte}` : Prisma.empty}
+        GROUP BY 1, 2, 3, 4, 5, 6, 7`),
+    once("campaigns", () => prisma.campaign.findMany({ where: { tenantId }, select: { id: true, name: true } })),
+    once("optOuts", () => loadOptOutMap(tenantId))
+  ]);
+  const campaignNames = new Map(campaigns.map((campaign) => [campaign.id, campaign.name]));
 
-  const optOuts = await loadOptOutMap(tenantId);
   const matches = new Map<string, { campaignName: string; clickCount: number }>();
   for (const recipient of recipients) {
-    if (engagementBucketFor({ ...recipient, unsubscribed: recipientUnsubscribed(optOuts, recipient.phone, recipient.sentAt) }) !== criteria.engagementBucket) continue;
+    // Opting out depends on when a message went, so a row standing for several sends is judged by its first and its last.
+    const inBucket = (sentAt: string) => engagementBucketFor({ ...recipient, unsubscribed: recipientUnsubscribed(optOuts, recipient.phone, sentAt) }) === criteria.engagementBucket;
+    if (!inBucket(recipient.sentAt) && !(recipient.lastSentAt && inBucket(recipient.lastSentAt))) continue;
     if (criteria.engagementClickCount > 0 && recipient.clickCount !== criteria.engagementClickCount) continue;
     const phone = normalizeWhatsAppPhone(recipient.phone);
-    if (phone && !matches.has(phone)) matches.set(phone, { campaignName: campaignNames.get(recipient.campaignId) || "", clickCount: recipient.clickCount });
+    if (phone && !matches.has(phone)) matches.set(phone, { campaignName: campaignNames.get(recipient.campaignId ?? "") || "", clickCount: recipient.clickCount });
   }
   return matches;
 }
@@ -297,18 +344,18 @@ export async function getCrossCampaignEngagement(tenantId: string, dateFrom: str
   return { counts, rows };
 }
 
-export async function resolveSegmentRecipients(tenantId: string, criteria: SegmentCriteria): Promise<ParsedRecipient[]> {
-  const details = await getSegmentRecipientDetails(tenantId, criteria);
+export async function resolveSegmentRecipients(tenantId: string, criteria: SegmentCriteria, once = shareReads()): Promise<ParsedRecipient[]> {
+  const details = await getSegmentRecipientDetails(tenantId, criteria, once, false);
   return details.map((row) => ({ phone: row.phone, name: row.name }));
 }
 
 export type SegmentRecipientDetail = { name: string; phone: string; campaignName: string; clickCount: number };
 
 /** Same matching as resolveSegmentRecipients, plus which campaign (if any) produced each row's engagement match - "" for a segment with no campaign-engagement condition, or a phone matched only by tags/inactivity. */
-export async function getSegmentRecipientDetails(tenantId: string, criteria: SegmentCriteria): Promise<SegmentRecipientDetail[]> {
+export async function getSegmentRecipientDetails(tenantId: string, criteria: SegmentCriteria, once = shareReads(), named = true): Promise<SegmentRecipientDetail[]> {
   const [customers, engagementMatches] = await Promise.all([
-    prisma.customer.findMany({ where: { tenantId, ...notLinkedinCustomer }, include: { conversations: { include: { tags: true } } } }),
-    resolveCampaignEngagementMatches(tenantId, criteria)
+    once("customers", () => loadSegmentCustomers(tenantId)),
+    resolveCampaignEngagementMatches(tenantId, criteria, once, named)
   ]);
 
   const now = new Date();
@@ -316,13 +363,8 @@ export async function getSegmentRecipientDetails(tenantId: string, criteria: Seg
   const seen = new Set<string>();
 
   for (const customer of customers) {
-    const customerTagNames = Array.from(new Set(customer.conversations.flatMap((conversation) => conversation.tags.map((tag) => tag.tagName))));
-    if (!matchesAnyTag(customerTagNames, criteria.tagNames)) continue;
-
-    const mostRecentActivityAt = customer.conversations.reduce((latest, conversation) => (
-      conversation.lastActivityAt > latest ? conversation.lastActivityAt : latest
-    ), "");
-    if (criteria.inactiveDays > 0 && !isCustomerInactive(mostRecentActivityAt, criteria.inactiveDays, now)) continue;
+    if (!matchesAnyTag(customer.tagNames, criteria.tagNames)) continue;
+    if (criteria.inactiveDays > 0 && !isCustomerInactive(customer.lastActivityAt, criteria.inactiveDays, now)) continue;
 
     const phone = normalizeWhatsAppPhone(customer.phone);
     if (!phone || seen.has(phone)) continue;
