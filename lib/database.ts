@@ -56,8 +56,12 @@ import type {
   WorkSchedule
 } from "../app/dashboard/types";
 
-let seedPromise: Promise<void> | null = null;
-let schemaPromise: Promise<void> | null = null;
+type SchemaState = { discountCodes?: Promise<void> | null; schema?: Promise<void> | null; seed?: Promise<void> | null };
+// The production build puts a separate copy of this module in the start-up hook, the proxy, the pages and the API routes.
+// Shared between them, so the preparation done at start-up (instrumentation.ts) is not repeated by the first visitors.
+const schemaState: SchemaState = isProductionRuntime()
+  ? ((globalThis as { linklySchemaState?: SchemaState }).linklySchemaState ??= {})
+  : {};
 const defaultMetaAppId = process.env.NEXT_PUBLIC_META_APP_ID || process.env.META_APP_ID || "";
 const defaultMetaConfigId =
   process.env.NEXT_PUBLIC_META_CONFIG_ID ||
@@ -2637,16 +2641,6 @@ async function runSchemaMigrations() {
 }
 
 /**
- * runSchemaMigrations() is hundreds of ALTER/CREATE TABLE IF NOT EXISTS
- * statements - idempotent, but expensive to replay on every call. It was
- * being invoked directly (uncached) from 30+ call sites across the app,
- * so nearly every request - including every inbound channel webhook -
- * re-ran the entire migration list against Postgres. Cache it per
- * serverless instance the same way seedDatabase() already is below.
- */
-let discountCodesSchemaPromise: Promise<void> | null = null;
-
-/**
  * Standalone, independent of runSchemaMigrations() - added as an incident
  * fix after the discount_amount/discount_codes additions inside that giant
  * function consistently failed to apply in production for a reason that
@@ -2657,7 +2651,7 @@ let discountCodesSchemaPromise: Promise<void> | null = null;
  * larger migration function.
  */
 async function ensureDiscountCodesSchema() {
-  discountCodesSchemaPromise ??= (async () => {
+  schemaState.discountCodes ??= (async () => {
     if (!isPostgresDatabase) return;
     try {
       await prisma.$executeRawUnsafe(`ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS discount_amount DOUBLE PRECISION NOT NULL DEFAULT 0`);
@@ -2714,10 +2708,10 @@ async function ensureDiscountCodesSchema() {
       console.error("[incident-fix] discount_code_usages table migration failed", error);
     }
   })().catch((error) => {
-    discountCodesSchemaPromise = null;
+    schemaState.discountCodes = null;
     throw error;
   });
-  await discountCodesSchemaPromise;
+  await schemaState.discountCodes;
 }
 
 /** One ledger row for every campaign that already sent messages before the usage ledger existed. Safe to repeat. */
@@ -2728,13 +2722,21 @@ FROM campaigns c
 WHERE c.sent > 0 AND NOT EXISTS (SELECT 1 FROM campaign_balance_entries e WHERE e.id = 'usage-' || c.id)`);
 }
 
+/**
+ * runSchemaMigrations() is hundreds of ALTER/CREATE TABLE IF NOT EXISTS
+ * statements - idempotent, but expensive to replay on every call. It was
+ * being invoked directly (uncached) from 30+ call sites across the app,
+ * so nearly every request - including every inbound channel webhook -
+ * re-ran the entire migration list against Postgres. Cache it per
+ * serverless instance the same way seedDatabase() already is below.
+ */
 export async function ensureSchema() {
   await ensureDiscountCodesSchema();
-  schemaPromise ??= runSchemaMigrations().then(ensureAiSchema).then(ensureCatalogSchema).then(ensureBranchesSchema).then(ensureClientNotesSchema).then(ensureAdminPermissionsSchema).then(ensureAdminHiddenClientsSchema).then(ensureFinanceSchema).then(ensureAdminClientGroupsSchema).then(ensureVisitsSchema).then(ensureTenantActivitySchema).then(ensureEmailUsageSchema).then(ensureWebhookRetriesSchema).then(ensureAdminLogsSchema).then(ensureTenantIntegritySchema).then(ensurePlanPrices).then(ensureGrantsSchema).then(ensureFaqSchema).then(ensureCustomerLogosSchema).then(ensureBlogSchema).then(ensureSolutionSchema).then(ensureLegalSchema).then(ensureSeoSchema).catch((error) => {
-    schemaPromise = null;
+  schemaState.schema ??= runSchemaMigrations().then(ensureAiSchema).then(ensureCatalogSchema).then(ensureBranchesSchema).then(ensureClientNotesSchema).then(ensureAdminPermissionsSchema).then(ensureAdminHiddenClientsSchema).then(ensureFinanceSchema).then(ensureAdminClientGroupsSchema).then(ensureVisitsSchema).then(ensureTenantActivitySchema).then(ensureEmailUsageSchema).then(ensureWebhookRetriesSchema).then(ensureAdminLogsSchema).then(ensureTenantIntegritySchema).then(ensurePlanPrices).then(ensureGrantsSchema).then(ensureFaqSchema).then(ensureCustomerLogosSchema).then(ensureBlogSchema).then(ensureSolutionSchema).then(ensureLegalSchema).then(ensureSeoSchema).catch((error) => {
+    schemaState.schema = null;
     throw error;
   });
-  await schemaPromise;
+  await schemaState.schema;
 }
 
 function isProductionRuntime() {
@@ -3120,16 +3122,16 @@ async function seedDatabase() {
 }
 
 async function ensureSeeded() {
-  // If seeding fails, seedPromise must not stay set to the rejected promise -
-  // `??=` only re-runs seedDatabase() when seedPromise is null/undefined, so a
+  // If seeding fails, schemaState.seed must not stay set to the rejected promise -
+  // `??=` only re-runs seedDatabase() when schemaState.seed is null/undefined, so a
   // single transient failure (e.g. a cold-start DB timeout) would otherwise
   // permanently break every request this server instance ever handles again,
   // since it keeps awaiting and re-throwing that same cached rejection.
-  seedPromise ??= seedDatabase().catch((error) => {
-    seedPromise = null;
+  schemaState.seed ??= seedDatabase().catch((error) => {
+    schemaState.seed = null;
     throw error;
   });
-  await seedPromise;
+  await schemaState.seed;
 }
 
 function parseAutomationConditions(value: string): AutomationRule["conditions"] {
