@@ -106,4 +106,41 @@ describe("sendLowBalanceAlerts", () => {
     expect(messages).toHaveLength(3);
     for (const message of messages) expect(message).toContain("تم إرسال");
   });
+
+  it("alerts again after a top-up of the same size, however it was paid for", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { sendLowBalanceAlerts } = await import("../lib/campaign-balance-alerts");
+    const { creditCampaignBalance } = await import("../lib/campaign-engine");
+    const { applyConfirmedCampaignPayment, applyConfirmedSubscriptionPayment } = await import("../lib/subscriptions");
+    const tenantId = "t-again";
+    const at = new Date().toISOString();
+    await prisma.userAccount.create({ data: { id: "u-again", name: "المالك", email: "again@example.test", passwordHash: "x", role: "مالك الحساب", tenantId, createdAt: at } });
+    const payment = { tenantId, amount: 100, amountHalalas: 10000, status: "قيد الانتظار", createdAt: at };
+    const drainAndRun = async () => {
+      await prisma.campaignBalance.update({ where: { tenantId }, data: { balance: 400 } });
+      emails.length = 0;
+      await sendLowBalanceAlerts("http://localhost");
+      await sendLowBalanceAlerts("http://localhost");
+      return emails.length;
+    };
+
+    await creditCampaignBalance(tenantId, 1000);
+    expect(await drainAndRun()).toBe(1);
+    await creditCampaignBalance(tenantId, 1000);
+    expect(await drainAndRun()).toBe(1);
+
+    await prisma.campaignPayment.create({ data: { ...payment, id: "pay-again", messages: 1000 } });
+    await applyConfirmedCampaignPayment("pay-again");
+    expect(await drainAndRun()).toBe(1);
+
+    await prisma.subscriptionPayment.create({ data: { ...payment, id: "sub-pay-again", planName: "باقة", planEmployeeLimit: 1, planMessageQuota: 1000, billingCycle: "شهري" } });
+    await applyConfirmedSubscriptionPayment("sub-pay-again");
+    expect(await drainAndRun()).toBe(1);
+
+    // Email credit is another balance.
+    await prisma.campaignPayment.create({ data: { ...payment, id: "pay-email-again", messages: 1000 } });
+    await applyConfirmedCampaignPayment("pay-email-again");
+    expect(await drainAndRun()).toBe(0);
+    expect(await prisma.adminLog.count({ where: { clientId: tenantId, message: { contains: "تم إرسال تنبيه" } } })).toBe(4);
+  });
 });

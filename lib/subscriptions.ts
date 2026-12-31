@@ -18,7 +18,7 @@ import { encryptSecret, decryptSecret } from "./secret-storage";
 import { CYCLE_MONTHS, cyclePriceFor, isBillingCycle, type BillingCycle } from "./billing-pricing";
 import { isUnlimitedMessageQuota, UNLIMITED_MESSAGE_CREDIT } from "./message-quota";
 import { emailPromotionCreditsForPlan } from "./plan-email-promotions";
-import { addPurchasedCredit, boughtEver, renewPlanCredit, updateCredit, type CreditState } from "./message-credit";
+import { addPurchasedCredit, boughtEver, rearmLowBalanceAlerts, renewPlanCredit, updateCredit, type CreditState } from "./message-credit";
 import { ensureEmailPromotionsSchema } from "./email-promotions-schema";
 import { isValidRenewalAt } from "./subscription-access";
 import { invalidateTenantSubscriptionRow, invalidateUserCache } from "./tenant-subscription-row";
@@ -483,6 +483,7 @@ export async function applyConfirmedSubscriptionPayment(paymentId: string, detai
           })).count === 1,
           insert: async (next) => { await tx.campaignBalance.create({ data: { tenantId: payment.tenantId, balance: next.balance, purchasedBalance: next.purchased, lastTopUpAmount: creditMessages, updatedAt: now } }); }
         }, (previous) => renewPlanCredit({ ...previous, boughtEver: bought, allowance: creditMessages }));
+        await rearmLowBalanceAlerts(tx, payment.tenantId);
       }
     }
 
@@ -572,6 +573,7 @@ export async function applyConfirmedCampaignPayment(paymentId: string, details?:
       })).count === 1,
       insert: async (next) => { await tx.campaignBalance.create({ data: { tenantId: payment.tenantId, balance: next.balance, purchasedBalance: next.purchased, lastTopUpAmount: payment.messages, updatedAt: now } }); }
     }, addBought));
+    if (!isEmail) await rearmLowBalanceAlerts(tx, payment.tenantId);
     // A promo code used on this top-up becomes a completed use.
     await confirmPromoCodeUsage(tx, payment.id, "");
     return true;
@@ -913,6 +915,31 @@ export async function logAdminAction(tenantId: string, clientName: string, messa
   });
 }
 
+/**
+ * Sends one email at most once per marker, also when two cron runs overlap: the log entry is written first, under an id
+ * made from the marker, and the database takes an id only once. Returns whether the email went out.
+ */
+export async function sendOncePerMarker({ tenantId, clientName, marker, description, send }: { tenantId: string; clientName: string; marker: string; description: string; send: () => Promise<boolean> }): Promise<boolean> {
+  const id = `log-${marker.slice(1, -1)}`;
+  try {
+    await logAdminAction(tenantId, clientName, `${marker} جارٍ إرسال ${description}`, undefined, undefined, id);
+  } catch (error) {
+    if ((error as { code?: string })?.code !== "P2002") throw error;
+    return false;
+  }
+  let delivered = false;
+  try {
+    delivered = await send();
+  } catch (error) {
+    // Give the claim back so the next run tries again.
+    await prisma.adminLog.deleteMany({ where: { id } });
+    throw error;
+  }
+  // updateMany: a top-up that lands while the mail is going out releases the low-balance ids (lib/message-credit.ts).
+  await prisma.adminLog.updateMany({ where: { id }, data: { message: `${marker} ${delivered ? "تم إرسال" : "تعذر إرسال"} ${description}` } });
+  return delivered;
+}
+
 // Every admin_logs call site needs the tenant's display name (the table
 // only stores it as a denormalized string, not a live join) - this is the
 // same subscription.companyName-with-tenantId-fallback lookup every
@@ -959,23 +986,23 @@ export async function sendTrialEndingReminders(baseUrl: string) {
       orderBy: { createdAt: "asc" }
     });
 
-    let delivered = false;
-    if (owner?.email) {
-      const branding = await getTenantBranding(subscription.tenantId);
-      delivered = await sendTrialEndingEmail({
-        to: owner.email,
-        name: subscription.ownerName || owner.name,
-        hoursLeft: Math.max(1, Math.round(hoursLeft)),
-        billingUrl: `${baseUrl}/billing`,
-        branding: { name: branding.name, color: branding.color }
-      });
-    }
-
-    await logAdminAction(
-      subscription.tenantId,
-      subscription.companyName,
-      `${marker} ${delivered ? "تم إرسال" : "تعذر إرسال"} تذكير بانتهاء التجربة (${Math.max(1, Math.round(hoursLeft))} ساعة متبقية) ${owner?.email ? `إلى ${owner.email}` : "- لا يوجد بريد مالك حساب"}`
-    );
+    const delivered = await sendOncePerMarker({
+      tenantId: subscription.tenantId,
+      clientName: subscription.companyName,
+      marker,
+      description: `تذكير بانتهاء التجربة (${Math.max(1, Math.round(hoursLeft))} ساعة متبقية) ${owner?.email ? `إلى ${owner.email}` : "- لا يوجد بريد مالك حساب"}`,
+      send: async () => {
+        if (!owner?.email) return false;
+        const branding = await getTenantBranding(subscription.tenantId);
+        return sendTrialEndingEmail({
+          to: owner.email,
+          name: subscription.ownerName || owner.name,
+          hoursLeft: Math.max(1, Math.round(hoursLeft)),
+          billingUrl: `${baseUrl}/billing`,
+          branding: { name: branding.name, color: branding.color }
+        });
+      }
+    });
     if (delivered) sent += 1;
   }
 
@@ -1004,12 +1031,17 @@ export async function sendTrialEndedFollowUps(baseUrl: string) {
     if (await prisma.adminLog.findFirst({ where: { clientId: subscription.tenantId, message: { contains: marker } } })) continue;
 
     const owner = await prisma.userAccount.findFirst({ where: { tenantId: subscription.tenantId, role: "مالك الحساب" }, orderBy: { createdAt: "asc" } });
-    let delivered = false;
-    if (owner?.email) {
-      const branding = await getTenantBranding(subscription.tenantId);
-      delivered = await sendTrialEndedEmail({ to: owner.email, name: subscription.ownerName || owner.name, billingUrl: `${baseUrl}/billing`, branding: { name: branding.name, color: branding.color } });
-    }
-    await logAdminAction(subscription.tenantId, subscription.companyName, `${marker} ${delivered ? "تم إرسال" : "تعذر إرسال"} رسالة متابعة بعد انتهاء التجربة ${owner?.email ? `إلى ${owner.email}` : "- لا يوجد بريد مالك حساب"}`);
+    const delivered = await sendOncePerMarker({
+      tenantId: subscription.tenantId,
+      clientName: subscription.companyName,
+      marker,
+      description: `رسالة متابعة بعد انتهاء التجربة ${owner?.email ? `إلى ${owner.email}` : "- لا يوجد بريد مالك حساب"}`,
+      send: async () => {
+        if (!owner?.email) return false;
+        const branding = await getTenantBranding(subscription.tenantId);
+        return sendTrialEndedEmail({ to: owner.email, name: subscription.ownerName || owner.name, billingUrl: `${baseUrl}/billing`, branding: { name: branding.name, color: branding.color } });
+      }
+    });
     if (delivered) sent += 1;
   }
   return { sent };
@@ -1046,8 +1078,11 @@ export async function sendSubscriptionRenewalReminders(baseUrl: string) {
     const stage = renewalReminderStages.find((candidate) => daysLeft <= candidate.withinDays);
     if (!stage) continue;
 
-    const marker = `[renewal-reminder-${stage.id}:${subscription.tenantId}]`;
-    const alreadySent = await prisma.adminLog.findFirst({ where: { clientId: subscription.tenantId, message: { contains: marker } } });
+    // The renewal date is part of the marker, so every period gets its own reminders.
+    const marker = `[renewal-reminder-${stage.id}:${subscription.tenantId}:${isoDate(new Date(renewalTime))}]`;
+    // Reminders sent before the marker carried the date: a recent one was for this same renewal.
+    const undated = { message: { contains: `[renewal-reminder-${stage.id}:${subscription.tenantId}]` }, createdAt: { gte: new Date(now - stage.withinDays * 86_400_000).toISOString() } };
+    const alreadySent = await prisma.adminLog.findFirst({ where: { clientId: subscription.tenantId, OR: [{ message: { contains: marker } }, undated] } });
     if (alreadySent) continue;
     // Shopify renews these by itself (lib/shopify-billing.ts), so there is nothing to pay manually.
     const { isShopifyBilled } = await import("./shopify-billing");
@@ -1060,24 +1095,24 @@ export async function sendSubscriptionRenewalReminders(baseUrl: string) {
       orderBy: { createdAt: "asc" }
     });
 
-    let delivered = false;
-    if (owner?.email) {
-      const branding = await getTenantBranding(subscription.tenantId);
-      delivered = await sendSubscriptionRenewalEmail({
-        to: owner.email,
-        name: subscription.ownerName || owner.name,
-        daysLeft: Math.max(1, Math.round(daysLeft)),
-        renewalDate: isoDate(new Date(renewalTime)),
-        billingUrl: `${baseUrl}/billing`,
-        branding: { name: branding.name, color: branding.color }
-      });
-    }
-
-    await logAdminAction(
-      subscription.tenantId,
-      subscription.companyName,
-      `${marker} ${delivered ? "تم إرسال" : "تعذر إرسال"} تذكير بتجديد الاشتراك (${Math.max(1, Math.round(daysLeft))} يوم متبقٍ) ${owner?.email ? `إلى ${owner.email}` : "- لا يوجد بريد مالك حساب"}`
-    );
+    const delivered = await sendOncePerMarker({
+      tenantId: subscription.tenantId,
+      clientName: subscription.companyName,
+      marker,
+      description: `تذكير بتجديد الاشتراك (${Math.max(1, Math.round(daysLeft))} يوم متبقٍ) ${owner?.email ? `إلى ${owner.email}` : "- لا يوجد بريد مالك حساب"}`,
+      send: async () => {
+        if (!owner?.email) return false;
+        const branding = await getTenantBranding(subscription.tenantId);
+        return sendSubscriptionRenewalEmail({
+          to: owner.email,
+          name: subscription.ownerName || owner.name,
+          daysLeft: Math.max(1, Math.round(daysLeft)),
+          renewalDate: isoDate(new Date(renewalTime)),
+          billingUrl: `${baseUrl}/billing`,
+          branding: { name: branding.name, color: branding.color }
+        });
+      }
+    });
     if (delivered) sent += 1;
   }
 
