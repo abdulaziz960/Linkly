@@ -20,7 +20,7 @@ import { isUnlimitedMessageQuota, UNLIMITED_MESSAGE_CREDIT } from "./message-quo
 import { emailPromotionCreditsForPlan } from "./plan-email-promotions";
 import { addPurchasedCredit, boughtEver, renewPlanCredit, updateCredit, type CreditState } from "./message-credit";
 import { ensureEmailPromotionsSchema } from "./email-promotions-schema";
-import { isValidRenewalAt } from "./subscription-access";
+import { AWAITING_PAYMENT_STATUS, isValidRenewalAt } from "./subscription-access";
 import { invalidateTenantSubscriptionRow, invalidateUserCache } from "./tenant-subscription-row";
 
 /** Length of one paid subscription period, in months, per billing cycle. */
@@ -238,14 +238,19 @@ import { getTestPaymentIds, TEST_PAYMENT_LABEL } from "./test-payments";
 
 const topUpSource = (id: string) => (isStoragePaymentId(id) ? "مساحة تخزين" as const : "شحن رسائل حملات" as const);
 
-export async function getSubscriptionPayments() {
+/**
+ * Every payment request, newest first. A client still waiting for the first payment is not in the payments until they pay: their
+ * unfinished attempts are left out, unless includeUnpaidNewClients asks for them (the client's own admin page).
+ */
+export async function getSubscriptionPayments({ includeUnpaidNewClients = false }: { includeUnpaidNewClients?: boolean } = {}) {
   await ensureSchema();
   const [payments, campaignPayments, subscriptions] = await Promise.all([
     prisma.subscriptionPayment.findMany({ orderBy: { createdAt: "desc" } }),
     prisma.campaignPayment.findMany({ orderBy: { createdAt: "desc" } }),
-    prisma.subscription.findMany({ select: { tenantId: true, companyName: true } })
+    prisma.subscription.findMany({ select: { tenantId: true, companyName: true, status: true } })
   ]);
 
+  const awaiting = new Set(includeUnpaidNewClients ? [] : subscriptions.filter((s) => s.status === AWAITING_PAYMENT_STATUS).map((s) => s.tenantId));
   const companyNameByTenant = new Map(subscriptions.map((s) => [s.tenantId, s.companyName]));
 
   const subscriptionRows = payments.map((payment) => ({
@@ -265,6 +270,7 @@ export async function getSubscriptionPayments() {
 
   const testIds = await getTestPaymentIds();
   return [...subscriptionRows, ...campaignRows]
+    .filter((row) => !awaiting.has(row.tenantId) || row.status === PAYMENT_STATUS.completed || row.status === PAYMENT_STATUS.refunded)
     .map((row) => (testIds.has(row.id) ? { ...row, status: TEST_PAYMENT_LABEL } : row))
     .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 }
@@ -1299,6 +1305,8 @@ type CreateTenantInput = {
   billingCycle: string;
   renewalAt: string;
   adminName: string;
+  /** A price agreed with this client for the plan and cycle above, when it is not the plan's own (riyals, without tax). */
+  agreedPrice?: number;
 };
 
 /**
@@ -1416,6 +1424,7 @@ export async function createTenantWithSubscription(input: CreateTenantInput) {
         amount: input.amount,
         billingCycle: input.billingCycle,
         renewalAt: input.renewalAt,
+        ...(input.agreedPrice ? { customPrice: Math.round(input.agreedPrice), customPriceCycle: input.billingCycle, customPricePlan: input.plan } : {}),
         createdAt: now,
         updatedAt: now
       }

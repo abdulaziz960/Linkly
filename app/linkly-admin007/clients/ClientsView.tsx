@@ -31,7 +31,7 @@ type Modal =
   | { kind: "limit" | "plan" | "balance" | "charge"; client: SubscriptionRow }
   | null;
 
-const STATUS_TONE: Record<string, Tone> = { نشط: "success", تجربة: "warning", متوقف: "danger" };
+const STATUS_TONE: Record<string, Tone> = { نشط: "success", تجربة: "warning", متوقف: "danger", "بانتظار الدفع": "warning" };
 const BILLING_CYCLES = [
   { value: "تجربة 3 أيام", label: "تجربة 3 أيام" },
   { value: "شهري", label: "شهري" },
@@ -52,7 +52,7 @@ async function call<T = unknown>(url: string, method: "POST" | "PATCH", body: un
 
 function emptyDraft(plans: PlanRow[]): ClientDraft {
   const first = plans.find((plan) => plan.active === 1);
-  return { company: "", owner: "", ownerEmail: "", plan: first?.name || "", status: "تجربة", renewal: "", amount: String(first?.monthlyPrice ?? 0), billingCycle: "تجربة 3 أيام", group: "", activity: "" };
+  return { company: "", owner: "", ownerEmail: "", plan: first?.name || "", status: "بانتظار الدفع", renewal: "", amount: String(first?.monthlyPrice ?? 0), billingCycle: "شهري", group: "", activity: "" };
 }
 
 export default function ClientsView({ subscriptions, plans, generatedAt, hiddenCount, showingHidden, logoTenantIds, groups }: Props) {
@@ -292,6 +292,17 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
     setDraft((current) => ({ ...current, [key]: value }));
   }
 
+  const awaitingDraft = draft.status === "بانتظار الدفع";
+  function chooseStatus(next: string) {
+    // The cycle follows the status: a free trial has its own, and a client who pays first picks monthly or yearly.
+    setDraft((current) => ({
+      ...current,
+      status: next,
+      renewal: next === "بانتظار الدفع" ? "" : current.renewal,
+      billingCycle: next === "تجربة" ? "تجربة 3 أيام" : ["شهري", "سنوي"].includes(current.billingCycle) ? current.billingCycle : "شهري"
+    }));
+  }
+
   function submitDraft(event: FormEvent) {
     event.preventDefault();
     const payload: CreatePayload = {
@@ -309,6 +320,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
     if (subscriptions.some((client) => client.ownerEmail.toLowerCase() === payload.ownerEmail)) {
       return setError("هذا البريد مرتبط بعميل موجود. افتح حسابه بدلًا من إنشاء حساب مكرر.");
     }
+    if (awaitingDraft && payload.amount < 1) return setError("أدخل قيمة الباقة ليدفعها العميل.");
     if (!Number.isFinite(payload.amount) || payload.amount < 0) return setError("أدخل سعرًا صحيحًا لا يقل عن صفر.");
     setError("");
     setReview(payload);
@@ -375,7 +387,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
             onChange={setStatus}
             options={STATUS_FILTERS.map((value) => ({
               value,
-              label: `${value} (${formatNumber(value === "الكل" ? counts.total : value === "نشط" ? counts.active : value === "تجربة" ? counts.trial : counts.paused)})`
+              label: `${value} (${formatNumber(value === "الكل" ? counts.total : value === "نشط" ? counts.active : value === "بانتظار الدفع" ? counts.awaiting : value === "تجربة" ? counts.trial : counts.paused)})`
             }))}
           />
           <div className="ds-toolbar-end">
@@ -532,7 +544,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
                       </td>
                       <td data-label="التجديد">
                         <div className="ds-cell-stack">
-                          <strong>{formatRenewalDate(client.renewalAt)}</strong>
+                          <strong>{client.status === "بانتظار الدفع" ? "بعد الدفع" : formatRenewalDate(client.renewalAt)}</strong>
                           {alert ? <Badge tone={alert.tier === "overdue" ? "danger" : "warning"}>{alert.label}</Badge> : null}
                         </div>
                       </td>
@@ -617,7 +629,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
               <dt style={{ color: "var(--ds-text-muted)" }}>الحالة</dt><dd style={{ margin: 0, fontWeight: 700 }}>{review.status}</dd>
               <dt style={{ color: "var(--ds-text-muted)" }}>السعر</dt><dd style={{ margin: 0, fontWeight: 700 }}>{formatNumber(review.amount)} ر.س</dd>
               <dt style={{ color: "var(--ds-text-muted)" }}>الفوترة</dt><dd style={{ margin: 0, fontWeight: 700 }}>{review.billingCycle}</dd>
-              <dt style={{ color: "var(--ds-text-muted)" }}>التجديد</dt><dd style={{ margin: 0, fontWeight: 700 }}>{review.renewal || "بعد 3 أيام افتراضيًا"}</dd>
+              <dt style={{ color: "var(--ds-text-muted)" }}>التجديد</dt><dd style={{ margin: 0, fontWeight: 700 }}>{review.status === "بانتظار الدفع" ? "تبدأ المدة بعد الدفع" : review.renewal || "بعد 3 أيام افتراضيًا"}</dd>
               <dt style={{ color: "var(--ds-text-muted)" }}>النشاط</dt><dd style={{ margin: 0, fontWeight: 700 }}>{review.activity ? ACTIVITY_LABELS[review.activity].ar : "—"}</dd>
               <dt style={{ color: "var(--ds-text-muted)" }}>التصنيف</dt><dd style={{ margin: 0, fontWeight: 700 }}>{clientGroupLabel(review.group || undefined)}</dd>
             </dl>
@@ -651,13 +663,15 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
             </label>
             <label className="ds-field">
               حالة الاشتراك
-              <select className="ds-select" value={draft.status} onChange={(event) => setField("status", event.target.value)}>
+              <select className="ds-select" value={draft.status} onChange={(event) => chooseStatus(event.target.value)}>
+                <option value="بانتظار الدفع">بانتظار الدفع</option>
                 <option value="تجربة">تجربة</option>
                 <option value="نشط">نشط</option>
                 <option value="متوقف">متوقف</option>
               </select>
+              {awaitingDraft ? <small>بعد ما يفعّل العميل حسابه ينتقل للدفع مباشرة، ولا يدخل المدفوعات إلا بعد الدفع.</small> : null}
             </label>
-            <label className="ds-field">تاريخ التجديد<input className="ds-input" type="date" value={draft.renewal} onChange={(event) => setField("renewal", event.target.value)} /></label>
+            {awaitingDraft ? null : <label className="ds-field">تاريخ التجديد<input className="ds-input" type="date" value={draft.renewal} onChange={(event) => setField("renewal", event.target.value)} /></label>}
             <label className="ds-field">
               قيمة الباقة الشهرية (ر.س)
               <input className="ds-input" type="number" min="0" step="0.01" required value={draft.amount} onChange={(event) => setField("amount", event.target.value)} />
@@ -666,7 +680,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
             <label className="ds-field">
               دورة الفوترة
               <select className="ds-select" value={draft.billingCycle} onChange={(event) => setField("billingCycle", event.target.value)}>
-                {BILLING_CYCLES.map((cycle) => <option key={cycle.value} value={cycle.value}>{cycle.label}</option>)}
+                {BILLING_CYCLES.filter((cycle) => !awaitingDraft || cycle.value === "شهري" || cycle.value === "سنوي").map((cycle) => <option key={cycle.value} value={cycle.value}>{cycle.label}</option>)}
               </select>
             </label>
             {error ? <p className="ds-field-error" role="alert" style={{ gridColumn: "1 / -1" }}><Icon name="alert" size={14} />{error}</p> : null}

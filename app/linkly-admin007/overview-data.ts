@@ -303,7 +303,7 @@ export function buildOverview(input: OverviewInput, range: Range): Overview {
   }
   for (const subscription of subscriptions) {
     const created = createdTime(subscription);
-    if (subscription.status !== "متوقف" && subscription.conversationCount === 0 && created && now - created > 3 * DAY) {
+    if (subscription.status !== "متوقف" && subscription.status !== "بانتظار الدفع" && subscription.conversationCount === 0 && created && now - created > 3 * DAY) {
       priorities.push({
         id: `idle-${subscription.tenantId}`,
         level: "low",

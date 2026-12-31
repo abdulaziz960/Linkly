@@ -11,6 +11,7 @@ const EN_LABELS: Record<string, string> = {
   "موقوف": "Suspended",
   "منتهي": "Ended",
   "ملغي": "Cancelled",
+  "بانتظار الدفع": "Awaiting payment",
   // Billing cycles
   "شهري": "Monthly",
   "ربع سنوي": "Quarterly",

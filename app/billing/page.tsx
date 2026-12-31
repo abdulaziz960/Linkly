@@ -27,7 +27,7 @@ import { quotePayPath } from "../../lib/quotes/model";
 
 export const metadata = { title: { absolute: "الباقات والاشتراك | Linkly" } };
 
-export default async function BillingPage({ searchParams }: { searchParams: Promise<{ expired?: string; shopify?: string }> }) {
+export default async function BillingPage({ searchParams }: { searchParams: Promise<{ expired?: string; shopify?: string; start?: string }> }) {
   const user = await getCurrentUser({ allowExpired: true });
   if (!user) redirect("/login?next=/billing");
   if (user.workspaceRestricted) redirect("/linkly-admin007");
@@ -41,7 +41,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     }
     redirect("/dashboard");
   }
-  const [allPlans, subscription, { expired, shopify: shopifyResult }, branding, activity, display] = await Promise.all([getActivePlans(), getSubscriptionForTenant(user.tenantId), searchParams, getTenantBranding(user.tenantId), getTenantActivity(user.tenantId), getPricingDisplay()]);
+  const [allPlans, subscription, { expired, shopify: shopifyResult, start }, branding, activity, display] = await Promise.all([getActivePlans(), getSubscriptionForTenant(user.tenantId), searchParams, getTenantBranding(user.tenantId), getTenantActivity(user.tenantId), getPricingDisplay()]);
   // Only the packages open to this kind of business, and always the one it is on.
   const plans = allPlans.filter((plan) => plan.name === subscription?.plan || isPlanOpenForActivity(plan.name, activity));
   // A workspace opened from Salla's app store is billed by Salla: nothing to buy here.
@@ -66,7 +66,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       && (!planFeatures[plan.name]?.custom || plan.name === subscription?.plan)
       && (!shopifyPrices || shopifyPrices[plan.id] > 0)
     );
-    return <AccountSuspendedNotice branding={branding} subscription={subscription} plans={availablePlans} display={display} />;
+    return <AccountSuspendedNotice branding={branding} subscription={subscription} plans={availablePlans} display={display} startPayment={start === "1"} />;
   }
   // Multi-project accounts: what the extra projects add to each payment (nothing for every other account).
   const extra = await getWorkspaceAddon(await billingTenantFor(user.tenantId));

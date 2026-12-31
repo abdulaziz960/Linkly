@@ -1,6 +1,7 @@
 // A car showroom's ready-made order form: a public page of its own (app/order/[code]) whose link goes on the
 // showroom's website, ads or a QR code. In every package; how many cars it lists grows with it (lib/business-activity.ts).
 
+import { AWAITING_PAYMENT_STATUS } from "./subscription-access";
 import { randomBytes } from "crypto";
 import { prisma } from "./prisma";
 import { ensureSchema } from "./database";
@@ -78,7 +79,7 @@ export async function findOpenForm(code: string): Promise<(OrderForm & { tenantI
   const row = rows[0];
   if (!row || (await getTenantActivity(row.tenant_id)) !== "cars") return null;
   const subscription = await getTenantSubscriptionRow(row.tenant_id);
-  if (!subscription || subscription.status === "متوقف") return null;
+  if (!subscription || subscription.status === "متوقف" || subscription.status === AWAITING_PAYMENT_STATUS) return null;
   const company = await prisma.subscription.findUnique({ where: { tenantId: row.tenant_id }, select: { companyName: true } });
   const form = toForm(row);
   // After a move to a smaller package the form lists the first cars the package allows, until the showroom trims it.

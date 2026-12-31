@@ -4,6 +4,9 @@
  * the subscription row.
  */
 
+/** A client the platform team added who has not made the first payment yet: locked out of the dashboard, sent to pay, opened by the payment. */
+export const AWAITING_PAYMENT_STATUS = "بانتظار الدفع";
+
 /** The renewal / trial-end moment in ms, or null when the value is empty or not a real date. */
 export function parseRenewalAt(value: string | null | undefined): number | null {
   const text = typeof value === "string" ? value.trim() : "";
@@ -47,7 +50,7 @@ export function computeSubscriptionAccess(
   const renewalLapsed = overdue && graceDays !== null && expiry + graceDays * DAY_MS <= now;
 
   return {
-    expired: trialExpired || renewalLapsed || subscription.status === "متوقف",
+    expired: trialExpired || renewalLapsed || subscription.status === "متوقف" || subscription.status === AWAITING_PAYMENT_STATUS,
     overdue,
     invalidRenewalDate
   };

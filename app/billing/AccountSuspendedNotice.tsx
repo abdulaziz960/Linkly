@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useStoredLanguage } from "../useStoredLanguage";
 import { isSellableBillingCycle, SELLABLE_BILLING_CYCLES } from "../../lib/billing-pricing";
+import { AWAITING_PAYMENT_STATUS } from "../../lib/subscription-access";
 import { cycleTabLabel } from "../../lib/billing-cycle-copy";
 import { EMPTY_DISPLAY, billingPlanName, type PricingDisplay } from "../../lib/pricing-display";
 
@@ -14,6 +15,8 @@ type Subscription = { plan: string; billingCycle: string; status: string };
 const copy = {
   ar: {
     heading: "تم تعليق الحساب",
+    awaitingHeading: "حسابك جاهز، باقي الدفع",
+    awaitingBody: "أكمل دفع اشتراكك وتُفتح لوحة التحكم مباشرة.",
     trialBody: "انتهت فترتك التجريبية ولم يتم الاشتراك بعد. اشترك الآن لإعادة فتح الحساب — تعود كل بياناتك وقنواتك كما هي فور الاشتراك.",
     body: "انتهى اشتراكك ولم يُسدَّد خلال المهلة. يُرجى تسديد الاشتراك لإعادة فتح الحساب — تعود كل بياناتك وقنواتك كما هي فور السداد.",
     plan: "الباقة",
@@ -27,6 +30,8 @@ const copy = {
   },
   en: {
     heading: "Account Suspended",
+    awaitingHeading: "Your account is ready for payment",
+    awaitingBody: "Pay for your subscription and your dashboard opens right away.",
     trialBody: "Your trial has ended and you haven't subscribed yet. Subscribe now to reopen your account — all your data and channels return exactly as they were.",
     body: "Your subscription ended and wasn't paid within the grace period. Please pay to reopen your account — all your data and channels return exactly as they were.",
     plan: "Plan",
@@ -44,12 +49,15 @@ export default function AccountSuspendedNotice({
   branding,
   subscription,
   plans,
-  display = EMPTY_DISPLAY
+  display = EMPTY_DISPLAY,
+  startPayment = false
 }: {
   branding: { name: string; logoDataUrl: string };
   subscription: Subscription | null;
   plans: Plan[];
   display?: PricingDisplay;
+  /** Just activated: open the payment of the chosen plan without another click. */
+  startPayment?: boolean;
 }) {
   const [lang, setLang] = useStoredLanguage("ar");
   const router = useRouter();
@@ -59,8 +67,23 @@ export default function AccountSuspendedNotice({
   const [error, setError] = useState("");
   const text = copy[lang];
   const isTrial = subscription?.status === "تجربة";
-  async function payNow(event: FormEvent<HTMLFormElement>) {
+  const awaitingPayment = subscription?.status === AWAITING_PAYMENT_STATUS;
+  const started = useRef(false);
+  useEffect(() => {
+    if (!startPayment || !awaitingPayment || started.current) return;
+    started.current = true;
+    // Coming back from the payment page shows this page with its button instead of starting again.
+    window.history.replaceState(null, "", "/billing");
+    void pay();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, right after activation
+  }, []);
+
+  function payNow(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    void pay();
+  }
+
+  async function pay() {
     if (!planId || loading) return;
     setLoading(true);
     setError("");
@@ -104,8 +127,8 @@ export default function AccountSuspendedNotice({
             <path d="M8 11V7a4 4 0 0 1 8 0v4" />
           </svg>
         </div>
-        <h1>{text.heading}</h1>
-        <p>{isTrial ? text.trialBody : text.body}</p>
+        <h1>{awaitingPayment ? text.awaitingHeading : text.heading}</h1>
+        <p>{awaitingPayment ? text.awaitingBody : isTrial ? text.trialBody : text.body}</p>
         {plans.length ? (
           <form className="suspended-checkout" onSubmit={payNow}>
             <div className="suspended-checkout-field">
