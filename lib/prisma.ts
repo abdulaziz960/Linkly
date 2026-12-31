@@ -21,8 +21,8 @@ if (process.env.DATABASE_URL?.startsWith("postgres")) {
   // Cap the pool per instance. Uncapped, each Cloud Run instance opened ~12
   // connections; four instances exhausted the Cloud SQL instance (max ~50 on
   // 1.7 GB, some reserved for admins) and every query failed with P2037 "too
-  // many connections" (2026-10-21). 4 x maxScale 5, doubled while a deploy
-  // overlaps old and new instances, stays under it. DB_CONNECTION_LIMIT overrides.
+  // many connections" (2026-10-21). 4 per instance (the client below
+  // is shared by the whole process) x maxScale 10 stays under it. DB_CONNECTION_LIMIT overrides.
   if (!databaseUrl.searchParams.has("connection_limit")) {
     databaseUrl.searchParams.set("connection_limit", process.env.DB_CONNECTION_LIMIT || "4");
   }
@@ -73,6 +73,7 @@ export const prisma =
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"]
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-}
+// One client per server process, in production too. The production build puts a copy of this file in the start-up hook, in the
+// pages and in the API routes; with a client in each copy an instance opened 3 x connection_limit connections, and four busy
+// instances used up the database's ~47 slots: the public pages answered 500 for 15 minutes (2026-12-31).
+globalForPrisma.prisma = prisma;
