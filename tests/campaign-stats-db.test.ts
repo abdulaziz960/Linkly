@@ -99,6 +99,20 @@ describe("campaign numbers come from the recipient rows", () => {
     expect(await prisma.campaignBalanceEntry.findUnique({ where: { id: `usage-${campaignId}` } })).toMatchObject({ messages: -2, kind: "usage", campaignId });
   });
 
+  it("finds the customers who left whatever format their number is stored in", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { getCampaigns } = await import("../lib/database");
+    const left = "tenant-campaign-left";
+    const at = "2026-10-01T00:00:00.000Z";
+    await prisma.campaign.create({ data: { id: "left-campaign", tenantId: left, name: "x", headerMediaDataUrl: "data:image/png;base64,AA", total: 5, progress: "100%", status: "الحملة أنجزت", updatedAt: at } });
+    await prisma.customer.createMany({ data: ["0500000041", "+966 50 000 0042", "966500000043"].map((phone, index) => ({ id: `left-${index}`, name: "x", phone, initial: "x", tenantId: left, marketingOptOut: 1, marketingOptOutAt: "2026-10-02T00:00:00.000Z" })) });
+    await prisma.campaignRecipient.createMany({ data: ["+966500000041", "966500000042", "050-000-0043", "966500000044"].map((phone) => ({ id: `left-${phone}`, campaignId: "left-campaign", tenantId: left, phone, status: "تم الإرسال", sentAt: at, createdAt: at })) });
+    const [campaign] = await getCampaigns(left);
+    expect(campaign.stats?.buckets).toEqual({ notReceived: 0, notOpened: 1, opened: 0, clicked: 0, unsubscribed: 3 });
+    expect(campaign.stats?.unsubscribed).toBe(3);
+    expect(campaign.hasHeaderMedia).toBe(true);
+  });
+
   it("backfills a ledger entry for campaigns that sent before the ledger existed", async () => {
     const { prisma } = await import("../lib/prisma");
     const { backfillCampaignBalanceEntries } = await import("../lib/database");
