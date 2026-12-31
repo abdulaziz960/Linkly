@@ -155,8 +155,9 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       >
         {pending?.requireText ? (
           <label className="ds-field">
-            <span>اكتب <b dir="ltr">{pending.requireText}</b> للتأكيد</span>
-            <input className="ds-input" value={typed} onChange={(event) => setTyped(event.target.value)} dir="ltr" autoComplete="off" />
+            <span>اكتب «<bdi>{pending.requireText}</bdi>» كاملًا للتأكيد</span>
+            <input className="ds-input" value={typed} onChange={(event) => setTyped(event.target.value)} dir="auto" autoComplete="off" />
+            {blocked && typed.trim() ? <span className="ds-field-hint" role="status">النص غير مطابق بعد. اكتبه كاملًا كما هو بين القوسين.</span> : null}
           </label>
         ) : null}
       </Dialog>

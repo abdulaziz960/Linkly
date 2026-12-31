@@ -93,4 +93,35 @@ describe("a client the platform team adds, who pays first", () => {
     expect(trial.body.data.subscription.status).toBe("تجربة");
     expect((await activate(trial.body.data.inviteDelivery.activationUrl)).body.next).toBeUndefined();
   });
+
+  it("turns a trial into awaiting payment without deleting it, once, and only for a client who never paid", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { PATCH } = await import("../app/api/admin/clients/[id]/awaiting-payment/route");
+    const convert = (id: string, body: unknown) => PATCH(new NextRequest(`http://localhost/api/admin/clients/${id}/awaiting-payment`, { method: "PATCH", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+    const row = (tenantId: string) => prisma.subscription.findUniqueOrThrow({ where: { tenantId } });
+    const trial = async (email: string) => (await create(email, { status: "تجربة", billingCycle: "تجربة 3 أيام" })).body.data;
+
+    const first = await trial("convert-one@example.com");
+    const id = first.subscription.tenantId;
+    expect((await convert(id, { billingCycle: "تجربة 3 أيام", monthlyPrice: 200 })).status).toBe(400);
+    expect((await convert(id, { billingCycle: "شهري", monthlyPrice: 0 })).status).toBe(400);
+    expect((await row(id)).status).toBe("تجربة");
+    expect((await convert(id, { billingCycle: "شهري", monthlyPrice: 200 })).status).toBe(200);
+    expect(await row(id)).toMatchObject({ status: "بانتظار الدفع", billingCycle: "شهري", amount: 200, customPrice: 0, plan: PLAN });
+    expect(await prisma.userAccount.count({ where: { tenantId: id } }) + await prisma.employee.count({ where: { tenantId: id } })).toBeGreaterThan(0);
+    // The activation link sent before still works, and now leads to the payment.
+    expect((await activate(first.inviteDelivery.activationUrl)).body.next).toBe("/billing?start=1");
+    expect((await convert(id, { billingCycle: "شهري", monthlyPrice: 200 })).status).toBe(409);
+
+    const agreed = (await trial("convert-two@example.com")).subscription.tenantId;
+    const { priceForCycle } = await import("../lib/billing-pricing");
+    expect((await convert(agreed, { billingCycle: "سنوي", monthlyPrice: 150 })).status).toBe(200);
+    expect(await row(agreed)).toMatchObject({ amount: priceForCycle(150, "سنوي"), customPrice: priceForCycle(150, "سنوي"), customPriceCycle: "سنوي", customPricePlan: PLAN });
+
+    const paid = (await trial("convert-three@example.com")).subscription.tenantId;
+    await prisma.subscriptionPayment.create({ data: { id: "pay-convert", tenantId: paid, amount: 200, status: "مكتمل", createdAt: new Date().toISOString() } });
+    expect((await convert(paid, { billingCycle: "شهري", monthlyPrice: 200 })).status).toBe(409);
+    expect((await row(paid)).status).toBe("تجربة");
+    expect((await convert("nobody", { billingCycle: "شهري", monthlyPrice: 200 })).status).toBe(404);
+  });
 });
