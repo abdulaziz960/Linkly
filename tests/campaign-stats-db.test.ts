@@ -113,6 +113,21 @@ describe("campaign numbers come from the recipient rows", () => {
     expect(campaign.hasHeaderMedia).toBe(true);
   });
 
+  it("counts more customers who left than one query can name", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { getCampaigns } = await import("../lib/database");
+    const many = "tenant-campaign-many-left";
+    const at = "2026-10-01T00:00:00.000Z";
+    const phones = Array.from({ length: 1100 }, (_, index) => String(966510000000 + index));
+    await prisma.campaign.create({ data: { id: "many-left", tenantId: many, name: "x", total: 1101, progress: "100%", status: "الحملة أنجزت", updatedAt: at } });
+    await prisma.customer.createMany({ data: phones.map((phone) => ({ id: `many-${phone}`, name: "x", phone, initial: "x", tenantId: many, marketingOptOut: 1, marketingOptOutAt: "2026-10-02T00:00:00.000Z" })) });
+    await prisma.campaignRecipient.createMany({ data: phones.map((phone) => ({ id: `many-${phone}`, campaignId: "many-left", tenantId: many, phone, status: "تم الإرسال", sentAt: at, createdAt: at })) });
+    // Never sent to: leaving is not this row's doing.
+    await prisma.campaignRecipient.create({ data: { id: "many-unsent", campaignId: "many-left", tenantId: many, phone: phones[0], status: "بانتظار الإرسال", sentAt: "", createdAt: at } });
+    const [campaign] = await getCampaigns(many);
+    expect(campaign.stats?.unsubscribed).toBe(1100);
+  });
+
   it("backfills a ledger entry for campaigns that sent before the ledger existed", async () => {
     const { prisma } = await import("../lib/prisma");
     const { backfillCampaignBalanceEntries } = await import("../lib/database");

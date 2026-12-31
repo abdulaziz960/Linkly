@@ -51,9 +51,10 @@ export async function loadCampaignStats(tenantId: string, campaigns: Array<{ id:
     // The stored numbers are in any format, so they are compared after normalizing: only the numbers first, then the rows of those who left.
     const numbers = await prisma.campaignRecipient.groupBy({ by: ["phone"], where: { tenantId, sentAt: { not: "" } } });
     const left = numbers.map((row) => row.phone).filter((phone) => optOutAtByPhone.has(normalizeWhatsAppPhone(phone)));
-    const sentRows = await prisma.campaignRecipient.findMany({ where: { tenantId, sentAt: { not: "" }, phone: { in: left } }, select: { campaignId: true, phone: true, sentAt: true, status: true, readAt: true, clickedAt: true, repliedAt: true, deliveryFailed: true } });
-    for (const recipient of sentRows) {
-      if (!recipientUnsubscribed(optOutAtByPhone, recipient.phone, recipient.sentAt)) continue;
+    // Unsent rows are skipped below, not here: with a "not" filter Prisma cannot split a list too long for one query, and fails.
+    const rows = await prisma.campaignRecipient.findMany({ where: { tenantId, phone: { in: left } }, select: { campaignId: true, phone: true, sentAt: true, status: true, readAt: true, clickedAt: true, repliedAt: true, deliveryFailed: true } });
+    for (const recipient of rows) {
+      if (!recipient.sentAt || !recipientUnsubscribed(optOutAtByPhone, recipient.phone, recipient.sentAt)) continue;
       unsubscribedByCampaign.set(recipient.campaignId, (unsubscribedByCampaign.get(recipient.campaignId) ?? 0) + 1);
       const was = engagementBucketFor(recipient);
       if (!was) continue;
