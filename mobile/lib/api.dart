@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import 'models.dart';
 
@@ -45,6 +46,12 @@ class Api {
   /// The server no longer accepts the session.
   VoidCallback? onExpired;
 
+  /// The person moved to another of their companies: everything on screen is the old one's.
+  VoidCallback? onWorkspaceChanged;
+
+  /// While the password changes the server already refuses the old session, and the new one is not here yet.
+  bool _changingSession = false;
+
   String? _inboxEtag;
 
   Uri _uri(String path) => Uri.parse('$apiBase$path');
@@ -64,7 +71,7 @@ class Api {
     }
     if (response.statusCode < 400) return response;
     // A send can also answer 401 when a linked channel's own access expired, so the session is asked about before signing out.
-    if (response.statusCode == 401 && sentWith != null && sentWith == session && !await _sessionAlive()) onExpired?.call();
+    if (response.statusCode == 401 && !_changingSession && sentWith != null && sentWith == session && !await _sessionAlive() && !_changingSession && sentWith == session) onExpired?.call();
     throw ApiException(_errorText(response), response.statusCode);
   }
 
@@ -88,13 +95,13 @@ class Api {
     return response.statusCode == 413 ? 'حجم المرفق أكبر من الحد المسموح.' : 'تعذر تنفيذ العملية (${response.statusCode}).';
   }
 
-  Future<Map<String, dynamic>> _json(String method, String path, [Object? body]) async {
+  Future<Map<String, dynamic>> _json(String method, String path, [Object? body, Duration timeout = const Duration(seconds: 30)]) async {
     final request = http.Request(method, _uri(path));
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }
-    return _decode(await _send(request));
+    return _decode(await _send(request, timeout: timeout));
   }
 
   static Map<String, dynamic> _decode(http.Response response) => jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
@@ -117,14 +124,34 @@ class Api {
     return _finishLogin(response, _decode(response));
   }
 
+  /// Answers the same whether or not the address has an account.
+  Future<String> forgotPassword(String email) async => (await _json('POST', '/api/auth/forgot-password', {'email': email}))['message'] as String;
+
   Future<void> resendCode(String pendingToken) => _json('POST', '/api/auth/2fa/resend', {'pendingToken': pendingToken});
 
-  Future<LoginResult> _finishLogin(http.Response response, Map<String, dynamic> body) async {
+  Future<void> _keepSession(http.Response response) async {
     final value = RegExp('$sessionCookie=([^;,]+)').firstMatch(response.headers['set-cookie'] ?? '')?.group(1);
     if (value == null) throw ApiException('تعذر تسجيل الدخول. حاول مجددًا.');
     session = value;
     _inboxEtag = null;
     await onSession?.call(value);
+  }
+
+  /// Signs the account out everywhere else; this device gets a new session.
+  Future<void> changePassword(String current, String next) async {
+    final request = http.Request('POST', _uri('/api/account/password'))
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode({'currentPassword': current, 'newPassword': next});
+    _changingSession = true;
+    try {
+      await _keepSession(await _send(request));
+    } finally {
+      _changingSession = false;
+    }
+  }
+
+  Future<LoginResult> _finishLogin(http.Response response, Map<String, dynamic> body) async {
+    await _keepSession(response);
     try {
       // Only this one says which sections the person may open.
       return LoggedIn(await me());
@@ -134,6 +161,7 @@ class Api {
   }
 
   Future<User> me() async {
+    _inboxEtag = null; // It may be another company's inbox now.
     final body = await _json('GET', '/api/auth/me');
     return User.fromJson({...body['user'] as Map<String, dynamic>, 'access': body['access']});
   }
@@ -143,6 +171,16 @@ class Api {
 
   /// The whole answer, for the few addresses that do not wrap it in `data`.
   Future<Map<String, dynamic>> raw(String method, String path, [Object? body]) => _json(method, path, body);
+
+  /// A form with an optional picture (a data address), for the addresses that take files.
+  Future<dynamic> form(String path, Map<String, String> fields, {String picture = ''}) async {
+    final request = http.MultipartRequest('POST', _uri(path))..fields.addAll(fields);
+    if (picture.isNotEmpty) {
+      final data = UriData.parse(picture);
+      request.files.add(http.MultipartFile.fromBytes('headerMedia', data.contentAsBytes(), filename: 'picture.${data.mimeType.split('/').last}', contentType: MediaType.parse(data.mimeType)));
+    }
+    return _decode(await _send(request, timeout: const Duration(seconds: 90)))['data'];
+  }
 
   /// Ends the session on the server too. The device forgets it even when the server cannot be reached.
   Future<void> logout() async {
@@ -201,6 +239,22 @@ class Api {
         'replyToMessageId': ?replyToMessageId,
         'replyToCommentId': ?replyToCommentId,
       });
+
+  static String _summary(String id) => '/api/conversations/${Uri.encodeComponent(id)}/summary';
+
+  Future<Map<String, dynamic>> summary(String id) async => (await _json('GET', _summary(id)))['data'] as Map<String, dynamic>;
+
+  /// Longer than the server itself waits for the AI.
+  Future<Map<String, dynamic>> summarize(String id) async => (await _json('POST', _summary(id), null, const Duration(seconds: 70)))['data'] as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> suggest(String id, String operation, String draft) async =>
+      (await _json('POST', '/api/conversations/${Uri.encodeComponent(id)}/suggest-reply', {'operation': operation, 'language': operation == 'translate' ? 'en' : 'ar', 'draft': draft}, const Duration(seconds: 70)))['data'] as Map<String, dynamic>;
+
+  Future<void> transcribe(String id, String messageId) => _json('POST', '${_messages(id)}/${Uri.encodeComponent(messageId)}/transcribe', {'language': 'ar'}, const Duration(seconds: 70));
+
+  Future<void> deleteMessage(String id, String messageId) => _json('DELETE', '${_messages(id)}/${Uri.encodeComponent(messageId)}');
+
+  Future<void> deleteConversation(String id) => _json('DELETE', '/api/conversations/${Uri.encodeComponent(id)}');
 
   Future<void> sendTemplate(String id, Template template) => _json('POST', _messages(id), {
         'direction': 'out',
