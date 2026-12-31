@@ -6,9 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:linkly/api.dart';
+import 'package:linkly/customers.dart';
 import 'package:linkly/inbox_screen.dart';
 import 'package:linkly/main.dart';
 import 'package:linkly/push.dart';
+import 'package:linkly/records.dart' show SectionFrame;
 import 'package:linkly/voice_recorder.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
@@ -52,6 +54,8 @@ class FakeServer {
   String role = 'مالك الحساب';
   bool expiredSubscription = false;
   int sendStatus = 200;
+  List<dynamic> stages = ['جديد', 'مهتم', 'فاز', 'خسر'];
+  bool orderFails = false;
 
   /// The sections the server allows; null for an older server that does not say.
   List<String>? views;
@@ -150,7 +154,24 @@ class FakeServer {
       ('GET', final path) when path.startsWith('/api/store-integrations/') && path.endsWith('/connection') => json({'ok': true, 'data': {'available': true, 'connection': {'status': path.contains('salla') ? 'connected' : 'disconnected', 'merchantName': 'متجر النخيل'}}}),
       ('GET', '/api/store-integrations/salla/settings') || ('PUT', '/api/store-integrations/salla/settings') => json({'ok': true, 'data': {'warnings': ['order:shipped'], 'settings': storeSettings}}),
       ('POST', '/api/customers') => json({'error': 'أدخل رقم جوال سعودي صحيح'}, 400),
-      ('GET', '/api/pipeline/stages') => json({'ok': true, 'data': {'stages': ['جديد', 'مهتم', 'فاز', 'خسر']}}),
+      ('GET', '/api/pipeline/stages') => json({'ok': true, 'data': {'stages': stages}}),
+      ('PUT', '/api/pipeline/stages') => orderFails ? json({'error': 'تغيّرت المراحل. حدّث الصفحة وأعد الترتيب'}, 409) : json({'ok': true, 'data': {'stages': stages = (jsonDecode(request.body) as Map)['order'] as List}}),
+      ('POST', '/api/pipeline/stages') => json({'ok': true, 'data': {'stages': stages = [...stages, (jsonDecode(request.body) as Map)['name']]}}),
+      ('DELETE', '/api/pipeline/stages') => json({'ok': true, 'data': {'moved': 2, 'stages': stages = [for (final stage in stages) if (stage != (jsonDecode(request.body) as Map)['name']) stage]}}),
+      ('POST', '/api/customers/import') => json({'ok': true, 'data': utf8.decode(request.bodyBytes).contains('preview')
+          ? {'total': 5, 'valid': 3, 'duplicates': 1, 'invalidCount': 1, 'statuses': [{'value': 'عميل جاد', 'count': 2, 'stage': 'مهتم'}, {'value': '', 'count': 1, 'stage': 'جديد'}], 'stages': stages}
+          : {'created': 2, 'existing': 1, 'failed': 0}}),
+      ('GET', '/api/catalog/products') => json({'ok': true, 'data': [
+        {'id': 'p1', 'name': 'قهوة', 'nameEn': 'Coffee', 'price': 30, 'currency': 'SAR', 'category': 'مشروبات', 'sku': 'C-1', 'stock': -1, 'imageUrl': 'https://example.com/c.jpg', 'productUrl': '', 'description': 'حبوب مختصة', 'active': true, 'source': 'feed'},
+      ]}),
+      ('PATCH', '/api/catalog/products/p1') => json({'ok': true, 'data': {'id': 'p1'}}),
+      ('POST', '/api/catalog/products') => json({'ok': true, 'data': {'id': 'p2'}}),
+      ('GET', '/api/catalog/branches') => json({'ok': true, 'data': [{'id': 'b1', 'name': 'فرع العليا'}, {'id': 'b2', 'name': 'فرع النرجس'}]}),
+      ('GET', '/api/catalog/products/p1/branches') => json({'ok': true, 'data': [{'id': 'b1', 'name': 'فرع العليا', 'available': true, 'stock': 4}, {'id': 'b2', 'name': 'فرع النرجس', 'available': false, 'stock': -1}]}),
+      ('PUT', '/api/catalog/products/p2/branches') => json({'error': 'تعذر الحفظ'}, 500),
+      ('GET', '/api/catalog/categories') => json({'ok': true, 'data': ['حلويات', 'مشروبات']}),
+      ('GET', '/api/catalog/options') => json({'ok': true, 'data': [{'id': 'g1', 'name': 'الحجم', 'nameEn': '', 'required': true, 'multiple': false, 'maxChoices': 1, 'options': [{'id': 'o1', 'name': 'صغير', 'nameEn': '', 'priceDelta': 0}, {'id': 'o2', 'name': 'كبير', 'nameEn': '', 'priceDelta': 5}]}]}),
+      ('GET', '/api/catalog/menu-image') => json({'ok': true, 'data': {'imageUrl': 'https://example.com/m.jpg', 'business': 'cafe'}}),
       ('GET', '/api/employees') => json({'ok': true, 'data': [
         {'id': 'e0', 'name': 'المالك', 'email': 'o@example.com', 'role': 'مالك الحساب', 'status': 'متصل', 'permissions': 'الكل', 'hasAccount': true},
         {'id': 'e1', 'name': 'سارة', 'email': 'sara@example.com', 'role': 'موظف دعم', 'status': 'مشغول', 'permissions': 'المحادثات + الوسوم', 'hasAccount': true},
@@ -234,7 +255,7 @@ void main() {
     if (shots.isEmpty) return;
     await tester.runAsync(() async {
       for (final element in find.byType(Image).evaluate()) {
-        await precacheImage((element.widget as Image).image, element);
+        await precacheImage((element.widget as Image).image, element, onError: (_, _) {});
       }
       await precacheImage(const ExactAssetImage('assets/chat-background.png', scale: 3), tester.element(find.byType(LinklyApp)));
     });
@@ -953,7 +974,12 @@ void main() {
     await start(tester, server);
     await openSection(tester, 'العملاء');
     await shot(tester, '13-contacts');
-    expect(find.byIcon(Icons.chevron_right), findsOneWidget, reason: 'an Instagram customer has no phone number to edit');
+    await tester.tap(find.byTooltip('خيارات').last);
+    await settle(tester);
+    expect(find.text('دمج عميل مكرر'), findsOneWidget);
+    expect(find.text('تعديل'), findsNothing, reason: 'an Instagram customer has no phone number to edit');
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
     await tester.enterText(find.byType(TextField), 'reem');
     await tester.pump();
     await settle(tester);
@@ -979,6 +1005,179 @@ void main() {
     await tester.tap(find.byTooltip('فتح المحادثة').first);
     await settle(tester);
     expect(find.text('وين وصل طلبي؟'), findsWidgets);
+    await stop(tester);
+  });
+
+  testWidgets('customers: narrowed by channel, and a duplicate is merged after asking', (tester) async {
+    final server = FakeServer()..views = everything;
+    await start(tester, server);
+    await openSection(tester, 'العملاء');
+    await press(tester, find.text('القناة: الكل'));
+    await tester.tap(find.text('إنستقرام (1)'));
+    await settle(tester);
+    expect(find.text('أحمد القحطاني'), findsNothing);
+    expect(find.text('تصدير Excel (1)'), findsOneWidget, reason: 'the file has what is shown');
+    await press(tester, find.byTooltip('إلغاء التصفية'));
+    expect(find.text('أحمد القحطاني'), findsOneWidget);
+
+    await pressIn(tester, 'دمج عميل مكرر');
+    await tester.tap(find.textContaining('reem.style').last);
+    await settle(tester);
+    expect(server.sent.where((request) => request.url.path.endsWith('/merge')), isEmpty);
+    await tester.tap(find.widgetWithText(FilledButton, 'دمج'));
+    await settle(tester);
+    expect(server.lastBody('POST', '/api/customers/c1/merge'), {'sourceId': 'ig-1'});
+    await stop(tester);
+  });
+
+  testWidgets('customers: a file is read first, and saved with the chosen stages', (tester) async {
+    final server = FakeServer()..views = everything;
+    await start(tester, server);
+    await openSection(tester, 'العملاء');
+    final inbox = tester.widget<SectionFrame>(find.byType(SectionFrame)).inbox;
+    // The page's own button first opens the phone's file chooser.
+    final import = importCustomers(tester.element(find.byType(SectionFrame)), inbox, 'zoho.csv', utf8.encode('الجوال,الحالة'));
+    await settle(tester);
+    expect(find.textContaining('3 عميل صالح من 5، 1 مكرر، 1 بدون رقم صالح'), findsOneWidget);
+    await shot(tester, '71-import');
+    await choose(tester, 'عميل جاد (2)', 'تم البيع');
+    await press(tester, find.text('حفظ'));
+    await import;
+    final sent = utf8.decode(server.sent.lastWhere((request) => request.url.path == '/api/customers/import').bodyBytes);
+    expect(sent, contains('commit'));
+    expect(sent, contains('{"عميل جاد":"فاز","":"جديد"}'));
+    expect(sent, contains('zoho.csv'));
+    expect(find.text('أُضيف 2 عميل، 1 موجود من قبل'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('customers: only the owner and a supervisor may import', (tester) async {
+    await start(tester, FakeServer()
+      ..views = everything
+      ..role = 'موظف دعم');
+    await openSection(tester, 'العملاء');
+    expect(find.text('أحمد القحطاني'), findsOneWidget);
+    expect(find.text('استيراد عملاء'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('products: a change keeps the picture and says where each branch stands', (tester) async {
+    final server = FakeServer()..views = [...everything, 'catalog'];
+    await start(tester, server);
+    await openSection(tester, 'الكتالوج');
+    await shot(tester, '72-products');
+    await pressIn(tester, 'تعديل');
+    expect(find.textContaining('المزامنة القادمة'), findsOneWidget, reason: 'it comes from the website file');
+    await shot(tester, '73-product');
+    await write(tester, 'السعر (ر.س)', '35');
+    await press(tester, find.text('حفظ'));
+    final body = server.lastBody('PATCH', '/api/catalog/products/p1');
+    expect((body['price'], body['stock'], body['imageUrl'], body['nameEn'], body['category'], body['sku'], body['active']), ('35', -1, 'https://example.com/c.jpg', 'Coffee', 'مشروبات', 'C-1', true));
+    expect(server.lastBody('PUT', '/api/catalog/products/p1/branches'), {
+      'branches': [{'id': 'b1', 'available': true, 'stock': 4}, {'id': 'b2', 'available': false, 'stock': null}],
+    });
+    await stop(tester);
+  });
+
+  testWidgets('products: a new one is not added twice when only its branches fail', (tester) async {
+    final server = FakeServer()..views = [...everything, 'catalog'];
+    await start(tester, server);
+    await openSection(tester, 'الكتالوج');
+    await press(tester, find.text('إضافة منتج'));
+    await write(tester, 'اسم المنتج', 'كعكة');
+    await write(tester, 'السعر (ر.س)', '12.5');
+    await choose(tester, 'التصنيف', 'حلويات');
+    await press(tester, find.text('حفظ'));
+    expect(server.lastBody('POST', '/api/catalog/products')['category'], 'حلويات');
+    expect(find.text('حُفظ المنتج. لم تُحفظ الفروع: تعذر الحفظ'), findsOneWidget);
+    expect(find.text('حفظ'), findsNothing, reason: 'the form is closed');
+    await stop(tester);
+  });
+
+  testWidgets('products: the choices of a product, and the menu picture taken away', (tester) async {
+    final server = FakeServer()..views = [...everything, 'catalog'];
+    await start(tester, server);
+    await openSection(tester, 'الكتالوج');
+    await press(tester, find.text('النشاط وصورة المنيو'));
+    await press(tester, find.text('إزالة'));
+    await press(tester, find.text('حفظ'));
+    expect([for (final request in server.sent) if (request.url.path == '/api/catalog/menu-image') request.method], ['GET', 'DELETE']);
+
+    await pressIn(tester, 'الخيارات');
+    expect(find.text('صغير، كبير (+5)'), findsOneWidget);
+    await shot(tester, '74-options');
+    await pressIn(tester, 'تعديل');
+    expect(find.widgetWithText(TextFormField, 'الخيار 4'), findsNothing);
+    await write(tester, 'الخيار 1', '');
+    await write(tester, 'الخيار 3', 'وسط');
+    await write(tester, 'السعر الإضافي للخيار 3', '3');
+    await settle(tester);
+    await press(tester, find.text('حفظ'));
+    expect(find.text('الخيار 1 مطلوب'), findsOneWidget);
+    await write(tester, 'الخيار 1', 'صغير جدًا');
+    await write(tester, 'الخيار 2', '');
+    await settle(tester);
+    await shot(tester, '75-option');
+    await press(tester, find.text('حفظ'));
+    final body = server.lastBody('POST', '/api/catalog/options');
+    expect((body['id'], body['productId']), ('g1', 'p1'));
+    expect(body['options'], [{'id': 'o1', 'name': 'صغير جدًا', 'nameEn': '', 'priceDelta': ''}, {'id': '', 'name': 'وسط', 'nameEn': '', 'priceDelta': '3'}]);
+    await stop(tester);
+  });
+
+  testWidgets('stages: the owner adds, orders and deletes them, and a refused order goes back', (tester) async {
+    final server = FakeServer()..views = everything;
+    await start(tester, server);
+    await openSection(tester, 'العملاء المحتملون');
+    await press(tester, find.text('إدارة المراحل'));
+    expect(find.byIcon(Icons.delete_outline), findsNothing, reason: 'the built-in ones stay');
+    await press(tester, find.text('إضافة مرحلة'));
+    await write(tester, 'اسم المرحلة', 'حضر الاجتماع');
+    await press(tester, find.text('حفظ'));
+    await shot(tester, '76-stages');
+
+    Future<void> dragUp() async {
+      // The message at the bottom covers the last stage.
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+      await tester.ensureVisible(find.byIcon(Icons.drag_indicator).last);
+      await tester.pump();
+      final drag = await tester.startGesture(tester.getCenter(find.byIcon(Icons.drag_indicator).last));
+      await tester.pump();
+      for (var i = 0; i < 10; i++) {
+        await drag.moveBy(const Offset(0, -10));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await drag.up();
+      await settle(tester);
+    }
+
+    await dragUp();
+    expect(server.stages.indexOf('حضر الاجتماع'), lessThan(4));
+    expect(server.stages.toSet(), {'جديد', 'مهتم', 'فاز', 'خسر', 'حضر الاجتماع'});
+    final before = [...server.stages];
+    server.orderFails = true;
+    await dragUp();
+    expect(find.text('تغيّرت المراحل. حدّث الصفحة وأعد الترتيب'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('غير مهتم')).dy < tester.getTopLeft(find.text('حضر الاجتماع')).dy, before.indexOf('خسر') < before.indexOf('حضر الاجتماع'));
+
+    await press(tester, find.byTooltip('حذف حضر الاجتماع'));
+    await tester.tap(find.widgetWithText(FilledButton, 'حذف'));
+    await settle(tester);
+    expect(server.stages, isNot(contains('حضر الاجتماع')));
+    await tester.tap(find.byType(BackButton));
+    await settle(tester);
+    expect(find.textContaining('حضر الاجتماع'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('stages: only the owner manages them', (tester) async {
+    await start(tester, FakeServer()
+      ..views = everything
+      ..role = 'مشرف');
+    await openSection(tester, 'العملاء المحتملون');
+    expect(find.text('الزيارات'), findsOneWidget);
+    expect(find.text('إدارة المراحل'), findsNothing);
     await stop(tester);
   });
 

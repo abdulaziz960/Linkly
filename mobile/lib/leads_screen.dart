@@ -7,6 +7,7 @@ import 'menu.dart';
 import 'models.dart';
 import 'records.dart';
 import 'sections.dart' show adPlatforms;
+import 'stages.dart';
 import 'theme.dart';
 import 'visits.dart';
 
@@ -217,7 +218,13 @@ class _LeadsPageState extends State<LeadsPage> {
     widget.inbox.refresh();
     try {
       final stages = await loadStages(widget.inbox.api);
-      if (mounted) setState(() => (_stageList = stages, _error = null));
+      if (!mounted) return;
+      setState(() {
+        _stageList = stages;
+        _error = null;
+        // The stage that was shown may have been deleted.
+        if (!stages.contains(_stage)) _stage = null;
+      });
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     }
@@ -228,6 +235,11 @@ class _LeadsPageState extends State<LeadsPage> {
     } on ApiException {
       // Not a showroom.
     }
+  }
+
+  Future<void> _manageStages() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => StagesPage(inbox: widget.inbox)));
+    if (mounted) await _load();
   }
 
   void _open(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -262,6 +274,7 @@ class _LeadsPageState extends State<LeadsPage> {
                       ? ('مواعيد العيادة', Icons.event_outlined, () => _open(ClinicDayPage(inbox: inbox)))
                       : ('الزيارات', Icons.event_outlined, () => _open(RecordPage(section: const AppSection('pipeline', 'الزيارات', Icons.event_outlined, inside: true), spec: visitsSpec(), inbox: inbox))),
                   if (_cars) ('طلبات السيارات', Icons.directions_car_outlined, () => _open(RecordPage(section: const AppSection('pipeline', 'طلبات السيارات', Icons.directions_car_outlined, inside: true), spec: carsSpec, inbox: inbox))),
+                  if (inbox.user.isOwner) ('إدارة المراحل', Icons.tune, _manageStages),
                 ]),
               ),
               if (_error != null) Problem(text: _error!, onRetry: _load),

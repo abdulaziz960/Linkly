@@ -172,14 +172,15 @@ class Api {
   /// The whole answer, for the few addresses that do not wrap it in `data`.
   Future<Map<String, dynamic>> raw(String method, String path, [Object? body]) => _json(method, path, body);
 
-  /// A form with an optional picture (a data address), for the addresses that take files.
-  Future<dynamic> form(String path, Map<String, String> fields, {String picture = ''}) async {
+  /// A form with an optional picture (a data address) or file, for the addresses that take files.
+  Future<dynamic> form(String path, Map<String, String> fields, {String picture = '', (String, Uint8List)? file}) async {
     final request = http.MultipartRequest('POST', _uri(path))..fields.addAll(fields);
+    if (file != null) request.files.add(http.MultipartFile.fromBytes('file', file.$2, filename: file.$1));
     if (picture.isNotEmpty) {
       final data = UriData.parse(picture);
       request.files.add(http.MultipartFile.fromBytes('headerMedia', data.contentAsBytes(), filename: 'picture.${data.mimeType.split('/').last}', contentType: MediaType.parse(data.mimeType)));
     }
-    return _decode(await _send(request, timeout: const Duration(seconds: 90)))['data'];
+    return _decode(await _send(request, timeout: const Duration(minutes: 2)))['data'];
   }
 
   /// Ends the session on the server too. The device forgets it even when the server cannot be reached.
