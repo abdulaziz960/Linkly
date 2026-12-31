@@ -19,8 +19,6 @@ process.env.LINKEDIN_PREVIEW_EMAILS = "linkedin-reviewer@browser.test";
 // No real Google calls from the browser tests (meetings are booked without a Meet link there).
 process.env.GOOGLE_CLIENT_ID = "";
 process.env.GOOGLE_CLIENT_SECRET = "";
-// Checkout only needs a key to stage a payment; no browser test reaches the gateway (e2e/client-awaiting-payment.spec.ts).
-process.env.MOYASAR_SECRET_KEY = "sk_test_browser_only";
 process.env.DEMO_LOGIN_PASSWORD = "";
 process.env.E2E_SEED_ENABLED = "";
 process.env.SUPER_ADMIN_BOOTSTRAP_PASSWORD = "";

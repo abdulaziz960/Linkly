@@ -42,13 +42,18 @@ test("a client added from the admin panel activates the account and lands on the
   if (shots) await page.screenshot({ path: `${shots}/2-list.png` });
 
   const client = await (await browser.newContext({ viewport: { width: 1100, height: 900 } })).newPage();
+  // The browser tests have no payment gateway: stand in for the staged payment, and check that it is asked for without a click.
+  let asked: unknown;
+  await client.route("**/api/billing/checkout", (route) => {
+    asked = route.request().postDataJSON();
+    return route.fulfill({ json: { paymentId: "staged-by-test" } });
+  });
   await client.goto(new URL(link).pathname + new URL(link).search);
   await client.locator('input[autocomplete="new-password"]').first().fill("Pay-first-Password-927");
   await client.locator('input[autocomplete="new-password"]').nth(1).fill("Pay-first-Password-927");
   await client.getByRole("button", { name: "تفعيل الحساب" }).click();
-  await expect(client).toHaveURL(/\/billing\/pay\//);
-  await expect(client.getByRole("heading", { name: "إتمام الدفع" })).toBeVisible();
-  if (shots) await client.screenshot({ path: `${shots}/3-pay.png`, fullPage: true });
+  await expect(client).toHaveURL(/\/billing\/pay\/staged-by-test$/);
+  expect(asked).toMatchObject({ billingCycle: "شهري" });
 
   // Leaving without paying: the dashboard stays closed and says what is left.
   await client.goto("/dashboard");
