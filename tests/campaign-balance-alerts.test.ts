@@ -3,9 +3,14 @@ import { join } from "path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const emails: Array<{ to: string; percent: number }> = [];
+let mailDown = false;
 vi.mock("../lib/email", async (original) => ({
   ...(await original<typeof import("../lib/email")>()),
-  sendLowBalanceEmail: async (input: { to: string; percent: number }) => Boolean(emails.push(input))
+  sendLowBalanceEmail: async (input: { to: string; percent: number }) => {
+    if (mailDown) throw new Error("mail is down");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return Boolean(emails.push(input));
+  }
 }));
 
 const testDbPath = join(process.cwd(), "tests", ".tmp-balance-alerts.db");
@@ -78,5 +83,27 @@ describe("sendLowBalanceAlerts", () => {
     expect(await run()).toEqual(["t-low-10 19"]);
     await prisma.campaignBalance.update({ where: { tenantId: "t-low-1" }, data: { balance: 900, lastTopUpAmount: 2000 } });
     expect(await run()).toEqual(["t-low-1 45"]);
+  });
+
+  it("sends once when two runs overlap, and again after a run that broke while sending", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { sendLowBalanceAlerts } = await import("../lib/campaign-balance-alerts");
+    const at = new Date().toISOString();
+    await prisma.userAccount.create({ data: { id: "u-overlap", name: "المالك", email: "overlap@example.test", passwordHash: "x", role: "مالك الحساب", tenantId: "t-overlap", createdAt: at } });
+    await prisma.campaignBalance.create({ data: { tenantId: "t-overlap", balance: 30, lastTopUpAmount: 1000, updatedAt: at } });
+    const logs = () => prisma.adminLog.findMany({ where: { clientId: "t-overlap" }, select: { message: true } });
+    emails.length = 0;
+
+    mailDown = true;
+    await expect(sendLowBalanceAlerts("http://localhost")).rejects.toThrow("mail is down");
+    mailDown = false;
+    expect(await logs()).toEqual([]);
+
+    const runs = await Promise.all([1, 2, 3].map(() => sendLowBalanceAlerts("http://localhost")));
+    expect(emails).toHaveLength(3);
+    expect(runs.reduce((sum, run) => sum + run.sent, 0)).toBe(3);
+    const messages = (await logs()).map((log) => log.message);
+    expect(messages).toHaveLength(3);
+    for (const message of messages) expect(message).toContain("تم إرسال");
   });
 });

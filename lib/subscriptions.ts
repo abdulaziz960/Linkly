@@ -896,12 +896,12 @@ export function subscriptionPaymentLogMessage(amount: number, method: string, pr
   return `${base}، وتم تجديد الاشتراك.`;
 }
 
-export async function logAdminAction(tenantId: string, clientName: string, message: string, level: "معلومة" | "تنبيه" | "خطأ" = "معلومة", source = "لوحة الأدمن") {
+export async function logAdminAction(tenantId: string, clientName: string, message: string, level: "معلومة" | "تنبيه" | "خطأ" = "معلومة", source = "لوحة الأدمن", id = `log-${randomUUID()}`) {
   // The created_at column is added by ensureSchema; make sure it is there before the first write.
   await ensureSchema();
   await prisma.adminLog.create({
     data: {
-      id: `log-${randomUUID()}`,
+      id,
       at: nowTimestamp(),
       createdAt: new Date().toISOString(),
       clientId: tenantId,

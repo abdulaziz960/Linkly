@@ -33,35 +33,44 @@ export async function sendLowBalanceAlerts(baseUrl: string) {
     for (const threshold of thresholdsToAlert(percent)) {
       const marker = `[balance-alert-${threshold}:${row.tenantId}:${row.lastTopUpAmount}]`;
       if (markers.has(marker)) continue;
-      // Read again just before sending: an overlapping run may have sent it since.
-      const alreadySent = await prisma.adminLog.findFirst({ where: { clientId: row.tenantId, message: { contains: marker } } });
-      if (alreadySent) continue;
-
       const owner = await prisma.userAccount.findFirst({
         where: { tenantId: row.tenantId, role: "مالك الحساب" },
         orderBy: { createdAt: "asc" }
       });
 
-      let delivered = false;
-      if (owner?.email) {
-        const { sendLowBalanceEmail } = await import("./email");
-        const { getTenantBranding } = await import("./tenant-branding");
-        const branding = await getTenantBranding(row.tenantId);
-        delivered = await sendLowBalanceEmail({
-          to: owner.email,
-          name: owner.name,
-          remaining: row.balance,
-          percent: Math.round(percent),
-          topUpUrl: `${baseUrl}/dashboard?view=campaigns&tab=balance`,
-          branding: { name: branding.name, color: branding.color }
-        });
+      const logId = `log-balance-alert-${threshold}-${row.tenantId}-${row.lastTopUpAmount}`;
+      const logMessage = (outcome: string) =>
+        `${marker} ${outcome} تنبيه انخفاض رصيد الحملات (${Math.round(percent)}% متبقٍ، ${row.balance} رسالة) ${owner?.email ? `إلى ${owner.email}` : "- لا يوجد بريد مالك حساب"}`;
+      // Claimed before sending: the fixed id lets only one of two overlapping runs through.
+      try {
+        await logAdminAction(row.tenantId, owner?.name || row.tenantId, logMessage("جارٍ إرسال"), undefined, undefined, logId);
+      } catch (error) {
+        if ((error as { code?: string })?.code !== "P2002") throw error;
+        continue;
       }
 
-      await logAdminAction(
-        row.tenantId,
-        owner?.name || row.tenantId,
-        `${marker} ${delivered ? "تم إرسال" : "تعذر إرسال"} تنبيه انخفاض رصيد الحملات (${Math.round(percent)}% متبقٍ، ${row.balance} رسالة) ${owner?.email ? `إلى ${owner.email}` : "- لا يوجد بريد مالك حساب"}`
-      );
+      let delivered = false;
+      try {
+        if (owner?.email) {
+          const { sendLowBalanceEmail } = await import("./email");
+          const { getTenantBranding } = await import("./tenant-branding");
+          const branding = await getTenantBranding(row.tenantId);
+          delivered = await sendLowBalanceEmail({
+            to: owner.email,
+            name: owner.name,
+            remaining: row.balance,
+            percent: Math.round(percent),
+            topUpUrl: `${baseUrl}/dashboard?view=campaigns&tab=balance`,
+            branding: { name: branding.name, color: branding.color }
+          });
+        }
+      } catch (error) {
+        // Give the claim back so the next run tries again.
+        await prisma.adminLog.delete({ where: { id: logId } });
+        throw error;
+      }
+
+      await prisma.adminLog.update({ where: { id: logId }, data: { message: logMessage(delivered ? "تم إرسال" : "تعذر إرسال") } });
       if (delivered) sent += 1;
     }
   }
