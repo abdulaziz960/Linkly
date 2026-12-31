@@ -134,4 +134,54 @@ describe("campaign sending is concurrent and resilient", () => {
     expect(await prisma.campaignRecipient.count({ where: { campaignId, status: "قيد الإرسال" } })).toBe(20);
     vi.unstubAllGlobals();
   });
+
+  it("never reads the campaign's image or video while sending, and still attaches it", async () => {
+    const { prisma, campaignId } = await setup(3, 100);
+    await prisma.campaign.updateMany({ where: { tenantId, NOT: { id: campaignId } }, data: { status: "الحملة أنجزت" } });
+    await prisma.campaign.update({ where: { id: campaignId }, data: { headerMediaDataUrl: "data:image/png;base64,AAAA" } });
+    await prisma.template.updateMany({ where: { tenantId }, data: { headerType: "IMAGE" } });
+    const bodies: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(String(init.body));
+      return new Response(JSON.stringify({ messages: [{ id: "wamid.TEST" }] }), { status: 200 });
+    }));
+    const reads = [vi.spyOn(prisma.campaign, "findMany"), vi.spyOn(prisma.campaign, "findUnique"), vi.spyOn(prisma.campaign, "update"), vi.spyOn(prisma.template, "findFirst")];
+    const { processCampaignBatch } = await import("../lib/campaign-engine");
+
+    await processCampaignBatch(tenantId, 500);
+
+    expect(bodies).toHaveLength(3);
+    expect(bodies.every((body) => body.includes(`/api/whatsapp/campaign-media/${campaignId}`))).toBe(true);
+    for (const read of reads) {
+      expect(read).toHaveBeenCalled();
+      expect(JSON.stringify(await Promise.all(read.mock.results.map((result) => result.value)))).not.toContain("base64");
+      read.mockRestore();
+    }
+    await prisma.template.updateMany({ where: { tenantId }, data: { headerType: "NONE" } });
+    vi.unstubAllGlobals();
+  });
+
+  // Last: the engine stays stopped after SIGTERM.
+  it("when the server is told to stop, finishes the sends already out and leaves the rest pending", async () => {
+    const { prisma, campaignId } = await setup(40, 100);
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      process.emit("SIGTERM");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return new Response(JSON.stringify({ messages: [{ id: "wamid.TEST" }] }), { status: 200 });
+    }));
+    const { processCampaignBatch } = await import("../lib/campaign-engine");
+
+    await processCampaignBatch(tenantId, 500);
+
+    const count = (status: string) => prisma.campaignRecipient.count({ where: { campaignId, status } });
+    const sent = await count("تم الإرسال");
+    expect(sent).toBeGreaterThan(0);
+    expect(sent).toBeLessThanOrEqual(8);
+    expect(await count("جارٍ الإرسال")).toBe(0);
+    expect(await count("قيد الإرسال")).toBe(40 - sent);
+    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
+    expect([campaign?.sent, campaign?.status]).toEqual([sent, "قيد الإرسال"]);
+    expect((await prisma.campaignBalance.findUnique({ where: { tenantId } }))?.balance).toBe(100 - sent);
+    vi.unstubAllGlobals();
+  });
 });

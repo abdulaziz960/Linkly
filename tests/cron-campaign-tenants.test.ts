@@ -66,13 +66,13 @@ beforeEach(() => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
-it("sends the campaigns of 5 tenants at a time, and the emails of one tenant at a time", async () => {
+it("sends the campaigns of 3 tenants at a time, and the emails of one tenant at a time", async () => {
   const campaigns = overlapping();
   const emails = overlapping();
   work.campaign.mockImplementation(campaigns.run);
   work.email.mockImplementation(emails.run);
   expect((await runCron()).status).toBe(200);
-  expect(campaigns.seen.peak).toBe(5);
+  expect(campaigns.seen.peak).toBe(3);
   expect(emails.seen).toEqual({ now: 0, peak: 1 });
   expect(calledFor(work.campaign)).toEqual(tenants);
   expect(calledFor(work.email)).toEqual(tenants);

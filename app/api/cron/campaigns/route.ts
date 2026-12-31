@@ -24,8 +24,8 @@ import { processStoreCartReminders, syncAllSallaOrderStatuses, tenantsWithDueCar
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
-/** Each tenant sends 8 messages at a time and every send makes about 3 queries, on a pool of 4 connections (lib/prisma.ts). */
-const CAMPAIGN_TENANTS_AT_ONCE = 5;
+/** Each tenant sends 8 messages at a time, about 3 queries each, on the 4 connections this process shares with users' requests (lib/prisma.ts). */
+const CAMPAIGN_TENANTS_AT_ONCE = 3;
 const baseUrl = () => (process.env.NODE_ENV === "production"
   ? "https://linklysa.io"
   : process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -114,13 +114,22 @@ export async function GET(request: NextRequest) {
       logFailure(tenantId, error);
     }
   };
+  // One at a time too: a recurring campaign is copied with its image/video (up to 16 MB) and recipient list.
+  const sendingTenants: string[] = [];
+  for (const tenantId of tenantIds) {
+    try {
+      await activateDueScheduledCampaigns(tenantId);
+      await activateDueRecurringCampaigns(tenantId);
+      sendingTenants.push(tenantId);
+    } catch (error) {
+      logFailure(tenantId, error);
+    }
+  }
   let nextTenant = 0;
   const campaignWorker = async () => {
-    while (nextTenant < tenantIds.length) {
-      const tenantId = tenantIds[nextTenant++];
+    while (nextTenant < sendingTenants.length) {
+      const tenantId = sendingTenants[nextTenant++];
       try {
-        await activateDueScheduledCampaigns(tenantId);
-        await activateDueRecurringCampaigns(tenantId);
         await processCampaignBatch(tenantId, 500, { deadlineAt: campaignDeadline });
         otherWork = otherWork.then(() => runOtherWork(tenantId));
       } catch (error) {
