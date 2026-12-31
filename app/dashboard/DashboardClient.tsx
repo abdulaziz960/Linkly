@@ -8,7 +8,7 @@ import DialogHost from "../components/DialogHost";
 import { confirmDialog, notify } from "../../lib/ui-dialogs";
 import { useConversationDrafts } from "./components/chat-experience";
 import type { HeldAttachments } from "../../lib/chat-ui";
-import { RECENT_MESSAGES, withThread } from "../../lib/conversation-window";
+import { mergeInbox, RECENT_MESSAGES, withThread, type InboxDelta } from "../../lib/conversation-window";
 import { chatAttachmentTooLargeMessage } from "../../lib/chat-attachment-limits";
 import { attachmentFormData, dataUrlToBlob, postWithUploadProgress } from "./attachment-upload";
 import { FormEvent, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -197,8 +197,10 @@ async function fetchData<T>(path: string) {
   const response = await fetch(path, cached ? { headers: { "If-None-Match": cached.etag } } : undefined);
   if (response.status === 304 && cached) return cached.data as T;
   if (!response.ok) return null;
-  const payload = (await response.json()) as { ok: boolean; data?: T };
-  const data = payload.ok && payload.data !== undefined ? payload.data : null;
+  const payload = (await response.json()) as { ok: boolean; data?: T; delta?: true };
+  // Merged into the copy this request's ETag named, not whatever a later answer has put in the cache meanwhile.
+  const data = payload.delta && cached ? mergeInbox(cached.data as Conversation[], payload as unknown as InboxDelta) as T
+    : payload.ok && payload.data !== undefined ? payload.data : null;
   const etag = response.headers.get("etag");
   if (etag && data !== null) conditionalCache.set(path, { etag, data });
   return data;
@@ -209,9 +211,9 @@ async function fetchData<T>(path: string) {
  * a single project is its own inbox plus the conversations handed to the user from other projects. Everyone else: the normal inbox.
  */
 async function fetchConversations(workspace: WorkspaceState | null): Promise<Conversation[] | null> {
-  if (!workspace) return fetchData<Conversation[]>("/api/conversations?recent=1");
+  if (!workspace) return fetchData<Conversation[]>("/api/conversations?recent=1&delta=1");
   if (workspace.scope === "all") return fetchData<Conversation[]>("/api/workspaces/inbox?mode=all&recent=1");
-  const own = await fetchData<Conversation[]>("/api/conversations?recent=1");
+  const own = await fetchData<Conversation[]>("/api/conversations?recent=1&delta=1");
   if (!own) return own;
   const extras = await fetchData<Conversation[]>("/api/workspaces/inbox?mode=extras&recent=1");
   if (!extras?.length) return own;

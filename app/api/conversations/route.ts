@@ -1,7 +1,6 @@
 import { purgeExpiredLinkedinComments } from "../../../lib/linkedin-data";
-import { withLinkedinNames } from "../../../lib/linkedin-names";
 import { NextRequest } from "next/server";
-import { createHash } from "crypto";
+import { getBuiltInbox, inboxBody, inboxDelta } from "../../../lib/built-inbox";
 import { getConversations } from "../../../lib/database";
 import { getCurrentUser } from "../../../lib/auth";
 import { getEmployeeForUser, getVisibleAssigneeNames } from "../../../lib/permissions-server";
@@ -23,16 +22,8 @@ async function assigneeScopeFor(user: { role: string; email: string; tenantId: s
   return getVisibleAssigneeNames(user, employee);
 }
 
-// The last inbox built for each (workspace, visible-assignees) pair, kept while the cheap fingerprint
-// (lib/conversations-version.ts) says nothing changed: an unchanged inbox is answered from memory instead of
-// being rebuilt (about 2 MB, hundreds of milliseconds) on every poll of every open tab. Entries older than
-// MAX_AGE_MS are rebuilt regardless, which also refreshes the time-based fields (the 24-hour window).
-const MAX_AGE_MS = 30_000;
-// Each entry is about 2 MB: 30 keeps the cache near 60 MB per server copy (200 could reach 400 MB).
-const MAX_ENTRIES = 30;
 const LINKEDIN_PURGE_EVERY_MS = 60_000;
 const linkedinPurgedAt = new Map<string, number>();
-const builtInboxes = new Map<string, { version: string; etag: string; body: string; at: number }>();
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
@@ -51,16 +42,9 @@ export async function GET(request: NextRequest) {
   // recent=1: only each conversation's latest messages. Without it, as before: installed apps up to 1.0.2 expect every message.
   const recent = request.nextUrl.searchParams.get("recent") === "1";
 
-  const cacheKey = `${recent ? "recent" : "all"}|${user.tenantId}|${Array.isArray(assigneeNames) ? [...assigneeNames].sort().join(",") : assigneeNames ?? "*"}`;
-  const version = await inboxFingerprint(user.tenantId, assigneeNames);
-  const cached = builtInboxes.get(cacheKey);
-  if (cached && cached.version === version && Date.now() - cached.at < MAX_AGE_MS) {
-    const headers = { ETag: cached.etag, "Cache-Control": "private, no-store" };
-    if (request.headers.get("if-none-match") === cached.etag) return new Response(null, { status: 304, headers });
-    return new Response(cached.body, { status: 200, headers: { ...headers, "Content-Type": "application/json" } });
-  }
-
-  const body = JSON.stringify({ ok: true, data: await withLinkedinNames(user.tenantId, await getConversations(user.tenantId, assigneeNames, { recent })) });
+  // delta=1: the client can merge a partial answer (mergeInbox in lib/conversation-window.ts) into the inbox its ETag names.
+  const delta = request.nextUrl.searchParams.get("delta") === "1";
+  const inbox = await getBuiltInbox(await inboxFingerprint(user.tenantId, assigneeNames), user.tenantId, assigneeNames, recent);
 
   // The dashboard re-fetches this every few seconds and the body is the whole
   // inbox (about 2 MB), which made it ~90% of the site's outbound traffic. The
@@ -68,12 +52,10 @@ export async function GET(request: NextRequest) {
   // client already holds identical data - it can never serve a stale inbox.
   // no-store keeps the browser from writing private conversations to its disk
   // cache; the dashboard sends If-None-Match itself and keeps the last copy in memory.
-  const etag = `"${createHash("sha1").update(body).digest("base64url")}"`;
-  for (const [key, entry] of builtInboxes) if (Date.now() - entry.at >= MAX_AGE_MS) builtInboxes.delete(key);
-  if (builtInboxes.size >= MAX_ENTRIES) builtInboxes.clear();
-  builtInboxes.set(cacheKey, { version, etag, body, at: Date.now() });
-  const headers = { ETag: etag, "Cache-Control": "private, no-store" };
-  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+  const headers = { ETag: inbox.etag, "Cache-Control": "private, no-store" };
+  const held = request.headers.get("if-none-match");
+  if (held === inbox.etag) return new Response(null, { status: 304, headers });
+  const body = (delta && inboxDelta(inbox, held)) || inboxBody(inbox);
   return new Response(body, { status: 200, headers: { ...headers, "Content-Type": "application/json" } });
 }
 

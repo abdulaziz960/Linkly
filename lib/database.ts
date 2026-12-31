@@ -3220,7 +3220,7 @@ export async function getCustomers(tenantId = "tenant-demo"): Promise<Customer[]
 }
 
 /** The latest messages of each conversation (see RECENT_MESSAGES), oldest first, without attachment bodies. */
-async function recentMessages(tenantId: string, assignees: string[] | undefined, id: string | undefined) {
+async function recentMessages(tenantId: string, assignees: string[] | undefined, ids: string[] | undefined) {
   const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   return prisma.$queryRaw<MessageRow[]>`
     SELECT id, conversation_id AS "conversationId", direction, text, time, created_at AS "createdAt", author,
@@ -3234,17 +3234,81 @@ async function recentMessages(tenantId: string, assignees: string[] | undefined,
       INNER JOIN conversations c ON c.id = m.conversation_id
       WHERE c.tenant_id = ${tenantId}
         ${assignees ? Prisma.sql`AND c.assignee IN (${Prisma.join(assignees)})` : Prisma.empty}
-        ${id ? Prisma.sql`AND c.id = ${id}` : Prisma.empty}
+        ${ids ? Prisma.sql`AND c.id IN (${Prisma.join(ids)})` : Prisma.empty}
     ) ranked
     WHERE newest_rank <= ${RECENT_MESSAGES} OR created_at >= ${dayAgo}
     ORDER BY created_at ASC, id ASC`;
 }
 
-/** `recent`: only each conversation's latest messages, for the inbox. `id`: that conversation alone. */
-export async function getConversations(tenantId = "tenant-demo", assigneeName?: string | string[], { recent = false, id }: { recent?: boolean; id?: string } = {}): Promise<Conversation[]> {
+/** Where each conversation's customer came from: its ad, and whether it began as a lead form. */
+async function conversationOrigins(tenantId: string) {
+  // The ad behind each lead (captured from click-to-WhatsApp referrals and lead forms), for the leads page filters.
+  // The table is created on first use, so a workspace that never had one simply has no sources.
+  const adSources = new Map<string, { platform: string; headline: string; matchedBy: string }>();
+  try {
+    const rows = await prisma.$queryRaw<Array<{ conversation_id: string; platform: string; headline: string; matched_by: string }>>`SELECT conversation_id, platform, headline, matched_by FROM conversation_ad_source WHERE tenant_id = ${tenantId}`;
+    for (const row of rows) adSources.set(row.conversation_id, { platform: row.platform, headline: row.headline, matchedBy: row.matched_by });
+  } catch {
+    // no ad sources yet
+  }
+  // Conversations that began as a lead-form submission (a record in the leads table), whatever their ad source says.
+  const formConversationIds = new Set<string>();
+  try {
+    const leadRows = await prisma.lead.findMany({ where: { tenantId, conversationId: { not: "" } }, select: { conversationId: true } });
+    for (const row of leadRows) formConversationIds.add(row.conversationId);
+  } catch {
+    // no leads yet
+  }
+  return { adSources, formConversationIds };
+}
+
+/**
+ * For each visible conversation, in the inbox's order, a mark that moves when anything getConversations returns for it is
+ * written (lib/built-inbox.ts rebuilds only those). "" means it cannot be told and must always be rebuilt.
+ * shortcut: message texts are only measured, so an edit that keeps their total length waits for the next whole rebuild.
+ */
+export async function getConversationMarks(tenantId: string, assigneeName?: string | string[]): Promise<Map<string, string>> {
   await ensureSeeded();
+  const assignees = assigneeName ? [assigneeName].flat() : undefined;
+  const [rows, messages, { adSources, formConversationIds }] = await Promise.all([
+    prisma.conversation.findMany({
+      where: { tenantId, ...(assignees ? { assignee: { in: assignees } } : {}) },
+      orderBy: { lastActivityAt: "desc" },
+      include: { customer: true, tags: true }
+    }),
+    prisma.$queryRaw<Array<{ id: string; mark: string }>>`
+      SELECT m.conversation_id AS id,
+             m.delivery_status || ':' || MAX(m.created_at) || ':' || CAST(COUNT(*) AS TEXT) || ':' || CAST(SUM(LENGTH(m.text)) AS TEXT)
+               || ':' || CAST(SUM(LENGTH(m.transcript)) AS TEXT) || ':' || CAST(SUM(LENGTH(m.delivery_error)) AS TEXT) || ':' || CAST(SUM(LENGTH(m.reply_to_text)) AS TEXT)
+               || ':' || CAST(SUM(CASE WHEN m.attachment_type <> '' AND m.attachment_url <> '' THEN 1 ELSE 0 END) AS TEXT) AS mark
+      FROM messages m
+      INNER JOIN conversations c ON c.id = m.conversation_id
+      WHERE c.tenant_id = ${tenantId} ${assignees ? Prisma.sql`AND c.assignee IN (${Prisma.join(assignees)})` : Prisma.empty}
+      GROUP BY m.conversation_id, m.delivery_status`,
+    conversationOrigins(tenantId)
+  ]);
+  const messageMarks = new Map<string, string[]>();
+  for (const { id, mark } of messages) {
+    const marks = messageMarks.get(id);
+    if (marks) marks.push(mark);
+    else messageMarks.set(id, [mark]);
+  }
+  const xHandles = rows.some((row) => row.channel === "x") ? await getXHandles(tenantId) : new Map<string, string>();
+  return new Map(rows.map((row) => [
+    row.id,
+    // A LinkedIn commenter's real name lives in memory only (lib/linkedin-names.ts), so the database cannot tell when it changes.
+    row.channel === "linkedin" ? "" : createHash("sha1").update(JSON.stringify([
+      row, messageMarks.get(row.id)?.sort(), adSources.get(row.id), formConversationIds.has(row.id), row.channel === "x" ? xHandles.get(row.customer.phone) : ""
+    ])).digest("base64url")
+  ]));
+}
+
+/** `recent`: only each conversation's latest messages, for the inbox. `id`: that conversation (or those) alone. */
+export async function getConversations(tenantId = "tenant-demo", assigneeName?: string | string[], { recent = false, id }: { recent?: boolean; id?: string | string[] } = {}): Promise<Conversation[]> {
+  await ensureSeeded();
+  const ids = id === undefined ? undefined : [id].flat();
   const assigneeFilter = Array.isArray(assigneeName) ? { in: assigneeName } : assigneeName;
-  const where = { tenantId, ...(assigneeFilter ? { assignee: assigneeFilter } : {}), ...(id ? { id } : {}) };
+  const where = { tenantId, ...(assigneeFilter ? { assignee: assigneeFilter } : {}), ...(ids ? { id: { in: ids } } : {}) };
   const rows = await prisma.conversation.findMany({
     where,
     orderBy: {
@@ -3271,7 +3335,7 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
   const edges = new Map<string, { first: string; lastInbound: string }>();
   if (recent && rows.length) {
     const [latest, groups] = await Promise.all([
-      recentMessages(tenantId, assigneeName ? [assigneeName].flat() : undefined, id),
+      recentMessages(tenantId, assigneeName ? [assigneeName].flat() : undefined, ids),
       prisma.message.groupBy({ by: ["conversationId", "direction"], where: { conversation: where, createdAt: { not: "" } }, _min: { createdAt: true }, _max: { createdAt: true } })
     ]);
     conversations = rows.map((row) => ({ ...row, messages: [] }));
@@ -3295,30 +3359,14 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
              CASE WHEN m.attachment_url = '' THEN '' WHEN m.attachment_url LIKE 'data:%' THEN 'inline' ELSE m.attachment_url END AS kind
       FROM messages m
       INNER JOIN conversations c ON c.id = m.conversation_id
-      WHERE c.tenant_id = ${tenantId} AND m.attachment_type <> '' ${id ? Prisma.sql`AND c.id = ${id}` : Prisma.empty}`;
+      WHERE c.tenant_id = ${tenantId} AND m.attachment_type <> '' ${ids ? Prisma.sql`AND c.id IN (${Prisma.join(ids)})` : Prisma.empty}`;
     for (const row of rows) attachmentKinds.set(row.id, row.kind);
   }
 
   const now = Date.now();
   const dayInMs = 24 * 60 * 60 * 1000;
 
-  // The ad behind each lead (captured from click-to-WhatsApp referrals and lead forms), for the leads page filters.
-  // The table is created on first use, so a workspace that never had one simply has no sources.
-  const adSources = new Map<string, { platform: string; headline: string; matchedBy: string }>();
-  try {
-    const rows = await prisma.$queryRaw<Array<{ conversation_id: string; platform: string; headline: string; matched_by: string }>>`SELECT conversation_id, platform, headline, matched_by FROM conversation_ad_source WHERE tenant_id = ${tenantId}`;
-    for (const row of rows) adSources.set(row.conversation_id, { platform: row.platform, headline: row.headline, matchedBy: row.matched_by });
-  } catch {
-    // no ad sources yet
-  }
-  // Conversations that began as a lead-form submission (a record in the leads table), whatever their ad source says.
-  const formConversationIds = new Set<string>();
-  try {
-    const leadRows = await prisma.lead.findMany({ where: { tenantId, conversationId: { not: "" } }, select: { conversationId: true } });
-    for (const row of leadRows) formConversationIds.add(row.conversationId);
-  } catch {
-    // no leads yet
-  }
+  const { adSources, formConversationIds } = await conversationOrigins(tenantId);
 
   // X customers: their @handle, shown under the display name.
   const xHandles = conversations.some((conversation) => conversation.channel === "x") ? await getXHandles(tenantId) : new Map<string, string>();
