@@ -5,7 +5,8 @@ import { hashPassword } from "../../../../lib/database";
 import { getPasswordValidationError } from "../../../../lib/passwords";
 import { consumeRateLimit, requestIdentifier } from "../../../../lib/rate-limit";
 import { prisma } from "../../../../lib/prisma";
-import { invalidateUserCache } from "../../../../lib/tenant-subscription-row";
+import { getTenantSubscriptionRow, invalidateUserCache } from "../../../../lib/tenant-subscription-row";
+import { AWAITING_PAYMENT_STATUS } from "../../../../lib/subscription-access";
 
 export const runtime = "nodejs";
 
@@ -94,7 +95,9 @@ export async function POST(request: Request) {
 
   const { passwordHash: _passwordHash, ...safeUser } = user;
   void _passwordHash;
-  const response = NextResponse.json({ user: safeUser });
+  // A client who has to pay first goes straight to the payment instead of the dashboard, which is closed to them until then.
+  const mustPay = user.role === "مالك الحساب" && (await getTenantSubscriptionRow(user.tenantId))?.status === AWAITING_PAYMENT_STATUS;
+  const response = NextResponse.json({ user: safeUser, ...(mustPay ? { next: "/billing?start=1" } : {}) });
   response.cookies.set(authCookieName, createSessionToken(user.id, SESSION_MAX_AGE_SECONDS, user.sessionVersion), {
     httpOnly: true,
     sameSite: "lax",

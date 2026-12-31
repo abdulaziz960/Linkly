@@ -52,6 +52,6 @@ describe("sortClients", () => {
 
 describe("clientCounts", () => {
   it("counts each status and the clients needing follow-up", () => {
-    expect(clientCounts(rows)).toEqual({ total: 4, active: 2, trial: 1, paused: 1, followUp: 2 });
+    expect(clientCounts(rows)).toEqual({ total: 4, active: 2, awaiting: 0, trial: 1, paused: 1, followUp: 2 });
   });
 });

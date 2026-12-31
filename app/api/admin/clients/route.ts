@@ -7,7 +7,9 @@ import { isClientGroup } from "../../../../lib/client-groups";
 import { businessTypeForActivity, isBusinessActivity } from "../../../../lib/business-activity";
 import { jsonError, jsonOk } from "../../_utils/json";
 import { isTrustedOrigin } from "../../../../lib/origin-guard";
-import { isValidRenewalAt } from "../../../../lib/subscription-access";
+import { AWAITING_PAYMENT_STATUS, isValidRenewalAt } from "../../../../lib/subscription-access";
+import { isSellableBillingCycle, priceForCycle } from "../../../../lib/billing-pricing";
+import { prisma } from "../../../../lib/prisma";
 
 export const runtime = "nodejs";
 
@@ -47,10 +49,23 @@ export async function POST(request: NextRequest) {
 
   const plan = body.plan || "باقة النمو";
   const status = body.status || "تجربة";
-  const renewalAt = body.renewal || new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const amount = Number(body.amount ?? (status === "تجربة" ? 0 : 499));
+  const awaitingPayment = status === AWAITING_PAYMENT_STATUS;
+  const renewalAt = (awaitingPayment ? new Date().toISOString().slice(0, 10) : body.renewal) || new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  let amount = Number(body.amount ?? (status === "تجربة" ? 0 : 499));
   if (!isValidRenewalAt(renewalAt)) return jsonError("تاريخ التجديد غير صالح. أدخل تاريخاً صحيحاً.", 400);
   const billingCycle = body.billingCycle || (status === "تجربة" ? "تجربة 3 أيام" : "شهري");
+
+  // The client pays first: the typed monthly price becomes what one cycle costs, kept as an agreed price when it is not the plan's own.
+  let agreedPrice: number | undefined;
+  if (awaitingPayment) {
+    if (!isSellableBillingCycle(billingCycle)) return jsonError("اختر دورة فوترة شهرية أو سنوية لعميل بانتظار الدفع", 400);
+    if (!Number.isFinite(amount) || amount < 1) return jsonError("أدخل قيمة الباقة ليدفعها العميل", 400);
+    const planRow = await prisma.plan.findFirst({ where: { name: plan, active: 1 }, select: { monthlyPrice: true } });
+    if (!planRow) return jsonError("الباقة غير متاحة", 400);
+    const typedMonthly = amount;
+    amount = Math.round(priceForCycle(typedMonthly, billingCycle));
+    if (typedMonthly !== planRow.monthlyPrice) agreedPrice = amount;
+  }
 
   // The kind of business shapes the client's dashboard and limits, exactly as when a visitor signs up.
   const activity = isBusinessActivity(body.activity) ? body.activity : null;
@@ -66,6 +81,7 @@ export async function POST(request: NextRequest) {
       amount,
       billingCycle,
       renewalAt,
+      agreedPrice,
       adminName: admin.name
     });
 

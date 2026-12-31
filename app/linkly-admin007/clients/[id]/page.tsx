@@ -40,7 +40,7 @@ import { getScheduledPlan } from "../../../../lib/scheduled-plan";
 import { isSallaBilled } from "../../../../lib/salla-billing";
 import { isShopifyBilled } from "../../../../lib/shopify-billing";
 
-const STATUS_TONE = { نشط: "success", تجربة: "warning", متوقف: "danger" } as const;
+const STATUS_TONE = { نشط: "success", تجربة: "warning", متوقف: "danger", "بانتظار الدفع": "warning" } as const;
 
 // Server timestamp for relative times; read outside render so the component stays pure.
 const nowMs = () => Date.now();
@@ -54,7 +54,7 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
   const logoTenantIds = await getClientLogoTenantIds();
   const [subscriptions, payments, logs, employees] = await Promise.all([
     getSubscriptions(),
-    getSubscriptionPayments(),
+    getSubscriptionPayments({ includeUnpaidNewClients: true }),
     getRecentAdminLogs({ clientId: tenantId, limit: 300 }),
     prisma.employee.findMany({ where: { tenantId }, orderBy: { name: "asc" } })
   ]);
@@ -204,7 +204,7 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
         <StatCard label="الباقة" value={client.plan} hint={`الدورة: ${client.billingCycle}`} icon="layers" />
         <StatCard
           label={onTrial ? "نهاية التجربة" : "التجديد"}
-          value={formatRenewalDate(client.renewalAt, true)}
+          value={client.status === "بانتظار الدفع" ? "بعد الدفع" : formatRenewalDate(client.renewalAt, true)}
           hint={renewal?.label || "الحالة طبيعية"}
           icon="calendar"
           tone={renewal ? (renewal.tier === "overdue" ? "danger" : "warning") : "neutral"}

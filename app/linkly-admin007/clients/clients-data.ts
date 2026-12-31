@@ -2,10 +2,10 @@ import { priceForCycle } from "../../../lib/billing-pricing";
 import type { SubscriptionRow } from "../types";
 import { EXTRA_USER_PRICE, getRenewalAlert } from "../utils";
 
-export type ClientStatusFilter = "الكل" | "نشط" | "تجربة" | "متوقف";
+export type ClientStatusFilter = "الكل" | "نشط" | "بانتظار الدفع" | "تجربة" | "متوقف";
 export type ClientSort = "recent" | "name" | "renewal" | "revenue";
 
-export const STATUS_FILTERS: ClientStatusFilter[] = ["الكل", "نشط", "تجربة", "متوقف"];
+export const STATUS_FILTERS: ClientStatusFilter[] = ["الكل", "نشط", "بانتظار الدفع", "تجربة", "متوقف"];
 
 export const SORT_OPTIONS: Array<{ value: ClientSort; label: string }> = [
   { value: "recent", label: "الأحدث" },
@@ -69,6 +69,7 @@ export function clientCounts(clients: SubscriptionRow[]) {
   return {
     total: clients.length,
     active: clients.filter((client) => client.status === "نشط").length,
+    awaiting: clients.filter((client) => client.status === "بانتظار الدفع").length,
     trial: clients.filter((client) => client.status === "تجربة").length,
     paused: clients.filter((client) => client.status === "متوقف").length,
     followUp: clients.filter(needsFollowUp).length

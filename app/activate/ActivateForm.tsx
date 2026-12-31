@@ -64,7 +64,7 @@ export default function ActivateForm({ lang = "ar" }: { lang?: "ar" | "en" }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token, password })
     });
-    const payload = (await response.json().catch(() => ({}))) as { message?: string; code?: string };
+    const payload = (await response.json().catch(() => ({}))) as { message?: string; code?: string; next?: string };
     setLoading(false);
 
     if (!response.ok) {
@@ -75,7 +75,7 @@ export default function ActivateForm({ lang = "ar" }: { lang?: "ar" | "en" }) {
       return;
     }
 
-    router.push("/dashboard?view=settings&welcome=1");
+    router.push(payload.next || "/dashboard?view=settings&welcome=1");
     router.refresh();
   }
 
