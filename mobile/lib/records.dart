@@ -200,15 +200,7 @@ class _RecordPageState extends State<RecordPage> {
       action: _spec.canAdd && _spec.fields.isNotEmpty ? (_spec.addLabel, _edit) : null,
       header: rows == null || rows.isEmpty
           ? null
-          : TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: 'بحث',
-                isDense: true,
-                suffixIcon: _search.text.isEmpty ? const Icon(Icons.search, size: 20) : IconButton(tooltip: 'مسح البحث', icon: const Icon(Icons.close, size: 18), onPressed: () => setState(_search.clear)),
-              ),
-            ),
+          : SearchField(controller: _search, hint: 'ابحث في ${widget.section.label}', onChanged: () => setState(() {})),
       children: [
         if (_error != null) Problem(text: _error!, onRetry: _load),
         if (rows == null && _error == null) const Loading(),
@@ -228,17 +220,44 @@ class _RecordPageState extends State<RecordPage> {
     final canEdit = _spec.fields.isNotEmpty && (_spec.canEdit?.call(row, widget.inbox.user) ?? true);
     final mayChat = widget.inbox.user.views.contains('inbox');
     final actions = [for (final action in _spec.actions?.call(row, _data) ?? const <RecordAction>[]) if (mayChat || !action.opensInbox) action];
-    return Panel(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+    final chat = actions.where((action) => action.opensInbox).firstOrNull;
+    final more = [
+      if (canEdit) ('تعديل', Icons.edit_outlined, () => _edit(row)),
+      for (final action in actions) if (action != chat) (action.label, action.icon, () => _run(row, action)),
+    ]..sort((a, b) => (_removes(a.$2) ? 1 : 0) - (_removes(b.$2) ? 1 : 0));
+    final body = Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
         Text(_spec.title(row), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         if (pills.isNotEmpty) Wrap(spacing: 6, runSpacing: 4, children: pills),
         if (subtitle.isNotEmpty) Text(subtitle, maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, height: 1.6, color: Brand.muted)),
         for (final (label, value) in _details(row)) if (value.isNotEmpty) Fact(label, value),
-        if (canEdit || actions.isNotEmpty)
-          Wrap(spacing: 4, children: [
-            for (final action in actions) TextButton.icon(onPressed: busy ? null : () => _run(row, action), icon: Icon(action.icon, size: 18), label: Text(action.label)),
-            if (canEdit) TextButton.icon(onPressed: busy ? null : () => _edit(row), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('تعديل')),
-          ]),
+      ]);
+    return Panel(
+      onTap: canEdit && !busy ? () => _edit(row) : null,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: body),
+        if (chat != null) IconButton(tooltip: chat.label, color: Brand.actionText, icon: Icon(chat.icon), onPressed: busy ? null : () => _run(row, chat)),
+        // Editing alone needs no menu: the whole card opens it.
+        if (more.length == 1 && canEdit)
+          const SizedBox(height: 48, child: Icon(Icons.chevron_right, color: Brand.muted, semanticLabel: 'تعديل'))
+        else if (more.isNotEmpty)
+          PopupMenuButton<VoidCallback>(
+            tooltip: 'خيارات',
+            enabled: !busy,
+            icon: const Icon(Icons.more_vert, color: Brand.muted),
+            onSelected: (run) => run(),
+            itemBuilder: (_) => [
+              for (final (label, icon, run) in more)
+                PopupMenuItem(
+                  value: run,
+                  child: Row(spacing: 12, children: [
+                    Icon(icon, size: 20, color: _removes(icon) ? Brand.dangerText : Brand.muted),
+                    Flexible(child: Text(label, style: _removes(icon) ? const TextStyle(color: Brand.dangerText) : null)),
+                  ]),
+                ),
+            ],
+          )
+        else if (chat != null)
+          const SizedBox(width: 24), // The chat buttons stay in one line down the list.
       ]),
     );
   }
@@ -324,7 +343,7 @@ class _RecordFormState extends State<RecordForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+        appBar: AppBar(title: Text(widget.title)),
         body: !_ready
             ? const Loading()
             : SafeArea(
@@ -439,7 +458,7 @@ Future<bool> confirm(BuildContext context, String question, String action) async
         content: Text(question),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
         ],
       ),
     ) ??
@@ -459,12 +478,8 @@ class SectionFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         drawer: SectionsDrawer(inbox: inbox, current: section.view),
-        appBar: AppBar(
-          backgroundColor: const Color(0xFFFFFDF9),
-          shape: const Border(bottom: BorderSide(color: Color(0xFFEADBCE))),
-          leading: const MenuButton(),
-          title: Text(section.label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        ),
+        appBar: AppBar(leading: const MenuButton(), title: Text(section.label)),
+        floatingActionButton: action == null ? null : FloatingActionButton.extended(heroTag: null, onPressed: action!.$2, icon: const Icon(Icons.add, size: 20), label: Text(action!.$1)),
         body: SafeArea(
           top: false,
           child: RefreshIndicator(
@@ -475,18 +490,11 @@ class SectionFrame extends StatelessWidget {
                 sliver: SliverToBoxAdapter(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
                     if (section.about.isNotEmpty) Text(section.about, style: const TextStyle(fontSize: 14, height: 1.6, color: Brand.muted)),
-                    if (action != null)
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: Brand.action, minimumSize: const Size(0, 44), textStyle: const TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 14)),
-                        onPressed: action!.$2,
-                        icon: const Icon(Icons.add, size: 18),
-                        label: Text(action!.$1),
-                      ),
                     ?header,
                   ]),
                 ),
               ),
-              SliverPadding(padding: const EdgeInsets.fromLTRB(14, 6, 14, 24), sliver: SliverList.builder(itemCount: children.length, itemBuilder: (_, index) => children[index])),
+              SliverPadding(padding: EdgeInsets.fromLTRB(14, 6, 14, action == null ? 24 : 88), sliver: SliverList.builder(itemCount: children.length, itemBuilder: (_, index) => children[index])),
             ]),
           ),
         ),
@@ -503,7 +511,7 @@ class DetailFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+        appBar: AppBar(title: Text(title)),
         body: SafeArea(top: false, child: RefreshIndicator(onRefresh: onRefresh, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(14, 10, 14, 24), children: children))),
       );
 }
@@ -556,26 +564,93 @@ mixin PageWork<W extends StatefulWidget> on State<W> {
       ];
 }
 
-/// A titled panel with an explanation and buttons.
+class SearchField extends StatelessWidget {
+  const SearchField({super.key, required this.controller, required this.hint, required this.onChanged});
+
+  final TextEditingController controller;
+  final String hint;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: controller,
+        onChanged: (_) => onChanged(),
+        textInputAction: TextInputAction.search,
+        style: const TextStyle(fontSize: 16, color: Brand.ink),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintMaxLines: 1,
+          isDense: true,
+          prefixIcon: const Icon(Icons.search, size: 20, color: Brand.muted),
+          suffixIcon: controller.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'مسح البحث',
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () {
+                    controller.clear();
+                    onChanged();
+                  },
+                ),
+        ),
+      );
+}
+
+/// Label, icon, and what it does (null while it cannot be used).
+typedef PanelAction = (String, IconData, VoidCallback?);
+
+/// What can be done with the thing above it. Unlinking and blocking are red and come last.
+class ActionRow extends StatelessWidget {
+  const ActionRow(this.actions, {super.key});
+
+  final List<PanelAction> actions;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final (label, icon, run) in [...actions.where((item) => !_removes(item.$2)), ...actions.where((item) => _removes(item.$2))])
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: _removes(icon) ? Brand.dangerText : Brand.actionText,
+                backgroundColor: _removes(icon) ? const Color(0xFFFEF2F2) : Brand.soft,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                textStyle: const TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 14, fontWeight: FontWeight.bold),
+              ),
+              onPressed: run,
+              icon: Icon(icon, size: 18),
+              label: Text(label),
+            ),
+        ]),
+      );
+}
+
+bool _removes(IconData icon) => icon == Icons.link_off || icon == Icons.block;
+
+/// A titled panel with an explanation and buttons, or one that opens a page.
 class InfoPanel extends StatelessWidget {
-  const InfoPanel(this.title, {super.key, this.about, this.pills = const [], this.body = const [], this.actions = const []});
+  const InfoPanel(this.title, {super.key, this.about, this.pills = const [], this.body = const [], this.actions = const [], this.onTap});
 
   final String title;
   final String? about;
   final List<Widget> pills;
   final List<Widget> body;
-
-  /// Label, icon, and what it does (null while it cannot be used).
-  final List<(String, IconData, VoidCallback?)> actions;
+  final List<PanelAction> actions;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => Panel(
+        onTap: onTap,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
-          Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          Row(children: [
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            if (onTap != null) const Icon(Icons.chevron_right, color: Brand.muted),
+          ]),
           if (pills.isNotEmpty) Wrap(spacing: 6, runSpacing: 4, children: pills),
           if (about != null) Text(about!, style: const TextStyle(fontSize: 14, height: 1.6, color: Brand.muted)),
           ...body,
-          if (actions.isNotEmpty) Wrap(spacing: 4, children: [for (final (label, icon, run) in actions) TextButton.icon(onPressed: run, icon: Icon(icon, size: 18), label: Text(label))]),
+          if (actions.isNotEmpty) ActionRow(actions),
         ]),
       );
 }
@@ -593,7 +668,11 @@ class MenuButton extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: Tooltip(
           message: 'فتح القائمة',
-          child: InkWell(onTap: () => Scaffold.of(context).openDrawer(), child: const Outlined(border: Color(0xFFC4D0CD), child: Icon(Icons.menu, size: 20))),
+          child: Outlined(
+            border: const Color(0xFFC4D0CD),
+            tap: (content) => InkWell(onTap: () => Scaffold.of(context).openDrawer(), child: content),
+            child: const Icon(Icons.menu, size: 20),
+          ),
         ),
       );
 }
@@ -609,7 +688,7 @@ class Panel extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: Material(
           color: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Brand.card)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Brand.card)),
           clipBehavior: Clip.antiAlias,
           child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.all(14), child: SizedBox(width: double.infinity, child: child))),
         ),
@@ -626,10 +705,15 @@ class Fact extends StatelessWidget {
   final String value;
 
   @override
-  Widget build(BuildContext context) => Text.rich(TextSpan(children: [
-        TextSpan(text: '$label: ', style: const TextStyle(color: Brand.muted)),
-        TextSpan(text: phoneOf(value), style: const TextStyle(fontWeight: FontWeight.w500)),
-      ]), style: const TextStyle(fontSize: 14, height: 1.6));
+  Widget build(BuildContext context) => MergeSemantics(
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(fontSize: 14, height: 1.6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
+            Expanded(flex: 2, child: Text(label, style: const TextStyle(color: Brand.muted))),
+            Expanded(flex: 3, child: Text(phoneOf(value), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w500))),
+          ]),
+        ),
+      );
 }
 
 class Loading extends StatelessWidget {
@@ -645,7 +729,15 @@ class Empty extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.all(40), child: Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Brand.muted)));
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.all(40),
+        child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
+            const Icon(Icons.inbox_outlined, size: 40, color: Brand.muted),
+            Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, height: 1.6, color: Brand.muted)),
+          ]),
+        ),
+      );
 }
 
 class Problem extends StatelessWidget {
@@ -657,7 +749,11 @@ class Problem extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.all(20),
-        child: Column(spacing: 8, children: [Text(text, textAlign: TextAlign.center), TextButton(onPressed: onRetry, child: const Text('إعادة المحاولة'))]),
+        child: Column(spacing: 12, children: [
+          const Icon(Icons.cloud_off, size: 40, color: Brand.muted),
+          Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, height: 1.6)),
+          FilledButton(onPressed: onRetry, child: const Text('إعادة المحاولة')),
+        ]),
       );
 }
 

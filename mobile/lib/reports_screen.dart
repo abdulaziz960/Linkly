@@ -15,26 +15,17 @@ class _Figures extends StatelessWidget {
   final List<(String, String)> items;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (_, size) {
-          // One column when the person enlarged the text.
-          final two = size.maxWidth > 300 && MediaQuery.textScalerOf(context).scale(1) < 1.5;
-          final inner = size.maxWidth - 30;
-          return Panel(
-            child: Wrap(spacing: 16, runSpacing: 18, children: [
-              for (final (label, value) in items)
-                SizedBox(
-                  width: two ? (inner - 16) / 2 : inner,
-                  child: MergeSemantics(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(value, style: const TextStyle(fontSize: 22, height: 1.3, fontWeight: FontWeight.w900)),
-                      Text(label, style: const TextStyle(fontSize: 13, color: Brand.muted)),
-                    ]),
-                  ),
-                ),
-            ]),
-          );
-        },
+  Widget build(BuildContext context) => Panel(
+        child: Column(spacing: 12, children: [
+          for (final (label, value) in items)
+            MergeSemantics(
+              child: Row(spacing: 12, children: [
+                Expanded(child: Text(label, style: const TextStyle(fontSize: 15, color: Brand.muted))),
+                // A missing number must not shout like a number.
+                Text(value, style: value == 'غير متاح' ? const TextStyle(fontSize: 15, color: Brand.muted) : const TextStyle(fontSize: 20, height: 1.3, fontWeight: FontWeight.bold)),
+              ]),
+            ),
+        ]),
       );
 }
 
@@ -62,7 +53,8 @@ class _Bar extends StatelessWidget {
 }
 
 const _openShare = Color(0xFF9FD3CC);
-const _big = TextStyle(fontSize: 44, height: 1.25, fontWeight: FontWeight.w900);
+const _lead = TextStyle(fontSize: 36, height: 1.25, fontWeight: FontWeight.w900);
+const _second = TextStyle(fontSize: 24, height: 1.3, fontWeight: FontWeight.bold);
 const _question = TextStyle(fontSize: 15, fontWeight: FontWeight.w500);
 
 /// What the owner opens the page for: how fast customers are answered.
@@ -76,7 +68,7 @@ class _Speed extends StatelessWidget {
     final within = report.withinSla;
     return Panel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('متوسط أول رد', style: _question), Text(durationText(report.firstReply), style: _big)])),
+        MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('متوسط أول رد', style: _question), Text(durationText(report.firstReply), style: _lead)])),
         if (within != null) ...[
           const SizedBox(height: 10),
           _Bar(within),
@@ -101,7 +93,7 @@ class _Volume extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('إجمالي المحادثات', style: _question), Text('${report.total}', style: _big)])),
+          MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('إجمالي المحادثات', style: _question), Text('${report.total}', style: _second)])),
           if (report.total > 0) ...[
             const SizedBox(height: 10),
             _Bar(percent(report.closed, report.total)!, rest: _openShare),
@@ -118,7 +110,7 @@ class _Title extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(2, 18, 2, 6), child: Semantics(header: true, child: Text(text, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))));
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(2, 18, 2, 6), child: Semantics(header: true, child: Text(text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))));
 }
 
 class _Periods extends StatelessWidget {
@@ -149,10 +141,24 @@ class _ReportsPageState extends State<ReportsPage> {
   /// Team name: the names of its members.
   Map<String, Set<String>> _teams = const {};
 
+  /// The messages of the period that are older than the ones the inbox brings.
+  Map<String, List<Message>> _older = const {};
+
   @override
   void initState() {
     super.initState();
+    _loadOlder();
     if (!widget.inbox.user.basicReports) _loadTeam();
+  }
+
+  Future<void> _loadOlder() async {
+    final days = _days;
+    try {
+      final older = await widget.inbox.api.activity(periodStart(days, DateTime.now()));
+      if (mounted && days == _days) setState(() => _older = older);
+    } on ApiException {
+      if (mounted) showMessage(context, 'تعذر تحميل كل رسائل الفترة، فقد تكون الأرقام ناقصة.');
+    }
   }
 
   Future<void> _loadTeam() async {
@@ -175,12 +181,15 @@ class _ReportsPageState extends State<ReportsPage> {
         listenable: widget.inbox,
         builder: (context, _) {
           final inbox = widget.inbox;
-          final report = Report(activeIn(inbox.conversations, _days, DateTime.now()));
+          final report = Report(activeIn(inbox.conversations, _days, DateTime.now(), _older));
           String rate(int? value) => value == null ? 'غير متاح' : '$value%';
           return SectionFrame(
             section: widget.section,
             inbox: inbox,
-            header: _Periods(options: const {1: 'اليوم', 7: '7 أيام', 30: '30 يومًا', 90: '90 يومًا'}, days: _days, onChanged: (days) => setState(() => _days = days)),
+            header: _Periods(options: const {1: 'اليوم', 7: '7 أيام', 30: '30 يومًا', 90: '90 يومًا'}, days: _days, onChanged: (days) {
+              setState(() => _days = days);
+              _loadOlder();
+            }),
             children: [
               if (!inbox.loaded) inbox.error == null ? const Loading() : Problem(text: inbox.error!, onRetry: inbox.refresh),
               if (inbox.loaded) ...[

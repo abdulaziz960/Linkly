@@ -765,6 +765,7 @@ export default function InboxView({
   const chatScroll = useChatScroll(messagesContainerRef, {
     conversationId: activeConversation.id,
     count: activeConversation.messages.length,
+    newestId: newestMessage?.id ?? "",
     lastIsMine: Boolean(newestMessage && newestMessage.direction !== "in" && newestMessage.author === currentUserName),
     view: `${chatPanel}:${mobileChatOpen}:${wide}`
   });

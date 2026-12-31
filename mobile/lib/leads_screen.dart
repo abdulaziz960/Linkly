@@ -17,6 +17,21 @@ const _closing = {'فاز', 'خسر'};
 String stageName(String stage, User user) => (user.clinic ? _clinicNames[stage] : null) ?? _stageNames[stage] ?? stage;
 String stageOf(Conversation item) => item.stage.isEmpty ? 'جديد' : item.stage;
 
+/// A stage in the dashboard's colours (STAGE_COLORS in app/dashboard/components/LeadDetailDrawer.tsx).
+Pill stagePill(String stage, User user, {double size = 12}) {
+  final (back, color) = switch (stage) {
+    'جديد' => (const Color(0xFFDBEAFE), const Color(0xFF1E40AF)),
+    'مهتم' => (const Color(0xFFDCFCE7), const Color(0xFF166534)),
+    'مؤهل' => (const Color(0xFFCCFBF1), const Color(0xFF115E59)),
+    'عرض سعر' => (const Color(0xFFFEF3C7), const Color(0xFF92400E)),
+    'تم الحجز' => (const Color(0xFFEDE9FE), const Color(0xFF5B21B6)),
+    'فاز' => (const Color(0xFFBBF7D0), const Color(0xFF14532D)),
+    'خسر' => (Brand.dangerBack, Brand.dangerText),
+    _ => (const Color(0xFFE2E8F0), const Color(0xFF334155)),
+  };
+  return Pill(stageName(stage, user), back: back, color: color, size: size);
+}
+
 /// Moves a lead. Winning or losing one also closes the conversation, as on the dashboard, so it is asked about first.
 Future<bool> _move(BuildContext context, InboxStore inbox, Conversation item, String stage) async {
   final closing = _closing.contains(stage);
@@ -36,23 +51,53 @@ Future<String?> pickStage(BuildContext context, List<String> stages, String curr
   final stage = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
+    showDragHandle: true,
     builder: (context) => SafeArea(
-      child: ListView(shrinkWrap: true, children: [
-        for (final stage in stages) ListTile(title: Text(stageName(stage, user)), selected: stage == current, onTap: () => Navigator.pop(context, stage)),
-      ]),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .7),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Semantics(header: true, child: const Text('اختر حالة العميل', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)))),
+          Flexible(
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
+              for (final stage in stages)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  title: Align(alignment: AlignmentDirectional.centerStart, child: stagePill(stage, user, size: 16)),
+                  trailing: stage == current ? const Icon(Icons.check, color: Brand.actionText) : null,
+                  selected: stage == current,
+                  selectedTileColor: Brand.soft,
+                  onTap: () => Navigator.pop(context, stage),
+                ),
+            ]),
+          ),
+        ]),
+      ),
     ),
   );
   return stage == current ? null : stage;
 }
 
 /// After a stage change, which is already saved: an optional note about it. True when one was written.
-Future<bool> askStageNote(BuildContext context, Api api, String id) async => await showDialog<bool>(context: context, builder: (_) => _StageNote(api: api, id: id)) ?? false;
+Future<bool> askStageNote(BuildContext context, Api api, String id, String stage, User user) async {
+  final saved = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        // Dragging the sheet away would skip the question about an unsaved note.
+        enableDrag: false,
+        builder: (_) => _StageNote(api: api, id: id, stage: stage, user: user),
+      ) ??
+      false;
+  if (saved && context.mounted) showMessage(context, 'تم حفظ الملاحظة');
+  return saved;
+}
 
 class _StageNote extends StatefulWidget {
-  const _StageNote({required this.api, required this.id});
+  const _StageNote({required this.api, required this.id, required this.stage, required this.user});
 
   final Api api;
   final String id;
+  final String stage;
+  final User user;
 
   @override
   State<_StageNote> createState() => _StageNoteState();
@@ -77,26 +122,60 @@ class _StageNoteState extends State<_StageNote> {
       await widget.api.addNote(widget.id, text);
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (error) {
-      // The dialog stays open, so what was written is not lost.
+      // The sheet stays open, so what was written is not lost.
       if (mounted) setState(() => (_saving = false, _error = error.message));
     }
   }
 
+  /// Back, or a tap outside: what was written is not thrown away without asking.
+  Future<void> _leave() async {
+    if (_saving) return;
+    if (_text.text.trim().isNotEmpty && !await confirm(context, 'تتجاهل الملاحظة اللي كتبتها؟', 'تجاهل')) return;
+    if (mounted) Navigator.pop(context, false);
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: const Text('ملاحظة على تغيير الحالة'),
-        content: TextField(
-          controller: _text,
-          autofocus: true,
-          minLines: 2,
-          maxLines: 5,
-          maxLength: 2000,
-          decoration: InputDecoration(hintText: 'اختيارية، يشوفها فريقك فقط', errorText: _error, counterText: ''),
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) _leave();
+        },
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 24, 20, 12 + MediaQuery.viewInsetsOf(context).bottom),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                const Icon(Icons.check_circle, size: 22, color: Brand.action),
+                const Text('تغيّرت الحالة إلى', style: TextStyle(fontSize: 16)),
+                stagePill(widget.stage, widget.user, size: 15),
+              ]),
+              const SizedBox(height: 20),
+              Semantics(header: true, child: const Text('أضف ملاحظة لفريقك', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+              const SizedBox(height: 4),
+              const Text('اختيارية، وما توصل للعميل', style: TextStyle(fontSize: 14, color: Brand.muted)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _text,
+                autofocus: true,
+                readOnly: _saving,
+                minLines: 3,
+                maxLines: 5,
+                maxLength: 2000,
+                decoration: InputDecoration(hintText: 'مثال: يبي نتواصل معه بعد الراتب', errorText: _error, errorMaxLines: 3, counterText: ''),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: _saving ? null : _save,
+                child: Text(_saving ? 'جارٍ الحفظ…' : 'حفظ الملاحظة'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _saving ? null : _leave,
+                child: const Text('بدون ملاحظة'),
+              ),
+            ]),
+          ),
         ),
-        actions: [
-          TextButton(onPressed: _saving ? null : () => Navigator.pop(context, false), child: const Text('بدون ملاحظة')),
-          TextButton(onPressed: _saving ? null : _save, child: const Text('حفظ الملاحظة')),
-        ],
       );
 }
 
@@ -152,7 +231,7 @@ class _LeadsPageState extends State<LeadsPage> {
             inbox: inbox,
             onRefresh: _load,
             header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
-              TextField(controller: _search, onChanged: (_) => setState(() {}), decoration: const InputDecoration(hintText: 'ابحث بالاسم أو الجوال', isDense: true, suffixIcon: Icon(Icons.search, size: 20))),
+              SearchField(controller: _search, hint: 'ابحث بالاسم أو الجوال', onChanged: () => setState(() {})),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(spacing: 8, children: [
@@ -194,8 +273,6 @@ class _LeadRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final stage = stageOf(item);
-    final name = stageName(stage, user);
     const corner = Radius.circular(14);
     return MergeSemantics(
       child: Material(
@@ -217,7 +294,7 @@ class _LeadRow extends StatelessWidget {
                   ]),
                   Text(item.isAssigned ? item.assignee : unassignedName, style: const TextStyle(fontSize: 13, color: Brand.muted)),
                   Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                    switch (stage) { 'فاز' => goodPill(name), 'خسر' => badPill(name), 'جديد' => plainPill(name), _ => Pill(name, back: Brand.soft, color: Brand.actionText, size: 12) },
+                    stagePill(stageOf(item), user),
                     if (item.adPlatform.isNotEmpty) plainPill('إعلان ${adPlatforms[item.adPlatform] ?? ''}'.trim()),
                     if (item.dealValue > 0) Text('${money(item.dealValue)} ر.س', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
                   ]),
@@ -279,7 +356,7 @@ class _LeadPageState extends State<LeadPage> {
     var moved = false;
     await _change(() async => moved = await _move(context, widget.inbox, item, stage));
     if (!moved || !mounted) return;
-    if (await askStageNote(context, widget.inbox.api, item.id) && mounted) await _load();
+    if (await askStageNote(context, widget.inbox.api, item.id, stage, widget.inbox.user) && mounted) await _load();
   }
 
   Future<void> _editValue(Conversation item) async {
@@ -289,7 +366,7 @@ class _LeadPageState extends State<LeadPage> {
       builder: (context) => AlertDialog(
         title: const Text('قيمة الصفقة'),
         content: TextField(controller: text, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(suffixText: 'ر.س')),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')), TextButton(onPressed: () => Navigator.pop(context, text.text), child: const Text('حفظ'))],
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(context, text.text), child: const Text('حفظ'))],
       ),
     );
     if (value == null || !mounted) return;
@@ -313,7 +390,7 @@ class _LeadPageState extends State<LeadPage> {
         builder: (context, _) {
           final item = widget.inbox.byId(widget.id);
           return Scaffold(
-            appBar: AppBar(title: Text(item?.customer ?? 'تفاصيل العميل', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+            appBar: AppBar(title: Text(item?.customer ?? 'تفاصيل العميل')),
             body: item == null ? const Empty('العميل غير موجود') : SafeArea(child: ListView(padding: const EdgeInsets.all(14), children: [_actions(item), ..._facts(item)])),
           );
         },
@@ -321,11 +398,14 @@ class _LeadPageState extends State<LeadPage> {
 
   Widget _actions(Conversation item) => Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-          goodPill(stageName(stageOf(item), widget.inbox.user)),
-          Wrap(spacing: 6, children: [
-            TextButton.icon(onPressed: _saving || widget.stages.isEmpty ? null : () => _pickStage(item), icon: const Icon(Icons.swap_horiz, size: 18), label: const Text('تغيير المرحلة')),
-            TextButton.icon(onPressed: _saving ? null : () => _editValue(item), icon: const Icon(Icons.payments_outlined, size: 18), label: const Text('قيمة الصفقة')),
-            if (widget.inbox.user.views.contains('inbox')) TextButton.icon(onPressed: () => openConversation(widget.inbox, item.id), icon: const Icon(Icons.chat_outlined, size: 18), label: const Text('فتح المحادثة')),
+          Row(spacing: 8, children: [
+            stagePill(stageOf(item), widget.inbox.user, size: 15),
+            if (item.dealValue > 0) Expanded(child: Text('${money(item.dealValue)} ر.س', textAlign: TextAlign.end, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900))),
+          ]),
+          ActionRow([
+            ('تغيير الحالة', Icons.swap_horiz, _saving || widget.stages.isEmpty ? null : () => _pickStage(item)),
+            ('قيمة الصفقة', Icons.payments_outlined, _saving ? null : () => _editValue(item)),
+            if (widget.inbox.user.views.contains('inbox')) ('فتح المحادثة', Icons.chat_outlined, () => openConversation(widget.inbox, item.id)),
           ]),
         ]),
       );
@@ -344,7 +424,6 @@ class _LeadPageState extends State<LeadPage> {
       ('المصدر', textOf(detail['source'])),
       ('أول تواصل', dateOf(detail['firstContactAt'])),
       ('آخر نشاط', dateOf(detail['lastActivityAt'])),
-      ('قيمة الصفقة', item.dealValue > 0 ? '${money(item.dealValue)} ر.س' : ''),
       ('الوسوم', listOf(detail['tags']).join('، ')),
       (widget.inbox.user.clinic ? 'الموعد القادم' : 'الزيارة القادمة', visit == null ? '' : '${visit['date']} ${visit['time']}'),
       for (final answer in ((detail['answers'] as List?) ?? const []).cast<Map>()) (textOf(answer['question']), textOf(answer['answer'])),
@@ -353,7 +432,7 @@ class _LeadPageState extends State<LeadPage> {
     String entry(Record row) => row['kind'] == 'stage' ? 'من ${stageName(textOf(row['from']), widget.inbox.user)} إلى ${stageName(textOf(row['to']), widget.inbox.user)}' : textOf(row['text']);
     return [
       Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [for (final (label, value) in facts) if (value.isNotEmpty) Fact(label, value)])),
-      if (timeline.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(2, 14, 2, 4), child: Semantics(header: true, child: const Text('الخط الزمني', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)))),
+      if (timeline.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(2, 14, 2, 4), child: Semantics(header: true, child: const Text('الخط الزمني', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
       for (final row in timeline)
         Panel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [

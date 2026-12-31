@@ -146,6 +146,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                       if (_error != null) Semantics(liveRegion: true, child: Text(_error!, style: const TextStyle(color: Color(0xFFFFB4AB), fontSize: 16))),
                       FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: Brand.main, textStyle: const TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 18, fontWeight: FontWeight.bold)),
                         onPressed: _busy ? null : _submit,
                         child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : Text(askingCode ? 'تأكيد' : 'دخول'),
                       ),

@@ -587,6 +587,8 @@ describe("a quote for some months", () => {
     const paid = await applyConfirmedSubscriptionPayment("sub-pay-nine-months", { gateway: "manual" });
     const expected = new Date(`${paid.periodStart}T00:00:00Z`);
     expected.setUTCMonth(expected.getUTCMonth() + 9);
+    // Nine months after 31 December is 30 September, not 1 October.
+    if (expected.getUTCDate() !== Number(paid.periodStart?.slice(8))) expected.setUTCDate(0);
     expect(paid).toMatchObject({ activated: true, periodEnd: expected.toISOString().slice(0, 10) });
   });
 });

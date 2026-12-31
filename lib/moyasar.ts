@@ -466,14 +466,18 @@ export async function deleteMoyasarToken(token: string): Promise<boolean> {
  * this merchant, Moyasar will reject the request and this surfaces that
  * error message directly (never silently pretend it worked) rather than
  * guessing at a different API shape.
+ *
+ * `unknown` means no clear answer came back (connection lost, or a server error): the card may have been charged,
+ * so the caller must not count it as refused.
  */
-export async function chargeSavedCard(input: { token: string; amountHalalas: number; description: string; metadata?: Record<string, string> }): Promise<{ ok: true; payment: MoyasarPaymentDetails } | { ok: false; error: string }> {
+export async function chargeSavedCard(input: { token: string; amountHalalas: number; description: string; metadata?: Record<string, string> }): Promise<{ ok: true; payment: MoyasarPaymentDetails } | { ok: false; error: string; unknown?: boolean }> {
   if (!isAutoRenewEnabled()) return { ok: false, error: "AUTO_RENEW_DISABLED" };
   const secretKey = moyasarSecretKey();
   if (!secretKey) return { ok: false, error: "MOYASAR_NOT_CONFIGURED" };
 
   const response = await fetch("https://api.moyasar.com/v1/payments", {
     method: "POST",
+    signal: AbortSignal.timeout(30_000),
     headers: {
       Authorization: authorizationHeader(secretKey),
       "Content-Type": "application/json"
@@ -485,12 +489,20 @@ export async function chargeSavedCard(input: { token: string; amountHalalas: num
       source: { type: "token", token: input.token, manual: false, statement_descriptor: paymentStatementDescriptor() },
       metadata: { platform: PAYMENT_PLATFORM_NAME, ...(input.metadata || {}) }
     })
+  }).catch((error) => {
+    console.error("Moyasar saved-card charge got no answer", { error: error instanceof Error ? error.name : "unknown" });
+    return null;
   });
+  if (!response) return { ok: false, unknown: true, error: "MOYASAR_UNREACHABLE" };
 
   const payload = await response.json().catch(() => null) as (RawMoyasarPaymentPayload & {
     message?: string;
     errors?: Record<string, string[]>;
   }) | null;
+  if (response.status >= 500 || (response.ok && !payload)) {
+    console.error("Moyasar saved-card charge has an unknown outcome", { status: response.status });
+    return { ok: false, unknown: true, error: "MOYASAR_UNAVAILABLE" };
+  }
 
   if (!response.ok || !payload?.id || !payload.status) {
     const errorDetail = payload?.errors ? JSON.stringify(payload.errors) : "";

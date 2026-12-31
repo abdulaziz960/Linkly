@@ -136,6 +136,14 @@ describe("POST /api/trial", () => {
       expect(body.data.activationUrl).toBe("https://linklysa.io/activate?token=x");
     });
 
+    it("never returns the link of an account that already existed, even when its email failed to send", async () => {
+      vi.stubEnv("NODE_ENV", "production");
+      createTenantWithSubscription.mockResolvedValue({ created: false, subscription: null, inviteDelivery: { sent: false, activationUrl: "https://linklysa.io/activate?token=x", message: "" } });
+      const response = await POST(request({ ...validBody, termsAccepted: true }));
+      const body = await response.json();
+      expect(body.data.activationUrl).toBeUndefined();
+    });
+
     it("always returns activationUrl outside production, sent or not", async () => {
       vi.stubEnv("NODE_ENV", "development");
       createTenantWithSubscription.mockResolvedValue({ created: true, subscription: { tenantId: "tenant-new" }, inviteDelivery: { sent: true, activationUrl: "https://linklysa.io/activate?token=x", message: "" } });

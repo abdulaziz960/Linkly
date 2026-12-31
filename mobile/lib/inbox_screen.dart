@@ -7,7 +7,7 @@ import 'chat_screen.dart';
 import 'inbox_store.dart';
 import 'menu.dart';
 import 'models.dart';
-import 'records.dart' show MenuButton;
+import 'records.dart' show MenuButton, SearchField;
 import 'theme.dart';
 
 /// The dashboard's inbox (app/dashboard/views/InboxView.tsx) as it looks at phone width.
@@ -67,7 +67,7 @@ class _InboxScreenState extends State<InboxScreen> {
         content: const Text('ينتهي دخولك في التطبيق وفي المتصفح، وتتوقف الإشعارات على هذا الجهاز.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('تسجيل الخروج')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تسجيل الخروج')),
         ],
       ),
     );
@@ -84,8 +84,14 @@ class _InboxScreenState extends State<InboxScreen> {
             child: Scaffold(
               backgroundColor: Colors.white,
               drawer: inbox.user.views.length > 1 ? SectionsDrawer(inbox: inbox, current: 'inbox') : null,
+              floatingActionButton: FloatingActionButton.extended(
+                heroTag: null, // With one, it would fly above the closing menu when the section changes.
+                onPressed: _newConversation,
+                icon: const Icon(Icons.add_comment_outlined, size: 20),
+                label: const Text('محادثة جديدة'),
+              ),
               body: Column(children: [
-                _topBar(inbox.user),
+                _topBar(inbox.user, inbox.conversations.where((item) => item.waitedFor(DateTime.now()) != null).length),
                 Expanded(
                   child: SafeArea(
                     top: false,
@@ -105,24 +111,33 @@ class _InboxScreenState extends State<InboxScreen> {
         },
       );
 
-  Widget _topBar(User user) => Container(
-        decoration: const BoxDecoration(color: Color(0xFFFFFDF9), border: Border(bottom: BorderSide(color: Color(0xFFEADBCE)))),
+  Widget _topBar(User user, int waiting) => Container(
+        decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: Brand.line))),
         child: SafeArea(
           bottom: false,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             child: Row(children: [
               if (user.views.length > 1) ...const [MenuButton(), SizedBox(width: 12)],
-              const Expanded(child: Text('المحادثات', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold))),
-              PopupMenuButton<VoidCallback>(
-                tooltip: 'حسابي',
-                onSelected: (action) => action(),
-                itemBuilder: (_) => [
-                  PopupMenuItem(enabled: false, child: Text('${user.name}\n${user.email}')),
-                  PopupMenuItem(value: () => launchUrl(Uri.parse('$apiBase/privacy'), mode: LaunchMode.externalApplication), child: const Text('سياسة الخصوصية')),
-                  PopupMenuItem(value: _confirmLogout, child: const Text('تسجيل الخروج')),
-                ],
-                child: const Outlined(border: Color(0xFFC4D0CD), child: Text('حسابي', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900))),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Semantics(header: true, child: const Text('المحادثات', style: TextStyle(fontSize: 20, height: 1.4, fontWeight: FontWeight.bold))),
+                  if (waiting > 0) Text('بانتظار الرد: $waiting', style: const TextStyle(fontSize: 13, height: 1.4, color: Brand.muted)),
+                ]),
+              ),
+              Outlined(
+                border: const Color(0xFFC4D0CD),
+                tap: (content) => PopupMenuButton<VoidCallback>(
+                  tooltip: 'حسابي',
+                  onSelected: (action) => action(),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(enabled: false, child: Text('${user.name}\n${user.email}')),
+                    PopupMenuItem(value: () => launchUrl(Uri.parse('$apiBase/privacy'), mode: LaunchMode.externalApplication), child: const Text('سياسة الخصوصية')),
+                    PopupMenuItem(value: _confirmLogout, child: const Text('تسجيل الخروج')),
+                  ],
+                  child: content,
+                ),
+                child: const Text('حسابي', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
               ),
             ]),
           ),
@@ -130,59 +145,25 @@ class _InboxScreenState extends State<InboxScreen> {
       );
 
   Widget _tools(InboxStore inbox) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(
-          margin: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.card))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-            Semantics(header: true, child: const Text('صندوق الوارد', style: TextStyle(fontSize: 22, height: 1.45, fontWeight: FontWeight.bold))),
-            Row(spacing: 8, children: [
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: Brand.action,
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  textStyle: const TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 13),
-                ),
-                onPressed: _newConversation,
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('محادثة جديدة'),
-              ),
-              Expanded(
-                child: TextField(
-                  controller: _search,
-                  onChanged: (_) => setState(() {}),
-                  textInputAction: TextInputAction.search,
-                  style: const TextStyle(fontSize: 16, color: Brand.ink),
-                  decoration: InputDecoration(
-                    hintText: 'ابحث بالاسم أو الجوال أو نص الرسالة...',
-                    hintMaxLines: 1,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFCFDAD7))),
-                    suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: 'مسح البحث', icon: const Icon(Icons.close, size: 18), onPressed: () => setState(_search.clear)),
-                  ),
-                ),
-              ),
-            ]),
-          ]),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+          child: SearchField(controller: _search, hint: 'ابحث بالاسم أو الجوال أو الرسالة', onChanged: () => setState(() {})),
         ),
         _tabs(inbox),
-        Container(
-          margin: const EdgeInsets.fromLTRB(14, 6, 14, 9),
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(border: Border.all(color: Brand.card), borderRadius: BorderRadius.circular(16)),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
           child: PopupMenuButton<InboxSort>(
             tooltip: 'ترتيب المحادثات',
             initialValue: _sort,
             onSelected: (sort) => setState(() => _sort = sort),
             itemBuilder: (_) => [for (final sort in InboxSort.values) PopupMenuItem(value: sort, child: Text(sort.label))],
-            child: Outlined(
-              border: const Color(0xFF748681),
-              radius: 10,
-              child: Row(children: [
-                Expanded(child: Text(_sort.label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900))),
-                const Icon(Icons.keyboard_arrow_down, size: 20),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
+                const Icon(Icons.swap_vert, size: 18, color: Brand.actionText),
+                Flexible(child: Text(_sort.label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Brand.actionText))),
+                const Icon(Icons.keyboard_arrow_down, size: 18, color: Brand.actionText),
               ]),
             ),
           ),
@@ -200,16 +181,22 @@ class _InboxScreenState extends State<InboxScreen> {
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
         child: Row(spacing: 4, children: [
           for (final filter in [...InboxFilter.shownTo(inbox.user), if (more.contains(_filter)) _filter])
-            _FilterPill(filter: filter, count: count(filter), active: _filter == filter, onTap: () => setState(() => _filter = filter)),
+            _FilterPill(filter: filter, count: inbox.loaded ? count(filter) : null, active: _filter == filter, onTap: () => setState(() => _filter = filter)),
           if (more.isNotEmpty)
-            PopupMenuButton<InboxFilter>(
-              tooltip: 'عرض بقية الحالات',
-              onSelected: (filter) => setState(() => _filter = filter),
-              itemBuilder: (_) => [
-                for (final filter in more)
-                  PopupMenuItem(value: filter, child: Row(children: [Expanded(child: Text(filter.label)), Text('${count(filter)}', style: const TextStyle(fontWeight: FontWeight.w900))])),
-              ],
-              child: const Outlined(border: Brand.card, radius: 99, padding: 6, child: Icon(Icons.keyboard_arrow_down, size: 18)),
+            Outlined(
+              border: Brand.card,
+              radius: 99,
+              padding: 6,
+              tap: (content) => PopupMenuButton<InboxFilter>(
+                tooltip: 'عرض بقية الحالات',
+                onSelected: (filter) => setState(() => _filter = filter),
+                itemBuilder: (_) => [
+                  for (final filter in more)
+                    PopupMenuItem(value: filter, child: Row(children: [Expanded(child: Text(filter.label)), Text('${count(filter)}', style: const TextStyle(fontWeight: FontWeight.bold))])),
+                ],
+                child: content,
+              ),
+              child: const Icon(Icons.keyboard_arrow_down, size: 18),
             ),
         ]),
       ),
@@ -238,7 +225,7 @@ class _InboxScreenState extends State<InboxScreen> {
     }
     return [
       SliverList.builder(itemCount: shown.length, itemBuilder: (_, index) => ConversationCard(item: shown[index], user: inbox.user, now: now, onTap: () => _open(shown[index].id))),
-      SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
+      SliverToBoxAdapter(child: SizedBox(height: 88 + MediaQuery.paddingOf(context).bottom)),
     ];
   }
 
@@ -254,21 +241,30 @@ class _InboxScreenState extends State<InboxScreen> {
       );
 }
 
-/// The dashboard's white control with a thin border.
+/// The dashboard's white control with a thin border. Its white is the surface the press ripple is
+/// drawn on, so [tap] goes inside it: around it, the white would cover the ripple.
 class Outlined extends StatelessWidget {
-  const Outlined({super.key, required this.border, required this.child, this.radius = 12, this.padding = 10});
+  const Outlined({super.key, required this.border, required this.tap, required this.child, this.radius = 12, this.padding = 10});
 
   final Color border;
   final double radius;
   final double padding;
+
+  /// Wraps the content in what answers the press: an [InkWell] or a [PopupMenuButton].
+  final Widget Function(Widget content) tap;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Container(
-        constraints: const BoxConstraints(minHeight: 44),
-        padding: EdgeInsets.symmetric(horizontal: padding),
-        decoration: BoxDecoration(color: Colors.white, border: Border.all(color: border), borderRadius: BorderRadius.circular(radius)),
-        child: Align(widthFactor: 1, heightFactor: 1, child: child),
+  Widget build(BuildContext context) => Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius), side: BorderSide(color: border)),
+        clipBehavior: Clip.antiAlias,
+        child: tap(Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          // The border's own pixel is part of the padding.
+          padding: EdgeInsets.symmetric(horizontal: padding + 1, vertical: 1),
+          child: Align(widthFactor: 1, heightFactor: 1, child: child),
+        )),
       );
 }
 
@@ -276,7 +272,9 @@ class _FilterPill extends StatelessWidget {
   const _FilterPill({required this.filter, required this.count, required this.active, required this.onTap});
 
   final InboxFilter filter;
-  final int count;
+
+  /// Null until the conversations arrive.
+  final int? count;
   final bool active;
   final VoidCallback onTap;
 
@@ -300,12 +298,12 @@ class _FilterPill extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(spacing: 4, children: [
-              Text(filter.label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: active ? Brand.actionText : Brand.ink)),
-              Container(
+              Text(filter.label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: active ? Brand.actionText : Brand.ink)),
+              if (count != null) Container(
                 constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(99)),
-                child: Align(widthFactor: 1, heightFactor: 1, child: Text('$count', style: TextStyle(fontSize: 12, height: 1.4, fontWeight: FontWeight.w900, color: text))),
+                child: Align(widthFactor: 1, heightFactor: 1, child: Text('$count', style: TextStyle(fontSize: 12, height: 1.4, fontWeight: FontWeight.bold, color: text))),
               ),
             ]),
           ),
@@ -317,7 +315,7 @@ class _FilterPill extends StatelessWidget {
 
 /// A small rounded label: who has the conversation, how urgent it is, a tag.
 class Pill extends StatelessWidget {
-  const Pill(this.text, {super.key, required this.back, required this.color, this.size = 11, this.icon, this.label});
+  const Pill(this.text, {super.key, required this.back, required this.color, this.size = 12, this.icon, this.label});
 
   final String text;
   final Color back;
@@ -328,11 +326,11 @@ class Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: EdgeInsets.symmetric(horizontal: size > 11 ? 7 : 9, vertical: size > 11 ? 3 : 2),
+        padding: EdgeInsets.symmetric(horizontal: size > 13 ? 12 : 8, vertical: size > 13 ? 4 : 2),
         decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(99)),
         child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
           if (icon != null) Icon(icon, size: size, color: color),
-          Flexible(child: Text(text, semanticsLabel: label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, height: 1.7, fontWeight: FontWeight.w900, color: color))),
+          Flexible(child: Text(text, semanticsLabel: label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, height: 1.7, fontWeight: FontWeight.bold, color: color))),
         ]),
       );
 }
@@ -357,18 +355,18 @@ class ConversationCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.row))),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
               customerAvatar(item),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(item.customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.7, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 5),
-                  Text(item.preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, height: 1.55, color: Brand.muted)),
+                  Text(item.customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, height: 1.6, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 2),
+                  Text(item.preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, height: 1.55, color: Brand.muted)),
                   if (colleague || priority != Priority.normal || item.tags.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(top: 1),
+                      padding: const EdgeInsets.only(top: 4),
                       child: Wrap(spacing: 5, runSpacing: 3, crossAxisAlignment: WrapCrossAlignment.center, children: [
                         if (colleague) Pill(item.assignee, back: const Color(0xFFE8EEF5), color: const Color(0xFF3B4A5E)),
                         if (priority != Priority.normal) Pill(priority == Priority.urgent ? 'عاجلة' : 'مرتفعة', back: urgentBack, color: urgentText, size: 13),
@@ -383,7 +381,7 @@ class ConversationCard extends StatelessWidget {
                     constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     decoration: BoxDecoration(color: Brand.send, borderRadius: BorderRadius.circular(99)),
-                    child: Align(widthFactor: 1, heightFactor: 1, child: Text('${item.unread}', semanticsLabel: '${item.unread} غير مقروء', style: const TextStyle(fontSize: 12, height: 1.4, fontWeight: FontWeight.w900, color: Colors.white))),
+                    child: Align(widthFactor: 1, heightFactor: 1, child: Text('${item.unread}', semanticsLabel: '${item.unread} غير مقروء', style: const TextStyle(fontSize: 12, height: 1.4, fontWeight: FontWeight.bold, color: Colors.white))),
                   ),
                 if (wait != null)
                   Pill(
@@ -395,7 +393,7 @@ class ConversationCard extends StatelessWidget {
                     color: wait.inMinutes >= 120 ? Brand.dangerText : wait.inMinutes >= 15 ? Brand.noteText : const Color(0xFF1E40AF),
                   )
                 else
-                  Text(listTime(item.lastMessageAt, now), style: const TextStyle(fontSize: 12, height: 1.4, fontWeight: FontWeight.w900, color: Brand.controlText)),
+                  Text(listTime(item.lastMessageAt, now), style: const TextStyle(fontSize: 13, height: 1.6, color: Brand.muted)),
               ]),
             ]),
           ),
@@ -416,7 +414,7 @@ Widget customerAvatar(Conversation item) => SizedBox(
           child: CircleAvatar(
             radius: 22,
             backgroundColor: const Color(0xFFDCEFEC),
-            child: ExcludeSemantics(child: Text(item.initial, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF0F5F5A)))),
+            child: ExcludeSemantics(child: Text(item.initial, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0F5F5A)))),
           ),
         ),
         PositionedDirectional(
@@ -525,7 +523,7 @@ class _NewConversationDialogState extends State<NewConversationDialog> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          TextButton(onPressed: _busy ? null : _submit, child: const Text('فتح المحادثة')),
+          FilledButton(onPressed: _busy ? null : _submit, child: const Text('فتح المحادثة')),
         ],
       );
 }

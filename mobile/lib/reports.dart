@@ -39,13 +39,21 @@ class Active {
   }
 }
 
+DateTime periodStart(int days, DateTime now) => DateTime(now.year, now.month, now.day - days + 1);
+
+/// A conversation's messages with the older ones of the period before those the inbox brought.
+Iterable<Message> _all(Conversation item, List<Message> older) {
+  final first = item.messages.firstOrNull?.createdAt;
+  return first == null ? item.messages : older.where((message) => message.createdAt!.isBefore(first)).followedBy(item.messages);
+}
+
 /// The last [days] days, today included; [now] is a parameter for the tests.
-List<Active> activeIn(List<Conversation> items, int days, DateTime now) {
-  final from = DateTime(now.year, now.month, now.day - days + 1);
+List<Active> activeIn(List<Conversation> items, int days, DateTime now, [Map<String, List<Message>> older = const {}]) {
+  final from = periodStart(days, now);
   final to = DateTime(now.year, now.month, now.day + 1);
   return [
     for (final item in items)
-      if (item.messages.where((message) => message.createdAt != null && !message.createdAt!.isBefore(from) && message.createdAt!.isBefore(to)).toList() case final messages when messages.isNotEmpty)
+      if (_all(item, older[item.id] ?? const []).where((message) => message.createdAt != null && !message.createdAt!.isBefore(from) && message.createdAt!.isBefore(to)).toList() case final messages when messages.isNotEmpty)
         Active(item, messages),
   ];
 }

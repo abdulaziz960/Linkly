@@ -9,7 +9,7 @@ import { getCurrentUser } from "../../../../../lib/auth";
 import { canAccessConversation } from "../../../../../lib/permissions-server";
 import { convertAudioToMp3 } from "../../../../../lib/audio-conversion";
 import { conversationMessageDelivery } from "../../../../../lib/conversation-message-delivery";
-import { getIntegrationSettings } from "../../../../../lib/database";
+import { getConversations, getIntegrationSettings } from "../../../../../lib/database";
 import { sendEmailMessage } from "../../../../../lib/email-channel";
 import { outgoingEmailMessageId } from "../../../../../lib/email-inbox";
 import { replyToGoogleReview } from "../../../../../lib/google-business";
@@ -396,6 +396,18 @@ async function findOrCreateConversation(id: string, tenantId: string, snapshot: 
       include: { customer: true }
     });
   });
+}
+
+/** Every message of one conversation: the inbox carries only the latest ones. */
+// shortcut: the whole thread at once, page it when single conversations reach many thousands of messages.
+export async function GET(_request: NextRequest, context: RouteContext) {
+  const { id } = await context.params;
+  const sessionUser = await getCurrentUser();
+  if (!sessionUser) return jsonError("يلزم تسجيل الدخول", 401);
+  const user = await actingUserForConversation(sessionUser, id);
+  if (!(await canAccessConversation(user, id))) return jsonError("المحادثة غير موجودة", 404);
+  const [conversation] = await getConversations(user.tenantId, undefined, { id });
+  return jsonOk(conversation?.messages ?? []);
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {

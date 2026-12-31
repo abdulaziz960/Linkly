@@ -1,5 +1,8 @@
 import { notLinkedinCustomer } from "./linkedin-data";
-import { isStillEscalated } from "./needs-reply";
+import { Prisma, type Message as MessageRow } from "@prisma/client";
+import { RECENT_MESSAGES } from "./conversation-window";
+import { dismissedMarker, isStillEscalated, stillAwaitsReply } from "./needs-reply";
+import { lastTeamReplyIndex } from "./reply-status";
 import { loadCampaignStats } from "./campaign-stats";
 import { emailBodyToText } from "./email-text";
 import { getXHandles } from "./x-handles";
@@ -3216,11 +3219,34 @@ export async function getCustomers(tenantId = "tenant-demo"): Promise<Customer[]
   });
 }
 
-export async function getConversations(tenantId = "tenant-demo", assigneeName?: string | string[]): Promise<Conversation[]> {
+/** The latest messages of each conversation (see RECENT_MESSAGES), oldest first, without attachment bodies. */
+async function recentMessages(tenantId: string, assignees: string[] | undefined, id: string | undefined) {
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  return prisma.$queryRaw<MessageRow[]>`
+    SELECT id, conversation_id AS "conversationId", direction, text, time, created_at AS "createdAt", author,
+           attachment_type AS "attachmentType", '' AS "attachmentUrl", attachment_name AS "attachmentName", attachment_mime AS "attachmentMime", meta_media_id AS "metaMediaId",
+           source_type AS "sourceType", source_id AS "sourceId", source_url AS "sourceUrl", source_label AS "sourceLabel",
+           reply_to_message_id AS "replyToMessageId", reply_to_text AS "replyToText", reply_to_author AS "replyToAuthor",
+           delivery_status AS "deliveryStatus", delivery_error AS "deliveryError", transcript
+    FROM (
+      SELECT m.*, ROW_NUMBER() OVER (PARTITION BY m.conversation_id ORDER BY m.created_at DESC, m.id DESC) AS newest_rank
+      FROM messages m
+      INNER JOIN conversations c ON c.id = m.conversation_id
+      WHERE c.tenant_id = ${tenantId}
+        ${assignees ? Prisma.sql`AND c.assignee IN (${Prisma.join(assignees)})` : Prisma.empty}
+        ${id ? Prisma.sql`AND c.id = ${id}` : Prisma.empty}
+    ) ranked
+    WHERE newest_rank <= ${RECENT_MESSAGES} OR created_at >= ${dayAgo}
+    ORDER BY created_at ASC, id ASC`;
+}
+
+/** `recent`: only each conversation's latest messages, for the inbox. `id`: that conversation alone. */
+export async function getConversations(tenantId = "tenant-demo", assigneeName?: string | string[], { recent = false, id }: { recent?: boolean; id?: string } = {}): Promise<Conversation[]> {
   await ensureSeeded();
   const assigneeFilter = Array.isArray(assigneeName) ? { in: assigneeName } : assigneeName;
-  const conversations = await prisma.conversation.findMany({
-    where: assigneeFilter ? { tenantId, assignee: assigneeFilter } : { tenantId },
+  const where = { tenantId, ...(assigneeFilter ? { assignee: assigneeFilter } : {}), ...(id ? { id } : {}) };
+  const rows = await prisma.conversation.findMany({
+    where,
     orderBy: {
       lastActivityAt: "desc"
     },
@@ -3236,10 +3262,29 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
       // read here: the list only carries a short path to it (messageAttachmentPath), so loading it from the
       // database on every inbox build moved hundreds of megabytes to send a couple. Its kind comes from
       // attachmentKinds below instead.
-      messages: { orderBy: { createdAt: "asc" }, omit: { attachmentUrl: true } },
+      messages: { orderBy: { createdAt: "asc" }, omit: { attachmentUrl: true }, take: recent ? 0 : undefined },
       tags: true
     }
   });
+  let conversations = rows;
+  // When each side first and last wrote: with `recent` that can be older than the messages loaded.
+  const edges = new Map<string, { first: string; lastInbound: string }>();
+  if (recent && rows.length) {
+    const [latest, groups] = await Promise.all([
+      recentMessages(tenantId, assigneeName ? [assigneeName].flat() : undefined, id),
+      prisma.message.groupBy({ by: ["conversationId", "direction"], where: { conversation: where, createdAt: { not: "" } }, _min: { createdAt: true }, _max: { createdAt: true } })
+    ]);
+    conversations = rows.map((row) => ({ ...row, messages: [] }));
+    const byId = new Map(conversations.map((conversation) => [conversation.id, conversation]));
+    for (const message of latest) byId.get(message.conversationId)?.messages.push(message);
+    for (const group of groups) {
+      const edge = edges.get(group.conversationId) ?? { first: "", lastInbound: "" };
+      const first = group._min.createdAt ?? "";
+      if (first && (!edge.first || first < edge.first)) edge.first = first;
+      if (group.direction === "in") edge.lastInbound = group._max.createdAt ?? "";
+      edges.set(group.conversationId, edge);
+    }
+  }
 
   // For every message with an attachment: "" (no address), "inline" (a data: URL, served from its own path) or
   // the plain address. One light query - an inline body is reduced to the word "inline" inside the database.
@@ -3312,7 +3357,8 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
     const lastCustomerMessage = conversation.messages
       .filter((message) => message.direction === "in" && message.createdAt)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
-    const lastCustomerMessageAt = lastCustomerMessage?.createdAt ? new Date(lastCustomerMessage.createdAt).getTime() : NaN;
+    const edge = edges.get(conversation.id);
+    const lastCustomerMessageAt = Date.parse(edge?.lastInbound || lastCustomerMessage?.createdAt || "");
     const isWhatsAppWindowExpired =
       (conversation.channel || "whatsapp") === "whatsapp" &&
       (Number.isNaN(lastCustomerMessageAt)
@@ -3324,6 +3370,10 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
     // displayed time at the note's timestamp and misreport the escalation
     // check below the moment either happens.
     const lastRealMessage = [...messages].reverse().find((message) => message.direction === "in" || message.direction === "out");
+    const marker = conversation.escalatedForMessageId;
+    // The message that raised the alert is older than the ones loaded, and no one has replied in all of these.
+    const escalatedEarlier = recent && conversation.messages.length >= RECENT_MESSAGES && !marker.startsWith(dismissedMarker(""))
+      && !conversation.messages.some((message) => message.id === marker) && lastTeamReplyIndex(conversation.messages) === -1 && stillAwaitsReply(conversation.messages);
 
     return {
       id: conversation.id,
@@ -3341,7 +3391,7 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
       lastActivityAt: conversation.lastActivityAt || undefined,
       firstMessageTime: messages[0]?.time,
       lastMessageTime: lastRealMessage?.time ?? messages.at(-1)?.time,
-      firstMessageAt: messages.find((message) => message.createdAt)?.createdAt,
+      firstMessageAt: edge?.first || messages.find((message) => message.createdAt)?.createdAt,
       lastMessageAt: lastRealMessage?.createdAt || conversation.lastActivityAt || undefined,
       lastMessageDirection: lastRealMessage?.direction as Conversation["lastMessageDirection"],
       tags: conversation.tags.map((tag) => tag.tagName),
@@ -3363,7 +3413,7 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
       leadKind: (formConversationIds.has(conversation.id) || adSources.get(conversation.id)?.matchedBy === "lead_form" ? "form" : "contact") as Conversation["leadKind"],
       // Stays escalated (closed or not) until a person replies or removes it, even when the customer writes again in the
       // meantime. The closing-message check also takes out conversations escalated before "ok, thanks" stopped counting.
-      isEscalated: (Boolean(conversation.escalatedForMessageId) && isStillEscalated(conversation.messages, conversation.escalatedForMessageId)) || undefined
+      isEscalated: (Boolean(marker) && (isStillEscalated(conversation.messages, marker) || escalatedEarlier)) || undefined
     };
   });
 }

@@ -161,6 +161,25 @@ void main() {
     });
   });
 
+  group('a conversation longer than what the inbox brings', () {
+    final now = DateTime.now();
+    Map<String, Object> message(int number) => {'id': 'm$number', 'direction': number.isEven ? 'in' : 'out', 'createdAt': now.subtract(Duration(minutes: 200 - number)).toUtc().toIso8601String()};
+    List<Map<String, Object>> messages(int from, int to) => [for (var number = from; number < to; number++) message(number)];
+    final item = Conversation.fromJson({'id': 'a', 'messages': messages(70, 120)});
+
+    test('the thread comes before the latest messages, with nothing twice', () {
+      final whole = [for (var number = 0; number < 120; number++) 'm$number'];
+      expect(item.withThread(messagesFrom(messages(0, 120))).map((message) => message.id), whole);
+      expect(item.withThread(messagesFrom(messages(0, 100))).map((message) => message.id), whole);
+      expect(item.withThread(const []).length, 50);
+    });
+
+    test('the reports count its older messages once', () {
+      expect(activeIn([item], 7, now).single.messages.length, 50);
+      expect(activeIn([item], 7, now, {'a': messagesFrom(messages(0, 120))}).single.messages.length, 120);
+    });
+  });
+
   test('messages sent together are drawn together', () {
     Message at(int minute, [String author = 'سارة', String type = '']) =>
         Message.fromJson({'id': '$minute', 'direction': 'out', 'author': author, 'createdAt': DateTime(2026, 7, 27, 15, minute).toIso8601String(), 'source': {'type': type}});

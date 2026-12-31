@@ -12,10 +12,12 @@ export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   const viewer = await getWorkspaceViewer();
   if (!viewer) return jsonError("غير موجود", 404);
-  const mode = new URL(request.url).searchParams.get("mode") === "all" ? "all" : "extras";
+  const params = new URL(request.url).searchParams;
+  const mode = params.get("mode") === "all" ? "all" : "extras";
+  const recent = params.get("recent") === "1";
   if (mode === "all") {
     if ((await resolveScope(viewer)) !== "all") return jsonError("عرض كل مساحات العمل غير محدد", 409);
-    return jsonOk(await aggregatedConversations(viewer));
+    return jsonOk(await aggregatedConversations(viewer, recent));
   }
-  return jsonOk(await crossProjectConversations(viewer));
+  return jsonOk(await crossProjectConversations(viewer, recent));
 }
