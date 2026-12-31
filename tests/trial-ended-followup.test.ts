@@ -101,8 +101,27 @@ describe("trial-ended follow-up", () => {
     vi.useFakeTimers({ now: now + 30 * day, toFake: ["Date"] });
     try {
       expect(await remindersSent()).toBe(1);
+      // The last day has its own reminder.
+      vi.setSystemTime(now + 32 * day);
+      expect(await remindersSent()).toBe(1);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("reminds a trial a day before it ends and again in the last hours", async () => {
+    const { prisma } = await import("../lib/prisma");
+    const { sendTrialEndingReminders } = await import("../lib/subscriptions");
+    const tenantId = "q-trial";
+    const at = new Date().toISOString();
+    const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+    await prisma.subscription.create({ data: { id: `sub-${tenantId}`, tenantId, companyName: tenantId, ownerName: "مالك", ownerEmail: "q@example.com", plan: "باقة", status: "تجربة", employeeLimit: 3, amount: 0, billingCycle: "تجربة", renewalAt: inHours(20), createdAt: at, updatedAt: at } });
+    await prisma.userAccount.create({ data: { id: `u-${tenantId}`, email: "q@example.com", name: "مالك", passwordHash: "x", tenantId, role: "مالك الحساب", createdAt: at } });
+    sendTrialEndingEmail.mockClear();
+    for (const hours of [20, 7, 5, 1]) {
+      await prisma.subscription.update({ where: { tenantId }, data: { renewalAt: inHours(hours) } });
+      await sendTrialEndingReminders("https://example.test");
+    }
+    expect(sendTrialEndingEmail.mock.calls.map((call) => (call as unknown as [{ hoursLeft: number }])[0].hoursLeft)).toEqual([20, 5]);
   });
 });

@@ -949,9 +949,10 @@ export async function getTenantCompanyName(tenantId: string): Promise<string> {
   return subscription?.companyName || tenantId;
 }
 
+// Nearest first: the first stage that matches is the one sent.
 const trialReminderStages: Array<{ id: string; withinHours: number }> = [
-  { id: "24h", withinHours: 24 },
-  { id: "6h", withinHours: 6 }
+  { id: "6h", withinHours: 6 },
+  { id: "24h", withinHours: 24 }
 ];
 
 /**
@@ -1047,9 +1048,10 @@ export async function sendTrialEndedFollowUps(baseUrl: string) {
   return { sent };
 }
 
+// Nearest first, as above.
 const renewalReminderStages: Array<{ id: string; withinDays: number }> = [
-  { id: "3d", withinDays: 3 },
-  { id: "1d", withinDays: 1 }
+  { id: "1d", withinDays: 1 },
+  { id: "3d", withinDays: 3 }
 ];
 
 /**
