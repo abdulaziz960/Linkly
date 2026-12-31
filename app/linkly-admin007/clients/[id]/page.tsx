@@ -35,6 +35,7 @@ import ClientManualPayment from "./ClientManualPayment";
 import { agreedPriceOf } from "../../../../lib/billing-pricing";
 import { isTaxCustomerTenant } from "../../../../lib/charge-amount";
 import ClientTrialExtension from "./ClientTrialExtension";
+import ClientAwaitPayment from "./ClientAwaitPayment";
 import ClientDeleteButton from "./ClientDeleteButton";
 import { getScheduledPlan } from "../../../../lib/scheduled-plan";
 import { isSallaBilled } from "../../../../lib/salla-billing";
@@ -189,7 +190,7 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
           <ClientActivitySelect tenantId={client.tenantId} activity={activity ?? ""} />
           <ClientGroupSelect tenantId={client.tenantId} group={(await getClientGroups())[client.tenantId] ?? ""} label="تصنيف العميل" prefix="التصنيف: " />
           <CompanyNameEditor tenantId={client.tenantId} companyName={client.companyName} />
-          {onTrial ? (storeManagedTrial ? <Badge tone="neutral">التجربة تُدار من منصة المتجر</Badge> : <ClientTrialExtension tenantId={client.tenantId} />)
+          {onTrial ? (storeManagedTrial ? <Badge tone="neutral">التجربة تُدار من منصة المتجر</Badge> : <><ClientTrialExtension tenantId={client.tenantId} /><ClientAwaitPayment tenantId={client.tenantId} plan={client.plan} planMonthlyPrice={planRow?.monthlyPrice ?? 0} /></>)
             : <ClientSubscriptionEditor tenantId={client.tenantId} plan={client.plan} currentCycle={client.billingCycle} renewalAt={client.renewalAt} amount={client.amount} planMonthlyPrice={planRow?.monthlyPrice ?? 0} agreed={agreedPriceOf(client)} />}
           {storeManagedTrial ? null : <ClientManualPayment tenantId={client.tenantId} plan={client.plan} currentCycle={client.billingCycle} amount={client.amount} planMonthlyPrice={planRow?.monthlyPrice ?? 0} renewalAt={client.renewalAt} taxCustomer={await isTaxCustomerTenant(client.tenantId)} agreed={agreedPriceOf(client)} />}
           <ClientNextPlanEditor tenantId={client.tenantId} currentPlan={client.plan} currentCycle={client.billingCycle} plans={(await prisma.plan.findMany({ where: { active: 1 }, orderBy: { monthlyPrice: "asc" }, select: { name: true } })).map((row) => row.name)} scheduled={await getScheduledPlan(client.tenantId)} />
