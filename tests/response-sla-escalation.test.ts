@@ -372,6 +372,40 @@ describe("escalateUnansweredConversations", () => {
     expect(await prisma.conversation.count({ where: { tenantId: { startsWith: "tenant-many-" }, escalatedForMessageId: { not: "" } } })).toBe(60);
   });
 
+  it("finds every conversation still waiting, whatever came after the customer's message, and no other", async () => {
+    const { prisma } = await import("../lib/prisma");
+    // [name, expected message, escalatedForMessageId, status, what came after the first question]
+    type Later = { direction: string; text?: string; author?: string; deliveryStatus?: string };
+    const cases: Array<[string, string, string, string, Later[]]> = [
+      ["bot-spaces", "q", "", "assigned", [{ direction: "out", author: " الأتمتة " }]],
+      ["note", "q", "", "assigned", [{ direction: "note", author: "سارة" }]],
+      ["failed", "q", "", "assigned", [{ direction: "out", author: "سارة", deliveryStatus: "failed" }]],
+      ["app-reply", "", "", "assigned", [{ direction: "out", author: "" }]],
+      ["answered-then-asked", "l1", "", "assigned", [{ direction: "out", author: "سارة" }, { direction: "in" }]],
+      ["alerted", "q", "q", "assigned", [{ direction: "out", author: "الرد الآلي" }]],
+      ["alerted-then-asked", "l0", "q", "assigned", [{ direction: "in" }]],
+      ["dismissed", "dismissed:q", "dismissed:q", "assigned", [{ direction: "note" }]],
+      ["dismissed-then-asked", "l0", "dismissed:q", "assigned", [{ direction: "in" }]],
+      ["dismissed-then-thanks", "dismissed:q", "dismissed:q", "assigned", [{ direction: "in", text: "شكرا" }]],
+      ["closed", "", "", "closed", []]
+    ];
+    const real = (name: string, value: string) => value.replace(/(q|l\d)$/, `$1-cand-${name}`);
+    for (const [name, , marker, status, later] of cases) {
+      const id = `cand-${name}`;
+      await prisma.customer.create({ data: { id, name: "عميل", phone: "966500000000", initial: "ع", tenantId } });
+      await prisma.conversation.create({ data: { id, customerId: id, channel: "whatsapp", lastMessage: "x", status, assignee: "بدون موظف", tenantId, escalatedForMessageId: real(name, marker) } });
+      await prisma.message.create({ data: { id: `q-${id}`, conversationId: id, direction: "in", text: "كم السعر؟", time: "00:00", createdAt: minutesAgo(50) } });
+      for (const [index, message] of later.entries()) await prisma.message.create({ data: { text: "رسالة", ...message, id: `l${index}-${id}`, conversationId: id, time: "00:00", createdAt: minutesAgo(45 - index) } });
+    }
+
+    // Two runs at the same moment raise each alert once.
+    await Promise.all([run(), run()]);
+
+    for (const [name, expected] of cases) expect([name, await escalatedFor(`cand-${name}`)]).toEqual([name, real(name, expected)]);
+    const notes = await prisma.message.groupBy({ by: ["conversationId"], where: { conversationId: { startsWith: "cand-" }, sourceType: "system_escalation" }, _count: true });
+    expect(notes.map((row) => [row.conversationId.slice(5), row._count]).sort()).toEqual(["alerted-then-asked", "answered-then-asked", "bot-spaces", "dismissed-then-asked", "failed", "note"].map((name) => [name, 1]));
+  });
+
   it("leaves messages older than the window alone", async () => {
     const { escalationWindowStart } = await import("../lib/response-sla");
     const id = "conv-sla-ancient";
