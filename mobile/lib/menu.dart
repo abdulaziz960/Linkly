@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'account_screen.dart';
 import 'channels_screen.dart';
 import 'inbox_screen.dart';
 import 'inbox_store.dart';
@@ -14,12 +15,15 @@ import 'theme.dart';
 
 /// A page of the dashboard. [view] is the server's name for it, which the permissions use.
 class AppSection {
-  const AppSection(this.view, this.label, this.icon, {this.about = ''});
+  const AppSection(this.view, this.label, this.icon, {this.about = '', this.inside = false});
 
   final String view;
   final String label;
   final IconData icon;
   final String about;
+
+  /// Opened from another section, so it goes back to it instead of showing the menu.
+  final bool inside;
 }
 
 const _inbox = AppSection('inbox', 'المحادثات', Icons.chat_outlined);
@@ -85,20 +89,19 @@ Widget pageFor(AppSection section, InboxStore inbox) => switch (section.view) {
 
 /// The conversations, or for someone who may not open them the first section they may.
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.inbox, required this.onLogout});
+  const HomeScreen({super.key, required this.inbox});
 
   final InboxStore inbox;
-  final Future<void> Function() onLogout;
 
   @override
   Widget build(BuildContext context) {
     final allowed = sectionsFor(inbox.user);
-    if (allowed.isEmpty || inbox.user.views.contains('inbox')) return InboxScreen(inbox: inbox, onLogout: onLogout);
-    return LogoutScope(onLogout: onLogout, child: pageFor(allowed.first.$2.first, inbox));
+    if (allowed.isEmpty || inbox.user.views.contains('inbox')) return InboxScreen(inbox: inbox);
+    return pageFor(allowed.first.$2.first, inbox);
   }
 }
 
-/// Lets the menu offer signing out where there is no conversations page to do it from.
+/// Signing out, from any page.
 class LogoutScope extends InheritedWidget {
   const LogoutScope({super.key, required this.onLogout, required super.child});
 
@@ -132,7 +135,6 @@ class SectionsDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final logout = context.getInheritedWidgetOfExactType<LogoutScope>()?.onLogout;
     // It is built only while open. Android is not told that an open menu takes "back", so on the first
     // page it would close the app; this tells it.
     return PopScope(
@@ -170,7 +172,13 @@ class SectionsDrawer extends StatelessWidget {
                   onTap: () => _open(context, section),
                 ),
             ],
-            if (logout != null) ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: const Icon(Icons.logout, size: 22), title: const Text('تسجيل الخروج'), onTap: logout),
+            const Divider(height: 24),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              leading: const Icon(Icons.account_circle_outlined, size: 22),
+              title: const Text('حسابي والدعم', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+              onTap: () => (Navigator.of(context)..pop()).push(MaterialPageRoute<void>(builder: (_) => AccountPage(inbox: inbox))),
+            ),
           ]),
         ),
       ),

@@ -1,21 +1,11 @@
 import 'dart:convert';
 
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'inbox_store.dart';
 import 'menu.dart';
 import 'records.dart';
 import 'theme.dart';
-
-/// A picture from the phone, small enough for the server, as the text the API takes. Null when none was chosen.
-Future<String?> pickPicture() async {
-  final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 640, maxHeight: 640, imageQuality: 85);
-  if (file == null) return null;
-  final bytes = await file.readAsBytes();
-  final type = bytes.length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 ? 'png' : bytes.length > 3 && bytes[0] == 0x52 && bytes[1] == 0x49 ? 'webp' : 'jpeg';
-  return 'data:image/$type;base64,${base64Encode(bytes)}';
-}
 
 /// The workspace's name, logo and colour.
 class BrandingPage extends StatefulWidget {

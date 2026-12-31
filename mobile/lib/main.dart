@@ -50,6 +50,7 @@ class _LinklyAppState extends State<LinklyApp> {
   void initState() {
     super.initState();
     widget.api.onExpired = _signedOut;
+    widget.api.onWorkspaceChanged = _reopen;
     widget.push.start(_openConversation);
     _resume();
   }
@@ -74,6 +75,11 @@ class _LinklyAppState extends State<LinklyApp> {
       }
     }
     if (mounted) setState(() => _starting = false);
+  }
+
+  void _reopen() {
+    _clear();
+    _resume();
   }
 
   void _openConversation(String id) {
@@ -132,6 +138,7 @@ class _LinklyAppState extends State<LinklyApp> {
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (_, child) => LogoutScope(onLogout: _logout, child: child!),
       home: _starting
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _startError != null
@@ -140,7 +147,7 @@ class _LinklyAppState extends State<LinklyApp> {
                   ? _Notice(text: 'اشتراك مساحة العمل منتهٍ، لذلك المحادثات متوقفة.\nتواصل مع مالك الحساب.', action: 'تسجيل الخروج', onAction: _logout)
                   : inbox == null
                       ? LoginScreen(api: widget.api, onSignedIn: _signedIn)
-                      : HomeScreen(key: ObjectKey(inbox), inbox: inbox, onLogout: _logout),
+                      : HomeScreen(key: ObjectKey(inbox), inbox: inbox),
     );
   }
 }

@@ -31,6 +31,10 @@ class InboxStore extends ChangeNotifier with WidgetsBindingObserver {
   /// Loaded with the first conversation opened; empty until then.
   final quickReplies = ValueNotifier<List<QuickReply>>(const []);
 
+  /// What was typed and not sent, and whether it was a private note, which must never come back as a reply to the customer.
+  /// shortcut: kept until the app is closed; keep them on the device when people ask for it.
+  final drafts = <String, ({String text, bool note})>{};
+
   Future<void> loadQuickReplies() async {
     try {
       final replies = await api.quickReplies();

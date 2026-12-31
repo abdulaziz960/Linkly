@@ -2,11 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'campaigns.dart';
 import 'inbox_screen.dart' show ConversationCard;
 import 'inbox_store.dart';
 import 'menu.dart';
 import 'models.dart';
 import 'records.dart';
+import 'store_day.dart';
 import 'theme.dart';
 
 Future<Map<String, String>> _names(Api api, String path) async => {for (final row in await api.data('GET', path) as List) textOf((row as Map)['name']): textOf(row['name'])};
@@ -64,6 +66,41 @@ Future<void> _openCustomer(InboxStore inbox, String customerId) async {
   final id = inbox.byId(customerId)?.id ?? textOf((await inbox.api.data('POST', '/api/conversations', {'customerId': customerId}) as Map)['id']);
   if (inbox.byId(id) == null) await inbox.refreshAfterChange();
   openConversation(inbox, id);
+}
+
+/// Someone else takes over what is still open. Their messages stay; they can no longer sign in.
+Future<void> _removeEmployee(BuildContext context, InboxStore inbox, Record row) => openForm(
+      context,
+      inbox.api,
+      'إزالة ${row['name']}',
+      [RecordField('reassignTo', 'من يستلم محادثاته المفتوحة', kind: FieldKind.choice, options: const {'': 'لا توجد محادثات مفتوحة'}, initial: '', loadOptions: (api) async => (await _employeeIds(api))..remove(textOf(row['id'])))],
+      (body) async {
+        if (!await confirm(context, 'إزالة «${row['name']}» من الفريق؟ يخرج من أجهزته ولا يستطيع الدخول.', 'إزالة')) throw FormRefusal('لم يُزل أحد.');
+        final answer = await inbox.api.data('DELETE', '/api/employees/${row['id']}', body) as Map;
+        final moved = answer['reassigned'] as num? ?? 0;
+        return moved > 0 ? 'أُزيل الموظف، ونُقلت $moved محادثة' : 'أُزيل الموظف';
+      },
+      about: 'رسائله القديمة تبقى في المحادثات.',
+    );
+
+/// Replies outside working hours, and raising a conversation nobody answered.
+Future<void> _replyPreferences(BuildContext context, InboxStore inbox) async {
+  const path = '/api/settings/preferences';
+  final row = await inbox.api.data('GET', path) as Record;
+  if (!context.mounted) return;
+  int whole(Object? value) => int.tryParse(textOf(value)) ?? 0;
+  await openForm(context, inbox.api, 'الرد خارج الدوام والتصعيد', [
+    const RecordField('offHoursAutoReplyEnabled', 'رد تلقائي خارج ساعات العمل', kind: FieldKind.toggle),
+    RecordField('offHoursAutoReplyMessage', 'نص الرد', kind: FieldKind.lines, required: true, when: (values) => values['offHoursAutoReplyEnabled'] == true),
+    const RecordField('escalationEnabled', 'تصعيد المحادثة إذا تأخر الرد', kind: FieldKind.toggle),
+    RecordField('escalationMinutes', 'بعد كم دقيقة', kind: FieldKind.number, required: true, write: whole, when: (values) => values['escalationEnabled'] == true),
+    const RecordField('reengagementEnabled', 'رسالة تلقائية لعميل انقطع', kind: FieldKind.toggle),
+    RecordField('reengagementDays', 'بعد كم يوم', kind: FieldKind.number, required: true, write: whole, when: (values) => values['reengagementEnabled'] == true),
+    RecordField('reengagementTemplateName', 'القالب', kind: FieldKind.choice, required: true, when: (values) => values['reengagementEnabled'] == true, loadOptions: approvedTemplates),
+  ], (body) async {
+    await inbox.api.data('PATCH', path, body);
+    return null;
+  }, row: row);
 }
 
 final recordSpecs = <String, RecordSpec>{
@@ -132,8 +169,10 @@ final recordSpecs = <String, RecordSpec>{
   ),
   'campaigns': RecordSpec(
     path: '/api/campaigns',
-    canAdd: false,
-    empty: 'لا توجد حملات بعد. أنشئ الحملة من لوحة التحكم وتابعها هنا.',
+    addLabel: 'حملة جديدة',
+    add: newCampaign,
+    tools: campaignTools,
+    empty: 'لا توجد حملات بعد',
     title: (row) => textOf(row['name']),
     subtitle: (row) => textOf(row['description']),
     pills: (row, _) => [
@@ -152,6 +191,7 @@ final recordSpecs = <String, RecordSpec>{
       ];
     },
     actions: (row, _) => [
+      ...campaignActions(row),
       if (row['status'] == 'قيد الإرسال' || row['status'] == 'مجدولة')
         RecordAction('إيقاف', Icons.pause_circle_outline, (_, inbox) => _change(inbox, '/api/campaigns/${row['id']}', {'status': 'ملغاة'}), confirm: 'إيقاف حملة «${row['name']}»؟ لن تُرسل بقية الرسائل.', done: 'توقفت الحملة'),
       if (row['status'] == 'الحملة أنجزت' || row['status'] == 'ملغاة')
@@ -164,6 +204,15 @@ final recordSpecs = <String, RecordSpec>{
     title: (row) => textOf(row['name']),
     pills: (row, _) => [goodPill('${_count(row['recipientCount'])} عميل'), for (final tag in listOf(row['tagNames'])) plainPill(tag)],
     details: (row, _) => [('بلا تفاعل منذ', (row['inactiveDays'] as num? ?? 0) > 0 ? '${row['inactiveDays']} يوم' : ''), if (textOf(row['engagementBucket']).isNotEmpty) ('الشرط', 'تفاعل مع حملة سابقة')],
+    actions: (row, _) => [
+      RecordAction('العملاء', Icons.groups_outlined, (context, inbox) => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => RecordPage(
+              section: AppSection('segments', textOf(row['name']), Icons.groups_outlined, inside: true),
+              spec: RecordSpec(path: '/api/segments/${row['id']}/recipients', canAdd: false, empty: 'لا يوجد عملاء في هذا التقسيم', title: (person) => textOf(person['name']).isEmpty ? textOf(person['phone']) : textOf(person['name']), subtitle: (person) => textOf(person['phone'])),
+              inbox: inbox,
+            ),
+          ))),
+    ],
     keep: const ['sourceCampaignId', 'engagementBucket', 'engagementDateFrom', 'engagementDateTo', 'engagementClickCount'],
     fields: [
       const RecordField('name', 'اسم التقسيم', required: true),
@@ -174,8 +223,10 @@ final recordSpecs = <String, RecordSpec>{
   'emailPromotions': RecordSpec(
     path: '/api/email-promotions',
     rows: (data) => (data as Map)['campaigns'] as List,
-    canAdd: false,
-    empty: 'لا توجد عروض بريدية بعد. أنشئ العرض من لوحة التحكم وتابعه هنا.',
+    addLabel: 'عرض جديد',
+    add: newEmail,
+    actions: (row, _) => emailActions(row),
+    empty: 'لا توجد عروض بريدية بعد',
     title: (row) => textOf(row['name']),
     subtitle: (row) => textOf(row['subject']),
     pills: (row, _) => [plainPill(_emailStates[row['status']] ?? textOf(row['status']))],
@@ -205,8 +256,10 @@ final recordSpecs = <String, RecordSpec>{
   ),
   'templates': RecordSpec(
     path: '/api/templates',
-    canAdd: false,
-    empty: 'لا توجد قوالب بعد. أنشئ القالب من لوحة التحكم ليراجعه واتساب.',
+    addLabel: 'قالب جديد',
+    add: newTemplate,
+    tools: templateTools,
+    empty: 'لا توجد قوالب بعد',
     title: (row) => textOf(row['name']),
     subtitle: (row) => textOf(row['message']),
     pills: (row, _) => [
@@ -216,8 +269,9 @@ final recordSpecs = <String, RecordSpec>{
   ),
   'automations': RecordSpec(
     path: '/api/automations',
-    canAdd: false,
-    empty: 'لا توجد قواعد أتمتة بعد. أنشئ القاعدة من لوحة التحكم وشغّلها أو أوقفها من هنا.',
+    addLabel: 'قاعدة جديدة',
+    add: newAutomation,
+    empty: 'لا توجد قواعد أتمتة بعد',
     title: (row) => textOf(row['name']),
     subtitle: (row) => textOf(row['description']),
     pills: (row, _) => [_onOff(row['enabled']) == true ? goodPill('مفعّلة') : badPill('متوقفة')],
@@ -263,6 +317,12 @@ final recordSpecs = <String, RecordSpec>{
           confirm: row['disabled'] == true ? 'تفعيل حساب «${row['name']}»؟' : 'تعطيل حساب «${row['name']}»؟ يخرج من كل أجهزته فورًا ولا يستطيع الدخول.',
           done: row['disabled'] == true ? 'فُعّل الحساب' : 'عُطّل الحساب',
         ),
+      if (row['pendingActivation'] == true)
+        RecordAction('إعادة إرسال الدعوة', Icons.forward_to_inbox_outlined, (context, inbox) async {
+          final sent = (await inbox.api.data('POST', '/api/employees/${row['id']}/resend-invite') as Map)['inviteDelivery'] as Map?;
+          if (context.mounted) showMessage(context, textOf(sent?['message']).isEmpty ? 'أُرسلت الدعوة من جديد' : textOf(sent!['message']));
+        }),
+      if (row['role'] != 'مالك الحساب') RecordAction('إزالة من الفريق', Icons.person_remove_outlined, (context, inbox) => _removeEmployee(context, inbox, row)),
     ],
   ),
   'teams': RecordSpec(
@@ -281,6 +341,7 @@ final recordSpecs = <String, RecordSpec>{
   'workHours': RecordSpec(
     path: '/api/work-hours',
     addLabel: 'إضافة دوام',
+    tools: (inbox) => [if (inbox.user.views.contains('settings')) RecordAction('الرد خارج الدوام والتصعيد', Icons.nights_stay_outlined, _replyPreferences)],
     title: (row) => textOf(row['team']),
     subtitle: (row) => textOf(row['days']),
     pills: (row, _) => [row['status'] == 'نشط' ? goodPill('نشط') : badPill('متوقف')],
@@ -322,24 +383,19 @@ final _products = RecordSpec(
 final _orders = RecordSpec(
   path: '/api/catalog/orders',
   canAdd: false,
+  tools: orderTools,
   empty: 'لا توجد طلبات بعد',
   title: (row) => textOf(row['customerName']),
   subtitle: (row) => [
     for (final item in (row['items'] as List?) ?? [row]) '${(item as Map)['productName']} × ${item['quantity']}',
   ].join('\n'),
   pills: (row, _) => [row['status'] == 'cancelled' ? badPill('ملغي') : row['status'] == 'paid' || row['status'] == 'fulfilled' ? goodPill(orderStates[row['status']]!) : warnPill(orderStates[row['status']] ?? textOf(row['status']))],
-  details: (row, _) => [('الإجمالي', '${textOf(row['total'])} ${_currency(row)}'), ('الجوال', textOf(row['customerPhone'])), ('الفرع', textOf(row['branchName'])), ('التوصيل', textOf((row['shipping'] as Map?)?['address'])), ('التاريخ', dateOf(row['createdAt']))],
+  details: (row, _) => [('الإجمالي', '${textOf(row['total'])} ${_currency(row)}'), ('المرحلة', trackingStages[(row['tracking'] as Map?)?['stage']] ?? ''), ('الجوال', textOf(row['customerPhone'])), ('الفرع', textOf(row['branchName'])), ('التوصيل', textOf((row['shipping'] as Map?)?['address'])), ('التاريخ', dateOf(row['createdAt']))],
   actions: (row, _) => [
     if (textOf(row['conversationId']).isNotEmpty) RecordAction('المحادثة', Icons.chat_outlined, (_, inbox) async => openConversation(inbox, textOf(row['conversationId'])), opensInbox: true),
+    if (row['status'] != 'cancelled') RecordAction('التجهيز والتوصيل', Icons.local_shipping_outlined, (context, inbox) => trackOrder(context, inbox, row)),
     RecordAction('تغيير الحالة', Icons.swap_horiz, (context, inbox) async {
-      final status = await showModalBottomSheet<String>(
-        context: context,
-        builder: (context) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (final state in orderStates.entries) ListTile(title: Text(state.value), selected: state.key == row['status'], onTap: () => Navigator.pop(context, state.key)),
-          ]),
-        ),
-      );
+      final status = await pickOne(context, 'حالة الطلب', orderStates, textOf(row['status']));
       if (status != null && status != row['status']) await _change(inbox, '/api/catalog/orders/${row['id']}', {'status': status});
     }),
   ],

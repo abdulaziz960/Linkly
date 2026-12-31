@@ -6,12 +6,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:linkly/api.dart';
+import 'package:linkly/inbox_screen.dart';
 import 'package:linkly/main.dart';
 import 'package:linkly/push.dart';
+import 'package:linkly/voice_recorder.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:record/record.dart';
 
 /// `flutter test --dart-define=SHOTS=folder` also saves a picture of every screen there.
 const shots = String.fromEnvironment('SHOTS');
+
+/// Writes a small file in place of a recording.
+class FakeRecorder implements AudioRecorder {
+  String? _path;
+  @override
+  Future<bool> hasPermission({bool request = true}) async => true;
+  @override
+  Future<void> start(RecordConfig config, {required String path}) async => File(_path = path).writeAsStringSync('SOUND');
+  @override
+  Future<String?> stop() async => _path;
+  @override
+  Future<void> dispose() async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class NoPush extends Push {
   NoPush(super.api);
@@ -38,7 +56,14 @@ class FakeServer {
   /// The sections the server allows; null for an older server that does not say.
   List<String>? views;
   bool basicReports = false;
+  bool clinic = false;
   bool offlineChanges = false;
+
+  Map<String, Object?> summary = {'summary': null, 'available': false};
+  bool aiFails = false;
+
+  /// What the assistant answers.
+  Map<String, Object?> suggestion = {'suggestion': 'رد مقترح'};
 
   /// The whole conversation, for one longer than what the inbox brings.
   List<Map<String, Object?>> thread = const [];
@@ -96,7 +121,11 @@ class FakeServer {
     final user = {'name': 'سارة', 'email': 'sara@example.com', 'role': role, 'subscriptionExpired': expiredSubscription};
     return switch ((request.method, request.url.path)) {
       ('POST', '/api/auth/login') => json({'user': user}, 200, {'set-cookie': 'audiencew_session=tok; Path=/'}),
-      ('GET', '/api/auth/me') => json({'user': user, if (views != null) 'access': {'views': views, 'basicReports': basicReports, 'clinic': false}}),
+      ('POST', '/api/auth/forgot-password') => json({'ok': true, 'message': 'إذا كان البريد مسجّلًا لدينا، أرسلنا الرابط.'}),
+      ('GET', final path) when path.endsWith('/summary') => json({'ok': true, 'data': summary}),
+      ('POST', final path) when path.endsWith('/summary') => aiFails ? json({'error': 'انتهى رصيد طلبات الذكاء لهذه الفترة.'}, 409) : json({'ok': true, 'data': {'summary': {'summary': 'العميل يسأل عن رقم تتبع طلبه.', 'topic': 'تتبع الطلب', 'sentiment': 'negative', 'stale': false}}}),
+      ('POST', final path) when path.endsWith('/suggest-reply') => json({'ok': true, 'data': suggestion}),
+      ('GET', '/api/auth/me') => json({'user': user, if (views != null) 'access': {'views': views, 'basicReports': basicReports, 'clinic': clinic}}),
       ('GET', '/api/tags') => json({'ok': true, 'data': [{'id': 't1', 'name': 'عميل مميز', 'color': '#178a82', 'description': 'يشتري كل شهر'}]}),
       ('GET', '/api/customers') => json({'ok': true, 'data': [{'id': 'c1', 'name': 'أحمد القحطاني', 'phone': '0500000001', 'channels': ['whatsapp'], 'tags': ['عميل مميز']}, {'id': 'ig-1', 'name': 'reem.style', 'phone': '178', 'channels': ['instagram'], 'tags': <String>[]}]}),
       ('GET', '/api/settings/branding') || ('PATCH', '/api/settings/branding') => json({'ok': true, 'data': {'name': 'متجر النخيل', 'logoDataUrl': '/assets/linkly-logo.png', 'color': '#178a82'}}),
@@ -134,6 +163,30 @@ class FakeServer {
       ('GET', '/api/quick-replies') => json({'ok': true, 'data': [{'id': 'q1', 'shortcut': '/شحن', 'text': 'يوصلك الطلب خلال يومين'}, {'id': 'q2', 'shortcut': '/شكرا', 'text': 'شكرًا لتواصلك معنا'}]}),
       ('POST', '/api/conversations') => json({'ok': true, 'data': {'id': 'c2'}}),
       ('POST', final path) when path.endsWith('/messages') => sendStatus == 200 ? json({'ok': true, 'data': <String, Object>{}}) : json({'error': 'تعذر الإرسال الآن'}, sendStatus),
+      ('DELETE', '/api/employees/e1') => json({'ok': true, 'data': {'removed': true, 'reassigned': 3}}),
+      ('GET', '/api/account/two-factor') => json({'ok': true, 'enabled': false}),
+      ('PATCH', '/api/account/two-factor') => json({'ok': true, 'enabled': true}),
+      ('POST', '/api/account/password') => (jsonDecode(request.body) as Map)['currentPassword'] == 'old-Password1' ? json({'ok': true}, 200, {'set-cookie': 'audiencew_session=fresh; Path=/'}) : json({'error': 'كلمة السر الحالية غير صحيحة'}, 400),
+      ('GET', '/api/auth/my-workspaces') => json({'ok': true, 'data': [{'tenantId': 't1', 'companyName': 'متجر النخيل', 'active': true}, {'tenantId': 't2', 'companyName': 'مطعم الواحة', 'active': false}]}),
+      ('GET', '/api/support/tickets') => json({'ok': true, 'data': [{'id': 's1', 'ticketNumber': 'SUP-1', 'subject': 'القالب مرفوض', 'category': 'whatsapp', 'priority': 'high', 'status': 'waiting_customer', 'updatedAt': ago(60)}]}),
+      ('GET', '/api/support/tickets/s1') => json({'ok': true, 'data': {'id': 's1', 'ticketNumber': 'SUP-1', 'subject': 'القالب مرفوض', 'category': 'whatsapp', 'priority': 'high', 'status': 'resolved', 'messages': [{'senderType': 'agent', 'senderName': 'فهد', 'text': 'غيّر أول كلمة في القالب', 'createdAt': ago(50)}]}}),
+      ('GET', '/api/campaigns') => json({'ok': true, 'data': [
+        {'id': 'k1', 'name': 'عرض الشتاء', 'status': 'الحملة أنجزت', 'sent': 90, 'total': 100, 'stats': {'delivered': 80, 'read': 60, 'replied': 5, 'failed': 10}},
+        {'id': 'k2', 'name': 'تذكير الجمعة', 'status': 'مجدولة', 'sent': 0, 'total': 40},
+      ]}),
+      ('GET', '/api/campaigns/k1/report') => json({'ok': true, 'data': {'recipients': [{'phone': '966500000001', 'name': 'أحمد', 'status': 'تم الإرسال', 'readAt': ago(5)}, {'phone': '966500000002', 'name': '', 'status': 'فشل الإرسال', 'error': 'مشكلة في الدفع'}]}}),
+      ('GET', '/api/campaigns/k1/resend') => json({'ok': true, 'data': {'reasons': [{'key': 'payment_issue', 'count': 8}, {'key': 'unregistered', 'count': 2}], 'balance': 5000}}),
+      ('POST', '/api/campaigns/k1/resend') => json({'ok': true, 'data': {'queued': 8}}),
+      ('POST', '/api/campaigns/preview-recipients') => json({'ok': true, 'data': {'count': 3, 'unreachableCount': 1}}),
+      ('POST', '/api/campaigns') => json({'ok': true, 'data': {'id': 'k3'}}),
+      ('GET', '/api/templates') => json({'ok': true, 'data': [{'name': 'welcome', 'message': 'أهلًا', 'status': 'معتمد', 'category': 'MARKETING'}, {'name': 'waiting', 'message': 'x', 'status': 'قيد المراجعة'}]}),
+      ('GET', '/api/catalog/orders') => json({'ok': true, 'data': [{'id': 'o1', 'customerName': 'أحمد القحطاني', 'productName': 'قهوة', 'quantity': 2, 'total': 60, 'currency': 'SAR', 'status': 'paid', 'createdAt': ago(20)}]}),
+      ('PUT', '/api/catalog/orders/o1/tracking') => json({'ok': true, 'data': {'tracking': <String, Object>{}, 'notified': true}}),
+      ('GET', '/api/catalog/daily-report') => json({'ok': true, 'data': {'currency': 'SAR', 'orderCount': 4, 'sales': 1250, 'paid': 900, 'followUp': {'count': 1, 'total': 350}, 'average': 312.5, 'products': [{'name': 'قهوة', 'quantity': 6, 'total': 180}]}}),
+      ('GET', '/api/catalog/shifts') => json({'ok': true, 'data': {'open': null, 'live': null, 'recent': <Object>[]}}),
+      ('GET', '/api/car-orders') => json({'error': 'لا تملك صلاحية الوصول'}, 403),
+      ('GET', '/api/crm/visits') => json({'ok': true, 'data': {'visits': [{'id': 'v1', 'customerName': 'نورة', 'customerPhone': '0500000002', 'date': '2027-01-05', 'time': '16:00', 'status': 'محجوز'}]}}),
+      ('GET', '/api/clinic/appointments') => json({'ok': true, 'data': {'date': 'x', 'doctors': [{'id': 'd|1', 'name': 'د. هند', 'specialty': 'أسنان', 'branchName': '', 'away': false, 'slots': ['10:00', '10:30'], 'free': ['10:30']}], 'appointments': [{'id': 'p1', 'doctorId': 'd|1', 'time': '10:00', 'customerName': 'نورة', 'customerPhone': '0500000002', 'status': 'محجوز'}]}}),
       _ => json({'ok': true, 'data': <Object>[]}),
     };
   }
@@ -219,11 +272,13 @@ void main() {
     expect(top('ريم الشهري'), lessThan(top('أحمد القحطاني')));
     await tester.enterText(find.byType(TextField), 'لا أحد بهذا الاسم');
     await tester.pump();
+    await tester.pump();
     await shot(tester, '7-no-results');
     await tester.tap(find.text('إعادة تعيين الفلاتر'));
     await tester.pump();
     expect(find.text('ريم الشهري'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'احمد');
+    await tester.pump();
     await tester.pump();
     expect(find.text('ريم الشهري'), findsNothing);
     await tester.tap(find.byTooltip('مسح البحث'));
@@ -293,6 +348,7 @@ void main() {
     expect(server.lastBody('PUT', '/api/conversations/c1/lead-status'), {'status': 'مهتم'});
     await tester.enterText(find.byType(TextField), 'يبي يتواصل بعد الراتب');
     await tester.pump();
+    await tester.pump();
     // Going back does not throw the note away without asking.
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -315,6 +371,7 @@ void main() {
     expect(server.lastBody('PATCH', '/api/conversations/c1'), {'unread': 0});
     await shot(tester, '3-chat');
     await tester.enterText(find.byType(TextField), 'طلبك في الطريق');
+    await tester.pump();
     await tester.tap(find.byTooltip('إرسال'));
     await settle(tester);
     expect(server.lastBody('POST', '/api/conversations/c1/messages'), {'direction': 'out', 'text': 'طلبك في الطريق'});
@@ -340,12 +397,270 @@ void main() {
     await stop(tester);
   });
 
+  testWidgets('a forgotten password: the link is asked for by email, and back returns to signing in', (tester) async {
+    final server = FakeServer();
+    await start(tester, server, session: null);
+    await tester.tap(find.text('نسيت كلمة السر؟'));
+    await tester.pump();
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.tap(find.text('إرسال الرابط'));
+    await tester.pump();
+    expect(find.text('اكتب البريد الإلكتروني.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), ' sara@example.com ');
+    await tester.pump();
+    await shot(tester, '1-forgot');
+    await tester.tap(find.text('إرسال الرابط'));
+    await settle(tester);
+    expect(server.lastBody('POST', '/api/auth/forgot-password'), {'email': 'sara@example.com'});
+    expect(find.text('إذا كان البريد مسجّلًا لدينا، أرسلنا الرابط.'), findsOneWidget);
+    expect(find.text('إرسال الرابط'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('دخول'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(2));
+  });
+
+  testWidgets('an emoji goes where the cursor is, and back closes the panel only', (tester) async {
+    final server = FakeServer();
+    await start(tester, server);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('إيموجي'));
+    await tester.pump();
+    await tester.tap(find.text('😀'));
+    final field = tester.widget<TextField>(find.byType(TextField)).controller!;
+    expect(field.text, '😀');
+    field.value = const TextEditingValue(text: 'أهلا بك', selection: TextSelection(baseOffset: 4, extentOffset: 5));
+    await tester.tap(find.text('😃'));
+    await tester.tap(find.text('😄'));
+    expect(field.text, 'أهلا😃😄بك');
+    await tester.pump();
+    await shot(tester, '9-emoji');
+    await tester.tap(find.byTooltip('المستخدمة مؤخرًا'));
+    await tester.pump();
+    expect(tester.getTopRight(find.text('😄')).dx, greaterThan(tester.getTopRight(find.text('😃')).dx));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('😃'), findsNothing);
+    expect(find.byTooltip('إرسال'), findsOneWidget);
+    await tester.tap(find.byTooltip('إرسال'));
+    await settle(tester);
+    expect(server.lastBody('POST', '/api/conversations/c1/messages')['text'], 'أهلا😃😄بك');
+    await stop(tester);
+  });
+
+  testWidgets('a conversation is summarized only when asked, and a refusal says why', (tester) async {
+    final server = FakeServer()..summary = {'summary': null, 'available': true}..aiFails = true;
+    await start(tester, server);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    bool asked(http.Request request) => request.method == 'POST' && request.url.path == '/api/conversations/c1/summary';
+    expect(server.sent.where(asked), isEmpty);
+    await tester.tap(find.text('لخّص المحادثة'));
+    await settle(tester);
+    expect(find.text('انتهى رصيد طلبات الذكاء لهذه الفترة.'), findsOneWidget);
+    server.aiFails = false;
+    await tester.tap(find.text('لخّص المحادثة'));
+    await settle(tester);
+    expect(find.text('انتهى رصيد طلبات الذكاء لهذه الفترة.'), findsNothing);
+    expect(find.text('العميل يسأل عن رقم تتبع طلبه.'), findsOneWidget);
+    expect(find.text('منزعج'), findsOneWidget);
+    await shot(tester, '9-summary');
+    // Room for typing.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    await tester.pumpAndSettle();
+    expect(find.text('ملخص المحادثة'), findsNothing);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ملخص المحادثة'));
+    await tester.pump();
+    expect(find.text('العميل يسأل عن رقم تتبع طلبه.'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('a saved summary opens folded, and is rewritten only after newer messages', (tester) async {
+    final server = FakeServer()..summary = {'summary': {'summary': 'ملخص قديم', 'topic': 'توصيل', 'sentiment': 'neutral', 'stale': true}, 'available': true};
+    await start(tester, server);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    expect(find.text('ملخص قديم'), findsNothing);
+    await tester.tap(find.text('ملخص المحادثة'));
+    await tester.pump();
+    expect(find.text('ملخص قديم'), findsOneWidget);
+    await tester.tap(find.text('تحديث: وصلت رسائل جديدة'));
+    await settle(tester);
+    expect(find.text('العميل يسأل عن رقم تتبع طلبه.'), findsOneWidget);
+    expect(find.text('تحديث: وصلت رسائل جديدة'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('the assistant writes in the field, never to the customer, and says why it cannot', (tester) async {
+    final server = FakeServer();
+    await start(tester, server);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    await tester.tap(find.text('مساعد الذكاء'));
+    await tester.pumpAndSettle();
+    expect(find.text('ترجمة المسودة للإنجليزية'), findsNothing);
+    await tester.tap(find.text('اقتراح رد'));
+    await settle(tester);
+    final field = tester.widget<TextField>(find.byType(TextField)).controller!;
+    expect(field.text, 'رد مقترح');
+    expect(server.sent.where((request) => request.method == 'POST' && request.url.path.endsWith('/messages')), isEmpty);
+    server.suggestion = {'suggestion': null, 'reason': 'disabled'};
+    await tester.tap(find.text('مساعد الذكاء'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ترجمة المسودة للإنجليزية'));
+    await settle(tester);
+    expect(server.lastBody('POST', '/api/conversations/c1/suggest-reply'), {'operation': 'translate', 'language': 'en', 'draft': 'رد مقترح'});
+    expect(find.text('المساعد معطّل. يفعّله مالك الحساب من إعدادات الذكاء.'), findsOneWidget);
+    expect(field.text, 'رد مقترح');
+    await stop(tester);
+  });
+
+  testWidgets('a voice message is written out, and a sent message is deleted after asking', (tester) async {
+    final server = FakeServer();
+    await start(tester, server);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    await tester.longPress(find.text('تسجيل صوتي'));
+    await tester.pumpAndSettle();
+    expect(find.text('حذف من لنكلي'), findsNothing);
+    await tester.tap(find.text('تفريغ الصوت إلى نص'));
+    await settle(tester);
+    expect(server.sent.where((request) => request.url.path == '/api/conversations/c1/messages/m4/transcribe'), hasLength(1));
+    await tester.drag(find.text('وين وصل طلبي؟'), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('قُرئت').evaluate().isEmpty ? find.byIcon(Icons.done_all) : find.text('قُرئت'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حذف من لنكلي'));
+    await tester.pumpAndSettle();
+    expect(server.sent.where((request) => request.method == 'DELETE'), isEmpty);
+    await tester.tap(find.text('حذف'));
+    await settle(tester);
+    expect(server.sent.lastWhere((request) => request.method == 'DELETE').url.path, '/api/conversations/c1/messages/m2');
+    await stop(tester);
+  });
+
+  testWidgets('tags are changed and the conversation deleted from the customer file', (tester) async {
+    final server = FakeServer();
+    await start(tester, server);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    await tester.tap(find.text('ملف العميل'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تعديل الوسوم'));
+    await settle(tester);
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+    await tester.tap(find.text('حفظ الوسوم'));
+    await settle(tester);
+    expect(server.sent.where((request) => request.method == 'PATCH').map((request) => request.body), contains('{"tags":[]}'));
+    await tester.tap(find.text('حذف المحادثة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حذف المحادثة').last);
+    await settle(tester);
+    expect(server.sent.lastWhere((request) => request.method == 'DELETE').url.path, '/api/conversations/c1');
+    expect(find.text('المحادثات'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('what was typed is kept as a draft, and a private note comes back as a note', (tester) async {
+    final server = FakeServer();
+    await start(tester, server);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    await tester.tap(find.text('كتابة ملاحظة خاصة'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'عميل صعب');
+    await tester.pump();
+    await tester.tap(find.byTooltip('رجوع'));
+    await tester.pumpAndSettle();
+    expect(find.text('مسودة: عميل صعب'), findsOneWidget);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    expect(find.text('عميل صعب'), findsOneWidget);
+    await tester.tap(find.byTooltip('حفظ الملاحظة'));
+    await settle(tester);
+    expect(server.lastBody('POST', '/api/conversations/c1/messages')['direction'], 'note');
+    await tester.tap(find.byTooltip('رجوع'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('مسودة:'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('a voice message is recorded and sent; a failed send keeps the recording', (tester) async {
+    final server = FakeServer()..sendStatus = 500;
+    newRecorder = FakeRecorder.new;
+    addTearDown(() => newRecorder = AudioRecorder.new);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (_) async => Directory.systemTemp.path);
+    await start(tester, server);
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('تسجيل رسالة صوتية'));
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('يسجّل الآن'), findsOneWidget);
+    Future<void> send(String label) async {
+      await tester.tap(find.text(label));
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await send('إرسال');
+    server.sendStatus = 200;
+    await send('إعادة الإرسال');
+    await tester.pumpAndSettle();
+    expect(find.byType(VoiceSheet), findsNothing);
+    final sent = server.sent.where((request) => request.method == 'POST' && request.url.path == '/api/conversations/c1/messages').toList();
+    expect(sent, hasLength(2));
+    expect(utf8.decode(sent.last.bodyBytes, allowMalformed: true), allOf(contains('"type":"audio"'), contains('audio/mp4'), contains('SOUND')));
+    await stop(tester);
+  });
+
+  testWidgets('the list is narrowed by tag, and a long press marks a conversation unread', (tester) async {
+    final server = FakeServer();
+    server.rows.first['unread'] = 0;
+    await start(tester, server);
+    final before = find.byType(ConversationCard).evaluate().length;
+    expect(before, greaterThan(1));
+    await tester.tap(find.text('تصفية'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String?>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('عميل مميز').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('عرض المحادثات'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConversationCard), findsOneWidget);
+    expect(find.text('تصفية (1)'), findsOneWidget);
+    await tester.longPress(find.text('أحمد القحطاني'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تعليم كغير مقروءة'));
+    await settle(tester);
+    expect(server.lastBody('PATCH', '/api/conversations/c1'), {'unread': 1});
+    await stop(tester);
+  });
+
+  testWidgets('no summary is offered where the server says it is not available', (tester) async {
+    await start(tester, FakeServer());
+    await tester.tap(find.text('أحمد القحطاني'));
+    await settle(tester);
+    expect(find.text('لخّص المحادثة'), findsNothing);
+    await stop(tester);
+  });
+
   testWidgets('a quick reply is chosen after "/"', (tester) async {
     final server = FakeServer();
     await start(tester, server);
     await tester.tap(find.text('أحمد القحطاني'));
     await settle(tester);
     await tester.enterText(find.byType(TextField), 'أهلًا /ش');
+    await tester.pump();
     await tester.pump();
     await shot(tester, '12-quick');
     await tester.tap(find.text('/شحن'));
@@ -376,7 +691,7 @@ void main() {
     await settle(tester);
     await shot(tester, '12-drawer');
     final names = tester.widgetList<ListTile>(find.descendant(of: find.byType(Drawer), matching: find.byType(ListTile))).map((tile) => (tile.title! as Text).data);
-    expect(names, ['المحادثات', 'الوسوم']);
+    expect(names, ['المحادثات', 'الوسوم', 'حسابي والدعم']);
     await stop(tester);
   });
 
@@ -393,9 +708,243 @@ void main() {
     expect(find.byTooltip('فتح المحادثة'), findsNothing);
     await tester.tap(find.byTooltip('فتح القائمة'));
     await settle(tester);
+    await tester.tap(find.text('حسابي والدعم'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('تسجيل الخروج'), 100, scrollable: find.byType(Scrollable).last);
     await tester.tap(find.text('تسجيل الخروج'));
     await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'تسجيل الخروج'));
+    await settle(tester);
     expect(find.text('reem.style'), findsNothing);
+    expect(find.text('حسابي والدعم'), findsNothing);
+    await stop(tester);
+  });
+
+  Future<void> choose(WidgetTester tester, String label, String option) async {
+    final field = find.ancestor(of: find.text(label), matching: find.byType(DropdownButtonFormField<String>)).first;
+    await tester.ensureVisible(field);
+    await tester.pump();
+    await tester.tap(field);
+    await settle(tester);
+    await tester.tap(find.text(option).last);
+    await settle(tester);
+  }
+
+  Future<void> write(WidgetTester tester, String label, String text) async {
+    final field = find.widgetWithText(TextFormField, label).first;
+    await tester.ensureVisible(field);
+    await tester.enterText(field, text);
+    await tester.pump();
+  }
+
+  /// An action behind a card's own menu.
+  Future<void> pressIn(WidgetTester tester, String label, {int card = 0}) async {
+    await tester.tap(find.byTooltip('خيارات').at(card));
+    await settle(tester);
+    await tester.tap(find.text(label).last);
+    await settle(tester);
+  }
+
+  Future<void> press(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.pump();
+    await tester.tap(target);
+    await settle(tester);
+  }
+
+  testWidgets('my account: the new password keeps this device signed in, and a wrong one keeps the form', (tester) async {
+    final server = FakeServer()..views = everything;
+    await start(tester, server);
+    await tester.tap(find.text('حسابي'));
+    await settle(tester);
+    await shot(tester, '60-account');
+    await press(tester, find.text('تغيير كلمة السر'));
+    await write(tester, 'كلمة السر الحالية', 'wrong');
+    await write(tester, 'كلمة السر الجديدة', 'new-Password2');
+    await write(tester, 'كلمة السر الجديدة مرة أخرى', 'new-Password3');
+    await press(tester, find.text('حفظ'));
+    expect(find.text('كلمتا السر الجديدتان غير متطابقتين.'), findsOneWidget);
+    expect(server.sent.where((request) => request.url.path == '/api/account/password'), isEmpty);
+    await write(tester, 'كلمة السر الجديدة مرة أخرى', 'new-Password2');
+    await press(tester, find.text('حفظ'));
+    expect(find.text('كلمة السر الحالية غير صحيحة'), findsOneWidget);
+    await write(tester, 'كلمة السر الحالية', 'old-Password1');
+    await press(tester, find.text('حفظ'));
+    expect(find.text('التحقق بخطوتين'), findsOneWidget);
+    await tester.tap(find.byType(Switch));
+    await settle(tester);
+    expect(server.lastBody('PATCH', '/api/account/two-factor'), {'enabled': true});
+    expect(server.sent.last.headers['cookie'], contains('fresh'));
+    await stop(tester);
+  });
+
+  testWidgets('my account: moving to another company opens it from the start', (tester) async {
+    final server = FakeServer()..views = everything;
+    await start(tester, server);
+    await tester.tap(find.text('حسابي'));
+    await settle(tester);
+    await press(tester, find.text('تبديل الشركة'));
+    final before = server.sent.where((request) => request.url.path == '/api/auth/me').length;
+    await tester.tap(find.text('مطعم الواحة'));
+    await settle(tester);
+    await settle(tester);
+    expect(server.lastBody('POST', '/api/auth/switch-workspace'), {'tenantId': 't2'});
+    expect(server.sent.where((request) => request.url.path == '/api/auth/me').length, greaterThan(before));
+    expect(find.text('تبديل الشركة'), findsNothing);
+    expect(find.text('أحمد القحطاني'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('support: a ticket is read, reopened and a new one is sent', (tester) async {
+    final server = FakeServer()..views = everything;
+    await start(tester, server);
+    await tester.tap(find.text('حسابي'));
+    await settle(tester);
+    await press(tester, find.text('الدعم الفني'));
+    await shot(tester, '61-support');
+    await press(tester, find.text('القالب مرفوض'));
+    expect(find.text('غيّر أول كلمة في القالب'), findsOneWidget);
+    await press(tester, find.text('إعادة فتح التذكرة'));
+    expect(server.lastBody('PATCH', '/api/support/tickets/s1'), {'action': 'reopen'});
+    await tester.tap(find.byType(BackButton).last);
+    await settle(tester);
+    await press(tester, find.text('تذكرة جديدة'));
+    await write(tester, 'عنوان المشكلة', 'لا تصل الرسائل');
+    await write(tester, 'الوصف', 'منذ الصباح');
+    await press(tester, find.text('حفظ'));
+    expect(server.lastBody('POST', '/api/support/tickets'), {'subject': 'لا تصل الرسائل', 'category': 'technical', 'priority': 'normal', 'description': 'منذ الصباح', 'attachments': <Object>[]});
+    await stop(tester);
+  });
+
+  testWidgets('campaigns: report, resend, send now and a new one that asks first', (tester) async {
+    final server = FakeServer()..views = [...everything, 'campaigns', 'templates', 'catalog'];
+    await start(tester, server);
+    await openSection(tester, 'الحملات');
+    await shot(tester, '62-campaigns');
+    await pressIn(tester, 'التقرير');
+    await tester.tap(find.text('لم تصل (1)'));
+    await settle(tester);
+    expect(find.text('966500000002'), findsOneWidget);
+    expect(find.text('أحمد'), findsNothing);
+    await tester.tap(find.byType(BackButton).last);
+    await settle(tester);
+    await pressIn(tester, 'إعادة الإرسال لمن لم تصلهم');
+    expect(find.textContaining('(8)'), findsOneWidget);
+    await press(tester, find.text('حفظ'));
+    expect(server.lastBody('POST', '/api/campaigns/k1/resend'), {'reasons': ['payment_issue'], 'limit': 0});
+    await pressIn(tester, 'إرسال الآن', card: 1);
+    expect(server.sent.where((request) => request.method == 'PATCH' && request.url.path == '/api/campaigns/k2'), isEmpty, reason: 'it asks first');
+    await tester.tap(find.widgetWithText(FilledButton, 'إرسال الآن'));
+    await settle(tester);
+    expect(server.lastBody('PATCH', '/api/campaigns/k2'), {'sendNow': true});
+
+    await press(tester, find.text('حملة جديدة'));
+    await tester.pump(const Duration(seconds: 5)); // The last message leaves the save button.
+    await settle(tester);
+    await write(tester, 'اسم الحملة', 'رمضان');
+    await choose(tester, 'القالب المعتمد', 'welcome');
+    expect(find.text('waiting'), findsNothing);
+    await choose(tester, 'الجمهور', 'أرقام ألصقها');
+    await write(tester, 'الأرقام', '0500000001');
+    await press(tester, find.text('حفظ'));
+    await shot(tester, '65-new-campaign');
+    expect(find.textContaining('عدد الأرقام: 2'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await settle(tester);
+    expect(server.sent.where((request) => request.method == 'POST' && request.url.path == '/api/campaigns'), isEmpty);
+    await press(tester, find.text('حفظ'));
+    await tester.tap(find.widgetWithText(FilledButton, 'إرسال'));
+    await settle(tester);
+    final sent = server.sent.lastWhere((request) => request.method == 'POST' && request.url.path == '/api/campaigns');
+    expect(sent.headers['content-type'], startsWith('multipart/form-data'));
+    expect(utf8.decode(sent.bodyBytes), allOf(contains('name="pastedNumbers"'), contains('رمضان'), isNot(contains('segmentId'))));
+    await stop(tester);
+  });
+
+  testWidgets('templates: a name in the middle needs an example, and one at the edge is refused', (tester) async {
+    final server = FakeServer()..views = [...everything, 'campaigns', 'templates', 'catalog'];
+    await start(tester, server);
+    await openSection(tester, 'القوالب');
+    await press(tester, find.text('قالب جديد'));
+    await write(tester, 'اسم القالب', 'winter_offer');
+    await write(tester, 'نص الرسالة', 'أهلًا {{1}}');
+    await write(tester, 'مثال لما يظهر مكان {{1}}', 'أحمد');
+    await press(tester, find.text('حفظ'));
+    expect(find.textContaining('أضف كلمة قبله وبعده'), findsOneWidget);
+    await write(tester, 'نص الرسالة', 'أهلًا {{1}} عندنا عرض');
+    await press(tester, find.text('حفظ'));
+    final body = server.lastBody('POST', '/api/templates');
+    expect(body['bodyExamples'], {'1': 'أحمد'});
+    expect((body['buttonText'], body['headerMediaDataUrl']), ('', ''));
+    await stop(tester);
+  });
+
+  testWidgets('orders: the delivery stage is saved, and the day is added up', (tester) async {
+    final server = FakeServer()..views = [...everything, 'campaigns', 'templates', 'catalog'];
+    await start(tester, server);
+    await openSection(tester, 'الكتالوج');
+    await tester.tap(find.text('الطلبات'));
+    await settle(tester);
+    await shot(tester, '63-orders');
+    await pressIn(tester, 'التجهيز والتوصيل');
+    await choose(tester, 'المرحلة', 'تم الشحن');
+    await write(tester, 'رقم التتبع', 'TR-9');
+    await press(tester, find.text('حفظ'));
+    final body = server.lastBody('PUT', '/api/catalog/orders/o1/tracking');
+    expect((body['stage'], body['trackingNumber']), ('shipped', 'TR-9'));
+    await press(tester, find.text('إقفال اليوم'));
+    expect(find.text('المبيعات: 1,250 ر.س'), findsOneWidget);
+    await shot(tester, '64-day');
+    await press(tester, find.text('فتح وردية'));
+    await write(tester, 'النقد في الدرج الآن', '200');
+    await press(tester, find.text('حفظ'));
+    expect(server.lastBody('POST', '/api/catalog/shifts')['action'], 'open');
+    await stop(tester);
+  });
+
+  testWidgets('leads: a visit is marked, and only a showroom sees car requests', (tester) async {
+    final server = FakeServer()..views = everything;
+    await start(tester, server);
+    await openSection(tester, 'العملاء المحتملون');
+    expect(find.text('طلبات السيارات'), findsNothing);
+    await press(tester, find.text('الزيارات'));
+    await pressIn(tester, 'حضر');
+    expect(server.lastBody('PATCH', '/api/crm/visits'), {'id': 'v1', 'status': 'تم الحضور'});
+    await stop(tester);
+  });
+
+  testWidgets('clinic: only a free time is offered, on the day that is shown', (tester) async {
+    final server = FakeServer()
+      ..views = everything
+      ..clinic = true;
+    await start(tester, server);
+    await openSection(tester, 'العملاء المحتملون');
+    await press(tester, find.text('مواعيد العيادة'));
+    await shot(tester, '66-clinic');
+    await press(tester, find.text('حجز موعد'));
+    expect(find.text('10:00'), findsNothing);
+    await tester.tap(find.text('10:30'));
+    await settle(tester);
+    await write(tester, 'اسم المريض', 'سعد');
+    await write(tester, 'رقم الجوال', '0500000009');
+    await press(tester, find.text('حفظ'));
+    final body = server.lastBody('POST', '/api/clinic/appointments');
+    expect((body['doctorId'], body['time'], body['patientName']), ('d|1', '10:30', 'سعد'));
+    await press(tester, find.text('حضر'));
+    expect(server.lastBody('PATCH', '/api/clinic/appointments'), {'id': 'p1', 'status': 'تم الحضور'});
+    await stop(tester);
+  });
+
+  testWidgets('employees: removing one names who takes over', (tester) async {
+    final server = FakeServer()..views = everything;
+    await start(tester, server);
+    await openSection(tester, 'الموظفين والصلاحيات');
+    await pressIn(tester, 'إزالة من الفريق');
+    await choose(tester, 'من يستلم محادثاته المفتوحة', 'المالك');
+    await press(tester, find.text('حفظ'));
+    await tester.tap(find.widgetWithText(FilledButton, 'إزالة'));
+    await settle(tester);
+    expect(server.lastBody('DELETE', '/api/employees/e1'), {'reassignTo': 'e0'});
     await stop(tester);
   });
 
@@ -406,9 +955,11 @@ void main() {
     await shot(tester, '13-contacts');
     expect(find.byIcon(Icons.chevron_right), findsOneWidget, reason: 'an Instagram customer has no phone number to edit');
     await tester.enterText(find.byType(TextField), 'reem');
+    await tester.pump();
     await settle(tester);
     expect(find.text('أحمد القحطاني'), findsNothing);
     await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
     await settle(tester);
 
     await tester.tap(find.text('إضافة عميل'));
@@ -691,6 +1242,7 @@ void main() {
     await tester.tap(find.text('أحمد القحطاني'));
     await settle(tester);
     await tester.enterText(find.byType(TextField), 'الأولى');
+    await tester.pump();
     await tester.runAsync(() async {
       await tester.tap(find.byTooltip('إرسال'));
       await tester.pump();
@@ -791,6 +1343,7 @@ void main() {
     await settle(tester);
     final before = tester.getTopLeft(find.text('عندكم توصيل اليوم؟'));
     await tester.enterText(find.byType(TextField), 'نعم');
+    await tester.pump();
     await tester.runAsync(() async {
       await tester.tap(find.byTooltip('إرسال'));
       await tester.pump();
@@ -808,6 +1361,7 @@ void main() {
     await tester.tap(find.text('أحمد القحطاني'));
     await settle(tester);
     await tester.enterText(find.byType(TextField), 'طلبك في الطريق');
+    await tester.pump();
     await tester.tap(find.byTooltip('إرسال'));
     await settle(tester);
     expect(find.text('تعذر الإرسال الآن'), findsOneWidget);
@@ -825,6 +1379,7 @@ void main() {
     await tester.tap(find.text('رد'));
     await settle(tester);
     await tester.enterText(find.byType(TextField), '99 ريال');
+    await tester.pump();
     await tester.tap(find.byTooltip('إرسال'));
     await settle(tester);
     expect(server.lastBody('POST', '/api/conversations/c3/messages'), {'direction': 'out', 'text': '99 ريال', 'replyToCommentId': 'i1'});

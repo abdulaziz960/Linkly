@@ -43,6 +43,7 @@ class User {
 
   bool get isOwner => role == 'مالك الحساب';
   bool get canReopen => isOwner || role == 'مشرف';
+  bool get canDeleteConversations => canReopen;
 }
 
 class Attachment {
@@ -68,8 +69,13 @@ class Message {
         time = json['time'] as String? ?? '',
         author = json['author'] as String? ?? '',
         attachment = json['attachment'] == null ? null : Attachment.fromJson(json['attachment'] as Map<String, dynamic>),
+        source = switch (json['source']) {
+          final Map<String, dynamic> source when source['type'] != 'x_dm' && !_systemNotes.contains(source['type']) => source,
+          _ => null,
+        },
         isSystem = _systemNotes.contains((json['source'] as Map<String, dynamic>?)?['type']),
         replyText = (json['replyTo'] as Map<String, dynamic>?)?['text'] as String? ?? '',
+        transcript = json['transcript'] as String? ?? '',
         deliveryStatus = json['deliveryStatus'] as String? ?? '',
         deliveryError = json['deliveryError'] as String? ?? '';
 
@@ -83,6 +89,12 @@ class Message {
   final String author;
   final Attachment? attachment;
   final String replyText;
+
+  /// What a voice message says, once someone asked for it.
+  final String transcript;
+
+  /// The post or the ad form the message is about: {type, label, url}.
+  final Map<String, dynamic>? source;
 
   /// A line the system wrote, such as who the conversation was assigned to.
   final bool isSystem;
@@ -205,6 +217,9 @@ class Conversation {
 
   /// Sending files is available on WhatsApp only (the send route refuses it elsewhere).
   bool get canAttach => channel == 'whatsapp';
+
+  /// Channels whose messages may not be shown to an AI (lib/google-ai-channel.ts).
+  bool get aiAllowed => !const {'email', 'gmail', 'youtube', 'google_maps', 'linkedin'}.contains(channel);
 
   /// A comment is answered under the comment itself, not as a new message (same rule as the dashboard's inbox).
   bool isComment(Message message) =>
