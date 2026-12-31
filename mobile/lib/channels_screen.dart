@@ -5,7 +5,6 @@ import 'inbox_store.dart';
 import 'menu.dart';
 import 'models.dart';
 import 'records.dart';
-import 'settings_screens.dart' show pickPicture;
 import 'theme.dart';
 
 /// The dashboard's channels, in its order (app/dashboard/views/SettingsView.tsx).

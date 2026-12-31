@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -30,7 +33,16 @@ class FormRefusal extends ApiException {
   FormRefusal(super.message);
 }
 
-enum FieldKind { text, phone, email, number, lines, choice, multi, toggle, time, color, secret, heading }
+/// A picture from the phone, small enough for the server, as the text the API takes. Null when none was chosen.
+Future<String?> pickPicture({double side = 640}) async {
+  final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: side, maxHeight: side, imageQuality: 85);
+  if (file == null) return null;
+  final bytes = await file.readAsBytes();
+  final type = bytes.length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 ? 'png' : bytes.length > 3 && bytes[0] == 0x52 && bytes[1] == 0x49 ? 'webp' : 'jpeg';
+  return 'data:image/$type;base64,${base64Encode(bytes)}';
+}
+
+enum FieldKind { text, phone, email, number, lines, choice, multi, toggle, time, date, dateTime, image, color, secret, heading }
 
 /// One field of a form. What it shows and what it sends may differ from what the row holds.
 class RecordField {
@@ -80,6 +92,8 @@ class RecordSpec {
     this.fields = const [],
     this.keep = const [],
     this.canAdd = true,
+    this.add,
+    this.tools,
     this.addLabel = 'إضافة',
     this.canEdit,
     this.actions,
@@ -99,6 +113,12 @@ class RecordSpec {
   /// Sent back unchanged: the server fills in a default when they are missing.
   final List<String> keep;
   final bool canAdd;
+
+  /// Replaces the plain form, for a thing that is made another way. True when something was made.
+  final Future<bool> Function(BuildContext context, InboxStore inbox)? add;
+
+  /// What the page offers besides its rows.
+  final List<RecordAction> Function(InboxStore inbox)? tools;
   final String addLabel;
   final bool Function(Record row, User user)? canEdit;
   final List<RecordAction> Function(Record row, dynamic data)? actions;
@@ -153,6 +173,10 @@ class _RecordPageState extends State<RecordPage> {
   }
 
   Future<void> _edit([Record? row]) async {
+    if (row == null && _spec.add != null) {
+      if (await _spec.add!(context, widget.inbox) && mounted) await _load();
+      return;
+    }
     final saved = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => RecordForm(fields: _spec.fields, api: _api, row: row, title: row == null ? _spec.addLabel : 'تعديل: ${_spec.title(row)}', save: (body) => _save(row, body))));
     if (saved == null || !mounted) return;
     showMessage(context, saved);
@@ -191,17 +215,19 @@ class _RecordPageState extends State<RecordPage> {
   @override
   Widget build(BuildContext context) {
     final rows = _rows;
+    final tools = _spec.tools?.call(widget.inbox) ?? const <RecordAction>[];
     final query = searchable(_search.text.trim());
     final shown = rows?.where((row) => query.isEmpty || searchable('${_spec.title(row)} ${_spec.subtitle?.call(row) ?? ''} ${_details(row).map((item) => item.$2).join(' ')}').contains(query)).toList();
     return SectionFrame(
       section: widget.section,
       inbox: widget.inbox,
       onRefresh: _load,
-      action: _spec.canAdd && _spec.fields.isNotEmpty ? (_spec.addLabel, _edit) : null,
+      action: _spec.canAdd && (_spec.fields.isNotEmpty || _spec.add != null) ? (_spec.addLabel, _edit) : null,
       header: rows == null || rows.isEmpty
           ? null
           : SearchField(controller: _search, hint: 'ابحث في ${widget.section.label}', onChanged: () => setState(() {})),
       children: [
+        if (tools.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: ActionRow([for (final tool in tools) (tool.label, tool.icon, _busy.contains('') ? null : () => _run(const {}, tool))])),
         if (_error != null) Problem(text: _error!, onRetry: _load),
         if (rows == null && _error == null) const Loading(),
         if (rows != null && rows.isEmpty) Empty(_spec.empty),
@@ -322,7 +348,9 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   Future<void> _save() async {
-    if (!_form.currentState!.validate() || _saving) return;
+    setState(() => _checked = true);
+    final missing = widget.fields.any((field) => (field.kind == FieldKind.date || field.kind == FieldKind.dateTime) && field.required && (field.when?.call(_values) ?? true) && textOf(_values[field.key]).isEmpty);
+    if (!_form.currentState!.validate() || missing || _saving) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -359,6 +387,18 @@ class _RecordFormState extends State<RecordForm> {
                 ),
               ),
       );
+
+  Future<void> _pickImage(RecordField field) async {
+    try {
+      final picture = await pickPicture(side: 1280);
+      if (picture != null && mounted) _set(field, picture);
+    } on PlatformException {
+      if (mounted) showMessage(context, 'تعذر فتح الصور.');
+    }
+  }
+
+  /// Fields that are not typed say what is missing once saving was tried.
+  bool _checked = false;
 
   void _set(RecordField field, Object? value) => setState(() => _values[field.key] = value);
 
@@ -407,6 +447,35 @@ class _RecordFormState extends State<RecordForm> {
         return Semantics(header: true, child: Text(field.label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)));
       case FieldKind.toggle:
         return SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(field.label), subtitle: field.hint == null ? null : Text(field.hint!), value: value == true, onChanged: (on) => _set(field, on));
+      case FieldKind.date || FieldKind.dateTime:
+        final withTime = field.kind == FieldKind.dateTime;
+        return InkWell(
+          onTap: () async {
+            final now = DateTime.now();
+            final shown = DateTime.tryParse(textOf(value)) ?? now;
+            final day = await showDatePicker(context: context, initialDate: shown.isBefore(now) ? now : shown, firstDate: DateUtils.dateOnly(now), lastDate: now.add(const Duration(days: 730)));
+            if (day == null || !mounted) return;
+            final time = withTime ? await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(shown)) : null;
+            if ((withTime && time == null) || !mounted) return;
+            final text = day.toIso8601String().substring(0, 10);
+            _set(field, time == null ? text : '${text}T${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}');
+          },
+          child: InputDecorator(
+            decoration: decoration.copyWith(
+              suffixIcon: textOf(value).isEmpty || field.required ? const Icon(Icons.calendar_today_outlined, size: 20) : IconButton(tooltip: 'مسح', icon: const Icon(Icons.close, size: 20), onPressed: () => _set(field, '')),
+              errorText: _checked ? check(value) : null,
+            ),
+            isEmpty: textOf(value).isEmpty,
+            child: textOf(value).isEmpty ? null : Text(textOf(value).replaceFirst('T', '  ')),
+          ),
+        );
+      case FieldKind.image:
+        final picture = textOf(value);
+        return _group(field, [
+          if (picture.startsWith('data:')) ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(UriData.parse(picture).contentAsBytes(), width: 96, height: 96, fit: BoxFit.cover, gaplessPlayback: true, semanticLabel: field.label)),
+          OutlinedButton.icon(onPressed: () => _pickImage(field), icon: const Icon(Icons.photo_outlined, size: 20), label: Text(picture.isEmpty ? 'اختيار صورة' : 'تغيير الصورة')),
+          if (picture.isNotEmpty) TextButton(onPressed: () => _set(field, ''), child: const Text('إزالة')),
+        ]);
       case FieldKind.time:
         return InkWell(
           onTap: () async {
@@ -433,7 +502,7 @@ class _RecordFormState extends State<RecordForm> {
             FieldKind.lines => TextInputType.multiline,
             _ => TextInputType.text,
           },
-          onChanged: (text) => _values[field.key] = text,
+          onChanged: (text) => _set(field, text), // Another field may depend on it.
           validator: check,
         );
     }
@@ -464,6 +533,23 @@ Future<bool> confirm(BuildContext context, String question, String action) async
     ) ??
     false;
 
+/// One of a few, from a sheet; null when it was closed.
+Future<String?> pickOne(BuildContext context, String title, Map<String, String> options, String current) => showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .7),
+          child: ListView(shrinkWrap: true, children: [
+            Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Semantics(header: true, child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
+            for (final MapEntry(key: value, value: label) in options.entries)
+              ListTile(title: Text(label), selected: value == current, trailing: value == current ? const Icon(Icons.check) : null, onTap: () => Navigator.pop(context, value)),
+          ]),
+        ),
+      ),
+    );
+
 /// The frame every page outside the conversations shares: the dashboard's bar with the menu, a title and one action.
 class SectionFrame extends StatelessWidget {
   const SectionFrame({super.key, required this.section, required this.inbox, required this.children, this.header, this.action, this.onRefresh});
@@ -477,8 +563,8 @@ class SectionFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        drawer: SectionsDrawer(inbox: inbox, current: section.view),
-        appBar: AppBar(leading: const MenuButton(), title: Text(section.label)),
+        drawer: section.inside ? null : SectionsDrawer(inbox: inbox, current: section.view),
+        appBar: AppBar(leading: section.inside ? null : const MenuButton(), title: Text(section.label)),
         floatingActionButton: action == null ? null : FloatingActionButton.extended(heroTag: null, onPressed: action!.$2, icon: const Icon(Icons.add, size: 20), label: Text(action!.$1)),
         body: SafeArea(
           top: false,
@@ -626,7 +712,7 @@ class ActionRow extends StatelessWidget {
       );
 }
 
-bool _removes(IconData icon) => icon == Icons.link_off || icon == Icons.block;
+bool _removes(IconData icon) => [Icons.link_off, Icons.block, Icons.delete_outline, Icons.person_remove_outlined].contains(icon);
 
 /// A titled panel with an explanation and buttons, or one that opens a page.
 class InfoPanel extends StatelessWidget {

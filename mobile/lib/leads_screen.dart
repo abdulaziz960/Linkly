@@ -8,6 +8,7 @@ import 'models.dart';
 import 'records.dart';
 import 'sections.dart' show adPlatforms;
 import 'theme.dart';
+import 'visits.dart';
 
 const _stageNames = {'فاز': 'تم البيع', 'خسر': 'غير مهتم'};
 const _clinicNames = {'مؤهل': 'بانتظار تحديد موعد', 'تم الحجز': 'حجز موعدًا', 'فاز': 'تمت الزيارة'};
@@ -197,6 +198,9 @@ class _LeadsPageState extends State<LeadsPage> {
   String? _error;
   String? _stage;
 
+  /// Only a car showroom may read its requests, and the app is not told which workspaces are one.
+  bool _cars = false;
+
   @override
   void initState() {
     super.initState();
@@ -217,7 +221,16 @@ class _LeadsPageState extends State<LeadsPage> {
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     }
+    if (_cars) return;
+    try {
+      await widget.inbox.api.data('GET', '/api/car-orders');
+      if (mounted) setState(() => _cars = true);
+    } on ApiException {
+      // Not a showroom.
+    }
   }
+
+  void _open(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -242,6 +255,15 @@ class _LeadsPageState extends State<LeadsPage> {
               ),
             ]),
             children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ActionRow([
+                  inbox.user.clinic
+                      ? ('مواعيد العيادة', Icons.event_outlined, () => _open(ClinicDayPage(inbox: inbox)))
+                      : ('الزيارات', Icons.event_outlined, () => _open(RecordPage(section: const AppSection('pipeline', 'الزيارات', Icons.event_outlined, inside: true), spec: visitsSpec(), inbox: inbox))),
+                  if (_cars) ('طلبات السيارات', Icons.directions_car_outlined, () => _open(RecordPage(section: const AppSection('pipeline', 'طلبات السيارات', Icons.directions_car_outlined, inside: true), spec: carsSpec, inbox: inbox))),
+                ]),
+              ),
               if (_error != null) Problem(text: _error!, onRetry: _load),
               if (!inbox.loaded) inbox.error == null ? const Loading() : Problem(text: inbox.error!, onRetry: inbox.refresh),
               if (inbox.loaded && shown.isEmpty) const Empty('لا يوجد عملاء في هذه المرحلة'),
@@ -359,6 +381,31 @@ class _LeadPageState extends State<LeadPage> {
     if (await askStageNote(context, widget.inbox.api, item.id, stage, widget.inbox.user) && mounted) await _load();
   }
 
+  Map<String, String> get _units => {for (final unit in ((_detail?['projectUnits'] as List?) ?? const []).cast<Record>()) textOf(unit['id']): textOf(unit['name'])};
+
+  Future<void> _addNote() async {
+    final saved = await openForm(context, widget.inbox.api, 'ملاحظة على العميل', const [RecordField('text', 'الملاحظة', kind: FieldKind.lines, required: true)], (body) async {
+      await widget.inbox.api.addNote(widget.id, textOf(body['text']));
+      return 'حُفظت الملاحظة';
+    });
+    if (saved) await _load();
+  }
+
+  Future<void> _pickUnit() async {
+    final current = textOf((_detail?['unit'] as Map?)?['id']);
+    final picked = await pickOne(context, 'الوحدة المهتم بها', {'': 'بدون وحدة', ..._units}, current);
+    if (picked == null || picked == current || !mounted) return;
+    await _change(() async {
+      try {
+        await widget.inbox.api.data('PUT', '/api/crm/leads/${Uri.encodeComponent(widget.id)}/unit', {'unitId': picked.isEmpty ? null : picked});
+        return true;
+      } on ApiException catch (error) {
+        if (mounted) showMessage(context, error.message);
+        return false;
+      }
+    });
+  }
+
   Future<void> _editValue(Conversation item) async {
     final text = TextEditingController(text: item.dealValue == 0 ? '' : '${item.dealValue}');
     final value = await showDialog<String>(
@@ -405,6 +452,8 @@ class _LeadPageState extends State<LeadPage> {
           ActionRow([
             ('تغيير الحالة', Icons.swap_horiz, _saving || widget.stages.isEmpty ? null : () => _pickStage(item)),
             ('قيمة الصفقة', Icons.payments_outlined, _saving ? null : () => _editValue(item)),
+            ('ملاحظة', Icons.sticky_note_2_outlined, _saving ? null : _addNote),
+            if (_units.isNotEmpty) ('الوحدة', Icons.apartment, _saving ? null : _pickUnit),
             if (widget.inbox.user.views.contains('inbox')) ('فتح المحادثة', Icons.chat_outlined, () => openConversation(widget.inbox, item.id)),
           ]),
         ]),

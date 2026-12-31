@@ -10,13 +10,40 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'ad_source.dart';
+import 'conversation_actions.dart';
+import 'conversation_summary.dart';
+import 'emoji_panel.dart';
 import 'inbox_screen.dart' show Outlined, Pill, clock, dayTitle;
 import 'inbox_store.dart';
 import 'leads_screen.dart' show askStageNote, loadStages, pickStage, stageOf, stagePill;
 import 'models.dart';
+import 'records.dart' show ActionRow, PanelAction, confirm;
 import 'theme.dart';
+import 'voice_recorder.dart';
 
 const _mb = 1024 * 1024;
+
+/// What the assistant can do with the conversation or the draft (aiOperations at the root); the summary has its own card.
+const _aiHelp = [
+  ('reply', 'اقتراح رد', Icons.auto_awesome),
+  ('rewrite', 'إعادة صياغة المسودة', Icons.edit_note),
+  ('correct', 'تصحيح المسودة', Icons.spellcheck),
+  ('translate', 'ترجمة المسودة للإنجليزية', Icons.translate),
+  ('next_step', 'الخطوة التالية', Icons.trending_flat),
+  ('sentiment', 'تحليل المشاعر', Icons.sentiment_satisfied_alt),
+];
+const _onDraft = {'rewrite', 'correct', 'translate'};
+
+String _aiProblem(Object? reason) => switch (reason) {
+      'usage_limit' => 'انتهى رصيد طلبات الذكاء. راجع مالك الحساب.',
+      'budget_limit' => 'وصل المساعد لحد ميزانية هذا الشهر. راجع مالك الحساب.',
+      'draft_too_long' => 'المسودة طويلة على المساعد. اختصرها أو قسّمها.',
+      'disabled' => 'المساعد معطّل. يفعّله مالك الحساب من إعدادات الذكاء.',
+      'plan_upgrade_required' => 'المساعد غير مشمول في باقة الحساب. راجع مالك الحساب.',
+      'not_configured' || 'managed_not_ready' || 'key_unavailable' => 'اتصال المساعد غير مكتمل. راجع مالك الحساب.',
+      _ => 'المساعد غير متاح الآن. حاول مرة أخرى.',
+    };
 
 /// What the send route accepts (app/api/conversations/[id]/messages/route.ts).
 const _documentTypes = {
@@ -40,6 +67,8 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _text = TextEditingController();
+  final _focus = FocusNode();
+  bool _emoji = false;
   bool _note = false;
   bool _customerFile = false;
   bool _busy = false;
@@ -55,6 +84,11 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.inbox.drafts[widget.conversationId] case final draft?) {
+      _text.text = draft.text;
+      _note = draft.note;
+    }
+    _text.addListener(_keepDraft);
     widget.inbox.addListener(_markRead);
     widget.inbox.addListener(_loadThread);
     _loadThread();
@@ -67,6 +101,7 @@ class _ChatScreenState extends State<ChatScreen> {
     widget.inbox.removeListener(_markRead);
     widget.inbox.removeListener(_loadThread);
     _text.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -81,6 +116,33 @@ class _ChatScreenState extends State<ChatScreen> {
     } on ApiException {
       // The latest messages stay on screen; the next inbox tries again.
     }
+  }
+
+  void _keepDraft() {
+    final drafts = widget.inbox.drafts;
+    _text.text.trim().isEmpty ? drafts.remove(widget.conversationId) : drafts[widget.conversationId] = (text: _text.text, note: _note);
+  }
+
+  Future<void> _recordVoice(Conversation item) async {
+    final sent = await showModalBottomSheet<bool>(
+      context: context,
+      isDismissible: false,
+      enableDrag: false,
+      isScrollControlled: true,
+      builder: (_) => VoiceSheet(customer: item.customer, send: (bytes) => _api.sendFile(item.id, type: 'audio', name: 'voice.m4a', mimeType: 'audio/mp4', bytes: bytes)),
+    );
+    if (sent == true) widget.inbox.refreshAfterChange();
+  }
+
+  void _toggleEmoji() {
+    setState(() => _emoji = !_emoji);
+    _emoji ? _focus.unfocus() : _focus.requestFocus();
+  }
+
+  void _addEmoji(String emoji) {
+    final value = _text.value;
+    final at = value.selection.isValid ? value.selection : TextSelection.collapsed(offset: value.text.length);
+    _text.value = TextEditingValue(text: value.text.replaceRange(at.start, at.end, emoji), selection: TextSelection.collapsed(offset: at.start + emoji.length));
   }
 
   void _markRead() {
@@ -250,12 +312,99 @@ class _ChatScreenState extends State<ChatScreen> {
     if (sure == true) await _run(() => _api.updateConversation(item.id, {'status': 'closed'}));
   }
 
-  Future<void> _messageMenu(Message message) async {
+  Future<void> _askAi(Conversation item) async {
+    final draft = _text.text.trim();
+    final picked = await _sheet<String>([
+      for (final (operation, label, icon) in _aiHelp)
+        if (draft.isNotEmpty || !_onDraft.contains(operation)) ListTile(leading: Icon(icon), title: Text(label), onTap: () => Navigator.pop(context, operation)),
+      if (draft.isEmpty) const Padding(padding: EdgeInsets.fromLTRB(16, 4, 16, 12), child: Text('اكتب مسودة أولًا لتظهر الصياغة والتصحيح والترجمة.', style: TextStyle(color: Brand.muted))),
+    ]);
+    if (picked == null || !mounted) return;
+    Map<String, dynamic> answer = const {};
+    if (!await _run(() async => answer = await _api.suggest(item.id, picked, draft)) || !mounted) return;
+    final text = answer['suggestion'] as String? ?? '';
+    if (text.isEmpty) return showMessage(context, _aiProblem(answer['reason']));
+    if (picked == 'next_step' || picked == 'sentiment') {
+      return showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(_aiHelp.firstWhere((help) => help.$1 == picked).$2),
+          content: SingleChildScrollView(child: Text(text)),
+          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('تم'))],
+        ),
+      );
+    }
+    // Typed on while waiting: what the person wrote wins.
+    if (_text.text.trim() != draft) return showMessage(context, 'غيّرت النص أثناء الانتظار، فلم نستبدله. اطلب المساعد مرة أخرى.');
+    _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+  }
+
+  Future<void> _delete(Conversation item) async {
+    if (!await confirm(context, 'حذف محادثة «${item.customer}» وكل رسائلها؟ لا يمكن التراجع عن الحذف.', 'حذف المحادثة') || !mounted) return;
+    if (await _run(() => _api.deleteConversation(item.id)) && mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _editTags(Conversation item) async {
+    var names = <String>[];
+    if (!await _run(() async => names = [for (final row in await _api.data('GET', '/api/tags') as List) (row as Map)['name'] as String]) || !mounted) return;
+    if (names.isEmpty) return showMessage(context, 'لا توجد وسوم. أضفها من صفحة الوسوم.');
+    final chosen = {...item.tags};
+    final save = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, redraw) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .7),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(
+                child: ListView(shrinkWrap: true, children: [
+                  for (final name in names) CheckboxListTile(title: Text(name), value: chosen.contains(name), onChanged: (on) => redraw(() => on! ? chosen.add(name) : chosen.remove(name))),
+                ]),
+              ),
+              Padding(padding: const EdgeInsets.all(16), child: SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حفظ الوسوم')))),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (save == true) await _run(() => _api.updateConversation(item.id, {'tags': chosen.toList()}));
+  }
+
+  Future<void> _messageMenu(Conversation item, Message message) async {
+    final user = widget.inbox.user;
     final choice = await _sheet<VoidCallback>([
       if (!message.isNote) ListTile(leading: const Icon(Icons.reply), title: const Text('رد'), onTap: () => Navigator.pop(context, () => setState(() => _replyTo = message))),
       ListTile(leading: const Icon(Icons.copy), title: const Text('نسخ النص'), onTap: () => Navigator.pop(context, () => Clipboard.setData(ClipboardData(text: message.text)))),
+      if (message.isOut && message.deliveryStatus == 'failed' && message.hasOwnText && !item.isClosed)
+        ListTile(
+          leading: const Icon(Icons.edit_outlined),
+          title: const Text('إعادة النص لخانة الكتابة'),
+          onTap: () => Navigator.pop(context, () {
+            setState(() => _note = false);
+            _text.text = _text.text.trim().isEmpty ? message.text : '${_text.text.trimRight()}\n${message.text}';
+          }),
+        ),
+      if (message.attachment?.type == 'audio' && message.transcript.isEmpty && item.aiAllowed)
+        ListTile(leading: const Icon(Icons.subtitles_outlined), title: const Text('تفريغ الصوت إلى نص'), onTap: () => Navigator.pop(context, () => _changeMessage(() => _api.transcribe(item.id, message.id)))),
+      if (message.isOut && (user.isOwner || message.author == user.name))
+        ListTile(
+          leading: const Icon(Icons.delete_outline, color: Brand.dangerText),
+          title: const Text('حذف من لنكلي', style: TextStyle(color: Brand.dangerText)),
+          onTap: () => Navigator.pop(context, () async {
+            if (await confirm(context, 'حذف الرسالة من لنكلي؟ تبقى ظاهرة عند العميل.', 'حذف')) await _changeMessage(() => _api.deleteMessage(item.id, message.id));
+          }),
+        ),
     ]);
     choice?.call();
+  }
+
+  /// The message may be older than what the inbox brings, so the whole conversation is read again.
+  Future<void> _changeMessage(Future<void> Function() action) async {
+    if (!await _run(action) || !mounted) return;
+    _threadOf = null;
+    await _loadThread();
   }
 
   @override
@@ -270,29 +419,40 @@ class _ChatScreenState extends State<ChatScreen> {
             );
           }
           final user = widget.inbox.user;
-          return AnnotatedRegion(
-            value: SystemUiOverlayStyle.dark,
-            child: Scaffold(
-              backgroundColor: _customerFile ? Colors.white : Brand.chatPaper,
-              body: Column(children: [
-                Container(
-                  decoration: const BoxDecoration(color: Brand.chatBar, border: Border(bottom: BorderSide(color: Brand.row))),
-                  child: SafeArea(bottom: false, child: _head(item, user)),
-                ),
-                Container(
-                  color: const Color(0xFFF1F5F7),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                  child: Row(spacing: 6, children: [_tab('المحادثة', Icons.chat_bubble_outline, false), _tab('ملف العميل', Icons.person_outline, true)]),
-                ),
-                // The bar lies over the content: in the column it would push the messages down and back.
-                Expanded(
-                  child: Stack(children: [
-                    Positioned.fill(child: _customerFile ? CustomerFile(item: item, user: user, onStage: _busy ? null : () => _changeStage(item)) : _messages(item)),
-                    if (_busy) const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator(minHeight: 2)),
-                  ]),
-                ),
-                if (!_customerFile) _composer(item, user),
-              ]),
+          return PopScope(
+            canPop: !_emoji,
+            onPopInvokedWithResult: (popped, _) {
+              if (!popped) setState(() => _emoji = false);
+            },
+            child: AnnotatedRegion(
+              value: SystemUiOverlayStyle.dark,
+              child: Scaffold(
+                backgroundColor: _customerFile ? Colors.white : Brand.chatPaper,
+                body: Column(children: [
+                  Container(
+                    decoration: const BoxDecoration(color: Brand.chatBar, border: Border(bottom: BorderSide(color: Brand.row))),
+                    child: SafeArea(bottom: false, child: _head(item, user)),
+                  ),
+                  Container(
+                    color: const Color(0xFFF1F5F7),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                    child: Row(spacing: 6, children: [_tab('المحادثة', Icons.chat_bubble_outline, false), _tab('ملف العميل', Icons.person_outline, true)]),
+                  ),
+                  // The bar lies over the content: in the column it would push the messages down and back.
+                  Expanded(
+                    child: Stack(children: [
+                      Positioned.fill(child: _customerFile ? CustomerFile(item: item, user: user, onStage: _busy ? null : () => _changeStage(item), onTags: _busy ? null : () => _editTags(item), onDelete: _busy ? null : () => _delete(item), api: _api, escalation: _busy ? const [] : escalationActions(context, widget.inbox, item, (change, {done}) async {
+                        if (await _run(change) && done != null && context.mounted) showMessage(context, done);
+                      })) : _messages(item)),
+                      if (_busy) const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator(minHeight: 2)),
+                    ]),
+                  ),
+                  if (!_customerFile) ...[
+                    ConversationSummaryCard(api: _api, conversationId: item.id, lastMessageId: item.messages.lastOrNull?.id ?? '', hidden: _emoji),
+                    _composer(item, user),
+                  ],
+                ]),
+              ),
             ),
           );
         },
@@ -361,7 +521,10 @@ class _ChatScreenState extends State<ChatScreen> {
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => setState(() => _customerFile = file),
+          onTap: () => setState(() {
+            _customerFile = file;
+            _emoji = false;
+          }),
           child: Container(
             constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -403,7 +566,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     if (message.isSystem)
                       _SystemLine(message.text)
                     else
-                      MessageBubble(message: message, grouped: message.continues(before), api: _api, onLongPress: message.isDeleted ? null : () => _messageMenu(message)),
+                      MessageBubble(message: message, grouped: message.continues(before), api: _api, onLongPress: message.isDeleted ? null : () => _messageMenu(item, message)),
                   ]);
                 },
               ),
@@ -434,7 +597,15 @@ class _ChatScreenState extends State<ChatScreen> {
       child: SafeArea(
         top: false,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-          Wrap(spacing: 6, children: [_mode('إضافة رد', Icons.undo, false), _mode('كتابة ملاحظة خاصة', Icons.description_outlined, true)]),
+          Wrap(spacing: 6, children: [_mode('إضافة رد', Icons.undo, false), _mode('كتابة ملاحظة خاصة', Icons.description_outlined, true),
+            if (item.aiAllowed && !_note)
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: Brand.chatMeta, minimumSize: const Size(44, 44), padding: const EdgeInsets.symmetric(horizontal: 12), textStyle: const TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 12, fontWeight: FontWeight.bold)),
+                icon: const Icon(Icons.auto_awesome, size: 20),
+                label: const Text('مساعد الذكاء'),
+                onPressed: _busy ? null : () => _askAi(item),
+              ),
+          ]),
           if (_replyTo != null)
             Row(children: [
               const Icon(Icons.reply, size: 18, color: Brand.main),
@@ -449,6 +620,8 @@ class _ChatScreenState extends State<ChatScreen> {
             Expanded(
               child: TextField(
                 controller: _text,
+                focusNode: _focus,
+                onTap: () => setState(() => _emoji = false),
                 minLines: 1,
                 maxLines: 5,
                 maxLength: 4000,
@@ -459,19 +632,24 @@ class _ChatScreenState extends State<ChatScreen> {
                   hintText: _note ? 'ملاحظة يراها فريقك فقط' : 'اكتب رسالتك هنا',
                   fillColor: _note ? Brand.privateNote : Colors.white,
                   isDense: true,
+                  prefixIcon: IconButton(tooltip: _emoji ? 'لوحة المفاتيح' : 'إيموجي', icon: Icon(_emoji ? Icons.keyboard_outlined : Icons.emoji_emotions_outlined, color: Brand.chatMeta), onPressed: _toggleEmoji),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
                   focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: const BorderSide(color: Brand.send, width: 1.5)),
                 ),
               ),
             ),
-            IconButton.filled(
-              tooltip: _note ? 'حفظ الملاحظة' : 'إرسال',
+            ListenableBuilder(listenable: _text, builder: (_, _) {
+              final voice = item.canAttach && !_note && _text.text.trim().isEmpty;
+              return IconButton.filled(
+              tooltip: voice ? 'تسجيل رسالة صوتية' : _note ? 'حفظ الملاحظة' : 'إرسال',
               style: IconButton.styleFrom(backgroundColor: Brand.send, foregroundColor: Colors.white, fixedSize: const Size.square(44)),
-              icon: Icon(_note ? Icons.check : Icons.send, size: 20),
-              onPressed: _busy ? null : () => _send(item),
-            ),
+              icon: Icon(voice ? Icons.mic : _note ? Icons.check : Icons.send, size: 20),
+              onPressed: _busy ? null : () => voice ? _recordVoice(item) : _send(item),
+            );
+            }),
           ]),
+          if (_emoji) EmojiPanel(onPick: _addEmoji),
         ]),
       ),
     );
@@ -524,7 +702,10 @@ class _ChatScreenState extends State<ChatScreen> {
         shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => setState(() => _note = note),
+          onTap: () {
+            setState(() => _note = note);
+            _keepDraft();
+          },
           child: Container(
             constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -650,13 +831,19 @@ class _Tail extends CustomPainter {
 
 /// The dashboard's customer panel, with what the app knows. The phone number is copied with a tap.
 class CustomerFile extends StatelessWidget {
-  const CustomerFile({super.key, required this.item, required this.user, this.onStage});
+  const CustomerFile({super.key, required this.item, required this.user, required this.api, this.onStage, this.onTags, this.onDelete, this.escalation = const []});
 
   final Conversation item;
   final User user;
 
   /// Changes the customer's stage; null while something else is being saved.
   final VoidCallback? onStage;
+  final VoidCallback? onTags;
+  final Api api;
+
+  /// Empty unless the conversation is escalated and this person manages that.
+  final List<PanelAction> escalation;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -687,6 +874,8 @@ class CustomerFile extends StatelessWidget {
       const SizedBox(height: 8),
       Center(child: Pill(channelNames[item.channel] ?? item.channel, back: const Color(0xFFE3F6EC), color: const Color(0xFF0B7A43), size: 13)),
       const SizedBox(height: 14),
+      if (escalation.isNotEmpty) ...[const Text('محادثة مصعّدة: العميل ينتظر الرد.', style: TextStyle(fontWeight: FontWeight.bold, color: Brand.dangerText)), ActionRow(escalation), const SizedBox(height: 14)],
+      AdSourceCard(api: api, conversationId: item.id),
       if (item.phone.isNotEmpty)
         line('الجوال', item.phone, onTap: () {
           Clipboard.setData(ClipboardData(text: item.phone));
@@ -712,11 +901,15 @@ class CustomerFile extends StatelessWidget {
             ),
           ),
         ),
-      if (item.tags.isNotEmpty) ...[
-        const SizedBox(height: 18),
-        const Text('الوسوم', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        Wrap(spacing: 6, runSpacing: 6, children: [for (final tag in item.tags) Pill(tag, back: const Color(0xFFDFF3E8), color: const Color(0xFF1F7A4D), size: 12)]),
+      const SizedBox(height: 10),
+      Row(children: [
+        const Expanded(child: Text('الوسوم', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+        TextButton(onPressed: onTags, child: Text(item.tags.isEmpty ? 'إضافة وسم' : 'تعديل الوسوم')),
+      ]),
+      if (item.tags.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: [for (final tag in item.tags) Pill(tag, back: const Color(0xFFDFF3E8), color: const Color(0xFF1F7A4D), size: 12)]),
+      if (user.canDeleteConversations) ...[
+        const SizedBox(height: 24),
+        TextButton.icon(style: TextButton.styleFrom(foregroundColor: Brand.dangerText), icon: const Icon(Icons.delete_outline), label: const Text('حذف المحادثة'), onPressed: onDelete),
       ],
     ]);
   }
@@ -761,6 +954,8 @@ class MessageBubble extends StatelessWidget {
           ),
         if (attachment != null) Align(alignment: AlignmentDirectional.centerStart, child: AttachmentView(attachment: attachment, api: api)),
         if (attachment == null || message.hasOwnText) LinkedText(message.text),
+        if (!message.isDeleted && message.source != null) _SourceLine(message.source!),
+        if (attachment != null && message.transcript.isNotEmpty) Text(message.transcript, style: const TextStyle(fontSize: 14, height: 1.6, color: Brand.chatInk)),
         Align(
           alignment: AlignmentDirectional.centerEnd,
           child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
@@ -803,6 +998,27 @@ class MessageBubble extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// The post a comment was written under, or the ad form a lead came from.
+class _SourceLine extends StatelessWidget {
+  const _SourceLine(this.source);
+
+  final Map<String, dynamic> source;
+
+  @override
+  Widget build(BuildContext context) {
+    final form = source['type'] == 'lead_form';
+    final label = source['label'] as String? ?? '';
+    final url = Uri.tryParse(source['url'] as String? ?? '');
+    final opens = !form && url != null && (url.isScheme('https') || url.isScheme('http'));
+    final line = Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
+      Icon(form ? Icons.assignment_outlined : Icons.article_outlined, size: 16, color: Brand.chatMeta),
+      Flexible(child: Text(label.isNotEmpty ? label : form ? 'نموذج إعلان' : 'البوست المرتبط بالتعليق', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: Brand.chatMeta, decoration: opens ? TextDecoration.underline : null))),
+    ]);
+    if (!opens) return Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: line);
+    return Semantics(link: true, child: InkWell(onTap: () => launchUrl(url, mode: LaunchMode.externalApplication), child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: Align(widthFactor: 1, alignment: AlignmentDirectional.centerStart, child: line))));
   }
 }
 

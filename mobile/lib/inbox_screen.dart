@@ -1,9 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import 'account_screen.dart';
 import 'api.dart';
 import 'chat_screen.dart';
+import 'conversation_actions.dart';
 import 'inbox_store.dart';
 import 'menu.dart';
 import 'models.dart';
@@ -12,10 +13,9 @@ import 'theme.dart';
 
 /// The dashboard's inbox (app/dashboard/views/InboxView.tsx) as it looks at phone width.
 class InboxScreen extends StatefulWidget {
-  const InboxScreen({super.key, required this.inbox, required this.onLogout});
+  const InboxScreen({super.key, required this.inbox});
 
   final InboxStore inbox;
-  final Future<void> Function() onLogout;
 
   @override
   State<InboxScreen> createState() => _InboxScreenState();
@@ -24,6 +24,10 @@ class InboxScreen extends StatefulWidget {
 class _InboxScreenState extends State<InboxScreen> {
   late InboxFilter _filter = InboxFilter.shownTo(widget.inbox.user).first;
   InboxSort _sort = InboxSort.newest;
+
+  /// What the list is narrowed to besides its state; null is everything.
+  static const _everything = (channel: null, assignee: null, tag: null);
+  ({String? channel, String? assignee, String? tag}) _by = _everything;
   final _search = TextEditingController();
 
   @override
@@ -50,28 +54,77 @@ class _InboxScreenState extends State<InboxScreen> {
     widget.inbox.refresh();
   }
 
-  void _open(String id) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(inbox: widget.inbox, conversationId: id)));
+  Future<void> _open(String id) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(inbox: widget.inbox, conversationId: id)));
+    if (mounted) setState(() {}); // It may have left a draft.
+  }
+
+  Future<void> _change(Future<void> Function() change, {String? done}) async {
+    try {
+      await change();
+      if (mounted && done != null) showMessage(context, done);
+    } on ApiException catch (error) {
+      if (mounted) showMessage(context, error.message);
+    }
+    await widget.inbox.refreshAfterChange();
+  }
+
+  Future<void> _menuFor(Conversation item) async {
+    final picked = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final (label, icon, run) in conversationActions(context, widget.inbox, item, _change)) ListTile(leading: Icon(icon), title: Text(label), onTap: () => Navigator.pop(sheet, run)),
+          ]),
+        ),
+      ),
+    );
+    picked?.call();
+  }
+
+  bool _narrowed(Conversation item) => (_by.channel == null || item.channel == _by.channel) && (_by.assignee == null || (item.isAssigned ? item.assignee : unassignedName) == _by.assignee) && (_by.tag == null || item.tags.contains(_by.tag));
+
+  Future<void> _narrow() async {
+    final all = widget.inbox.conversations;
+    var (:channel, :assignee, :tag) = _by;
+    Widget choice(String label, String? value, Map<String, String> options, ValueChanged<String?> pick) => Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: DropdownButtonFormField<String?>(
+            initialValue: value,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: label),
+            items: [const DropdownMenuItem(child: Text('الكل')), for (final MapEntry(:key, value: name) in {if (value != null && !options.containsKey(value)) value: value, ...options}.entries) DropdownMenuItem(value: key, child: Text(name, overflow: TextOverflow.ellipsis))],
+            onChanged: pick,
+          ),
+        );
+    final show = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            choice('القناة', channel, {for (final item in all) item.channel: channelNames[item.channel] ?? item.channel}, (value) => channel = value),
+            if (widget.inbox.user.canReopen) choice('الموظف', assignee, {unassignedName: unassignedName, for (final item in all) if (item.isAssigned) item.assignee: item.assignee}, (value) => assignee = value),
+            choice('الوسم', tag, {for (final item in all) for (final name in item.tags) name: name}, (value) => tag = value),
+            FilledButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('عرض المحادثات')),
+            TextButton(onPressed: () => Navigator.pop(sheet, false), child: const Text('إلغاء التصفية')),
+          ]),
+        ),
+      ),
+    );
+    if (show != null && mounted) setState(() => _by = show ? (channel: channel, assignee: assignee, tag: tag) : _everything);
+  }
 
   Future<void> _newConversation() async {
     final id = await showDialog<String>(context: context, builder: (_) => NewConversationDialog(api: widget.inbox.api));
     if (id == null || !mounted) return;
     await widget.inbox.refreshAfterChange();
     if (mounted) _open(id);
-  }
-
-  Future<void> _confirmLogout() async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تسجيل الخروج؟'),
-        content: const Text('ينتهي دخولك في التطبيق وفي المتصفح، وتتوقف الإشعارات على هذا الجهاز.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تسجيل الخروج')),
-        ],
-      ),
-    );
-    if (sure == true) await widget.onLogout();
   }
 
   @override
@@ -127,16 +180,7 @@ class _InboxScreenState extends State<InboxScreen> {
               ),
               Outlined(
                 border: const Color(0xFFC4D0CD),
-                tap: (content) => PopupMenuButton<VoidCallback>(
-                  tooltip: 'حسابي',
-                  onSelected: (action) => action(),
-                  itemBuilder: (_) => [
-                    PopupMenuItem(enabled: false, child: Text('${user.name}\n${user.email}')),
-                    PopupMenuItem(value: () => launchUrl(Uri.parse('$apiBase/privacy'), mode: LaunchMode.externalApplication), child: const Text('سياسة الخصوصية')),
-                    PopupMenuItem(value: _confirmLogout, child: const Text('تسجيل الخروج')),
-                  ],
-                  child: content,
-                ),
+                tap: (content) => InkWell(onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AccountPage(inbox: widget.inbox))), child: content),
                 child: const Text('حسابي', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
               ),
             ]),
@@ -150,9 +194,8 @@ class _InboxScreenState extends State<InboxScreen> {
           child: SearchField(controller: _search, hint: 'ابحث بالاسم أو الجوال أو الرسالة', onChanged: () => setState(() {})),
         ),
         _tabs(inbox),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: PopupMenuButton<InboxSort>(
+        Wrap(alignment: WrapAlignment.spaceBetween, children: [
+          PopupMenuButton<InboxSort>(
             tooltip: 'ترتيب المحادثات',
             initialValue: _sort,
             onSelected: (sort) => setState(() => _sort = sort),
@@ -167,7 +210,13 @@ class _InboxScreenState extends State<InboxScreen> {
               ]),
             ),
           ),
-        ),
+          TextButton.icon(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48), textStyle: const TextStyle(fontFamily: 'Thmanyah Sans', fontSize: 14, fontWeight: FontWeight.bold)),
+            icon: const Icon(Icons.filter_list, size: 18),
+            label: Text(switch ([_by.channel, _by.assignee, _by.tag].nonNulls.length) { 0 => 'تصفية', final count => 'تصفية ($count)' }),
+            onPressed: inbox.loaded ? _narrow : null,
+          ),
+        ]),
         if (inbox.error != null && inbox.loaded) Container(color: Brand.warnBack, padding: const EdgeInsets.all(10), child: Text(inbox.error!, style: const TextStyle(color: Brand.noteText))),
       ]);
 
@@ -208,7 +257,7 @@ class _InboxScreenState extends State<InboxScreen> {
       if (inbox.error == null) return const [_LoadingRows()];
       return [_message(inbox.error!, '', 'إعادة المحاولة', inbox.refresh)];
     }
-    final shown = _sort.apply(inbox.conversations.where((item) => _filter.matches(item, inbox.user) && matchesSearch(item, _search.text)), now);
+    final shown = _sort.apply(inbox.conversations.where((item) => _filter.matches(item, inbox.user) && _narrowed(item) && matchesSearch(item, _search.text)), now);
     if (inbox.conversations.isEmpty) return [_message('لا توجد محادثات بعد', 'تصل هنا رسائل عملائك من واتساب وبقية القنوات.', null, null)];
     if (shown.isEmpty) {
       return [
@@ -218,13 +267,14 @@ class _InboxScreenState extends State<InboxScreen> {
           'إعادة تعيين الفلاتر',
           () => setState(() {
             _filter = InboxFilter.shownTo(inbox.user).first;
+            _by = _everything;
             _search.clear();
           }),
         ),
       ];
     }
     return [
-      SliverList.builder(itemCount: shown.length, itemBuilder: (_, index) => ConversationCard(item: shown[index], user: inbox.user, now: now, onTap: () => _open(shown[index].id))),
+      SliverList.builder(itemCount: shown.length, itemBuilder: (_, index) => ConversationCard(item: shown[index], user: inbox.user, now: now, draft: inbox.drafts[shown[index].id]?.text, onLongPress: () => _menuFor(shown[index]), onTap: () => _open(shown[index].id))),
       SliverToBoxAdapter(child: SizedBox(height: 88 + MediaQuery.paddingOf(context).bottom)),
     ];
   }
@@ -336,12 +386,16 @@ class Pill extends StatelessWidget {
 }
 
 class ConversationCard extends StatelessWidget {
-  const ConversationCard({super.key, required this.item, required this.user, required this.now, required this.onTap});
+  const ConversationCard({super.key, required this.item, required this.user, required this.now, required this.onTap, this.onLongPress, this.draft});
 
   final Conversation item;
   final User user;
   final DateTime now;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  /// Typed and not sent; shown in place of the last message.
+  final String? draft;
 
   @override
   Widget build(BuildContext context) {
@@ -354,6 +408,7 @@ class ConversationCard extends StatelessWidget {
         button: true,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Container(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Brand.row))),
@@ -363,7 +418,7 @@ class ConversationCard extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(item.customer, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, height: 1.6, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 2),
-                  Text(item.preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, height: 1.55, color: Brand.muted)),
+                  Text(draft == null ? item.preview : 'مسودة: ${draft!.replaceAll('\n', ' ')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.55, color: draft == null ? Brand.muted : Brand.dangerText)),
                   if (colleague || priority != Priority.normal || item.tags.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
