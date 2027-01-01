@@ -66,13 +66,14 @@ describe("workspaces are off by default and leave no trace", () => {
 });
 
 describe("who may use workspaces", () => {
-  it("needs an eligible plan AND an explicit switch, both checked by the server", async () => {
+  it("needs an explicit switch by the platform team, whatever the plan", async () => {
     vi.stubEnv("WORKSPACES_FEATURE", "1");
     const { workspacesEnabledForTenant } = await import("../lib/workspaces/store");
     const { setWorkspaceAddon } = await import("../lib/workspaces/addon-store");
     const eligibleNotSwitched = await makeAccount("elig", LARGE, "elig@example.com");
     const eligibleSwitched = await makeAccount("sw", SMALL, "sw@example.com");
-    const ineligibleSwitched = await makeAccount("inel", INDIVIDUAL, "inel@example.com");
+    const smallerPlanSwitched = await makeAccount("inel", INDIVIDUAL, "inel@example.com");
+    const smallerPlanListed = await makeAccount("inel-list", INDIVIDUAL, "inel-list@example.com");
 
     // The plan alone is not enough: nothing is on until the platform team switches it on.
     expect(await workspacesEnabledForTenant(eligibleNotSwitched.tenantId)).toBe(false);
@@ -80,14 +81,20 @@ describe("who may use workspaces", () => {
     await setWorkspaceAddon(eligibleSwitched.tenantId, { enabled: true, extraProjects: 0 }, "admin");
     expect(await workspacesEnabledForTenant(eligibleSwitched.tenantId)).toBe(true);
 
-    // The switch alone is not enough either: the plan has to support projects.
-    await setWorkspaceAddon(ineligibleSwitched.tenantId, { enabled: true, extraProjects: 3 }, "admin");
-    expect(await workspacesEnabledForTenant(ineligibleSwitched.tenantId)).toBe(false);
+    // The platform team may switch it on for a smaller plan too, and off again.
+    await setWorkspaceAddon(smallerPlanSwitched.tenantId, { enabled: true, extraProjects: 1 }, "admin");
+    expect(await workspacesEnabledForTenant(smallerPlanSwitched.tenantId)).toBe(true);
+    const { createProject } = await import("../lib/workspaces/store");
+    const project = { billingTenantId: smallerPlanSwitched.tenantId, accountName: "شركة inel", owner: { id: smallerPlanSwitched.userId, name: "مالك inel", email: smallerPlanSwitched.ownerEmail } };
+    expect((await createProject({ ...project, name: "مساحة ثانية" })).tenantId).not.toBe(smallerPlanSwitched.tenantId);
+    await expect(createProject({ ...project, name: "مساحة ثالثة" })).rejects.toThrow(/للحد الأقصى/);
+    await setWorkspaceAddon(smallerPlanSwitched.tenantId, { enabled: false, extraProjects: 1 }, "admin");
+    expect(await workspacesEnabledForTenant(smallerPlanSwitched.tenantId)).toBe(false);
 
-    // The development allow list works the same way and is also bounded by the plan.
-    vi.stubEnv("WORKSPACES_ENABLED_TENANTS", `${eligibleNotSwitched.tenantId},${ineligibleSwitched.tenantId}`);
+    // The development allow list works the same way but is bounded by the plan.
+    vi.stubEnv("WORKSPACES_ENABLED_TENANTS", `${eligibleNotSwitched.tenantId},${smallerPlanListed.tenantId}`);
     expect(await workspacesEnabledForTenant(eligibleNotSwitched.tenantId)).toBe(true);
-    expect(await workspacesEnabledForTenant(ineligibleSwitched.tenantId)).toBe(false);
+    expect(await workspacesEnabledForTenant(smallerPlanListed.tenantId)).toBe(false);
     vi.stubEnv("WORKSPACES_ENABLED_TENANTS", "");
   });
 });
