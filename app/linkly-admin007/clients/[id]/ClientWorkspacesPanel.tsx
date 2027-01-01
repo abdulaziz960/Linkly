@@ -6,7 +6,6 @@ import { useToast } from "../../ds/Toast";
 
 type Info = {
   plan: string;
-  planSupportsProjects: boolean;
   enabled: boolean;
   extraProjects: number;
   includedByPlan: number;
@@ -66,13 +65,12 @@ export default function ClientWorkspacesPanel({ tenantId }: { tenantId: string }
   return (
     <Section
       title="مساحات العمل"
-      description={`باقة العميل: ${info.plan}. تدعم مساحات العمل باقات المؤسسات الصغيرة فما فوق. مساحة العمل الإضافية تُضاف إلى اشتراكه ${info.unitPrice} ريال شهريًا (قبل الضريبة).`}
+      description={`باقة العميل: ${info.plan}. تقدر تفعّلها لأي باقة. مساحة العمل الإضافية تُضاف إلى اشتراكه ${info.unitPrice} ريال شهريًا (قبل الضريبة).`}
       actions={<Button variant="primary" loading={saving} onClick={() => void save()}>حفظ</Button>}
     >
       <div className="ds-card ds-card-pad" style={{ display: "grid", gap: 16 }}>
-        {!info.planSupportsProjects ? <p className="ds-fieldset-hint">هذه الباقة لا تدعم مساحات العمل. اطلب من العميل الترقية أولًا.</p> : null}
         <label className="ds-check" data-on={enabled || undefined}>
-          <input type="checkbox" checked={enabled} disabled={!info.planSupportsProjects} onChange={(event) => setEnabled(event.target.checked)} />
+          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
           <span>تفعيل مساحات العمل لهذا الحساب</span>
         </label>
         <div className="ds-num-row">
@@ -80,8 +78,9 @@ export default function ClientWorkspacesPanel({ tenantId }: { tenantId: string }
             مساحات عمل إضافية مشتراة
             <small>{info.includedByPlan ? `الباقة تشمل ${info.includedByPlan} مساحة عمل إضافية مجانًا، وهذا العدد فوقها.` : "كل مساحة عمل إضافية تُحتسب على اشتراك العميل."}</small>
           </label>
-          <input id="ws-extra" className="ds-input" type="number" min={0} max={50} inputMode="numeric" disabled={!info.planSupportsProjects} value={extra} onChange={(event) => setExtra(event.target.value)} />
+          <input id="ws-extra" className="ds-input" type="number" min={0} max={50} inputMode="numeric" value={extra} onChange={(event) => setExtra(event.target.value)} />
         </div>
+        {enabled && info.includedByPlan + extraNumber === 0 ? <p className="ds-fieldset-hint" role="status">اكتب عدد المساحات الإضافية، لأن باقة العميل لا تشمل أي مساحة إضافية.</p> : null}
         <dl className="ds-fieldset-hint" style={{ display: "grid", gap: 6, margin: 0 }}>
           <div>الحد الأعلى لمساحات العمل (مع مساحة العمل الأساسية): <b>{info.includedByPlan + extraNumber + 1}</b></div>
           <div>المستخدم الآن: <b>{info.projectsUsed}</b></div>

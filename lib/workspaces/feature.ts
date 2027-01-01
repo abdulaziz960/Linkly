@@ -1,12 +1,12 @@
 // Who may use workspaces ("projects"). The feature is OFF for every account, whatever its plan. It turns on for an account only when
-// BOTH are true, and both are decided here on the server (the UI only mirrors the answer):
-//   1. the account's plan supports it (Small Enterprises and above), and
-//   2. the account was switched on explicitly: either by the platform team from the admin panel (stored with the account), or - for
-//      development - by listing its id in WORKSPACES_ENABLED_TENANTS (comma-separated billing tenant ids).
+// it was switched on explicitly, decided here on the server (the UI only mirrors the answer):
+//   1. by the platform team from the admin panel (stored with the account), for a client on any plan, or
+//   2. for development, by listing its id in WORKSPACES_ENABLED_TENANTS (comma-separated billing tenant ids), on a plan that supports it
+//      (Small Enterprises and above).
 // The whole feature is also behind a deployment switch: WORKSPACES_FEATURE=1, or a non-empty WORKSPACES_ENABLED_TENANTS. Without
 // either, nothing here ever touches the database.
 
-/** Plans that can have projects at all. */
+/** Plans the development allow list works for. The admin panel switch is not bound by them. */
 export const DEFAULT_ELIGIBLE_PLANS = ["باقة المؤسسات الصغيرة", "باقة المؤسسات الكبيرة", "باقة الشركات"];
 
 /** Extra projects a plan already includes (the account's original workspace is not counted). */
@@ -34,11 +34,10 @@ export function workspacesConfigured(): boolean {
   return flag === "1" || flag === "true" || workspacesAllowList().length > 0;
 }
 
-/** The pure rule: the plan supports projects AND the account was switched on (admin panel flag or allow list). */
+/** The pure rule: switched on by the platform team whatever the plan, or listed for development on a plan that supports projects. */
 export function workspacesAllowedFor(billingTenantId: string, plan: string, enabledByAdmin = false): boolean {
   if (!billingTenantId || !plan) return false;
-  if (!workspacesEligiblePlans().includes(plan)) return false;
-  return enabledByAdmin || workspacesAllowList().includes(billingTenantId);
+  return enabledByAdmin || (workspacesEligiblePlans().includes(plan) && workspacesAllowList().includes(billingTenantId));
 }
 
 export type ProjectQuota = { included: number; purchased: number; extraTotal: number; maxProjects: number };

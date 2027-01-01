@@ -84,11 +84,13 @@ describe("workspaces API", () => {
     currentUser = null;
     expect((await state.GET()).status).toBe(404);
 
-    // A plan that cannot have projects stays closed even if somebody flips the switch for it.
+    // A smaller plan opens too once the platform team switches it on, and closes when it is switched off.
     const small = await account("indiv", INDIVIDUAL);
     const { setWorkspaceAddon } = await import("../lib/workspaces/addon-store");
     await setWorkspaceAddon(small.tenantId, { enabled: true, extraProjects: 2 }, "admin");
     currentUser = small.user;
+    expect((await state.GET()).status).toBe(200);
+    await setWorkspaceAddon(small.tenantId, { enabled: false, extraProjects: 2 }, "admin");
     expect((await state.GET()).status).toBe(404);
   });
 
@@ -152,17 +154,17 @@ describe("workspaces API", () => {
 });
 
 describe("admin panel switch", () => {
-  it("only turns projects on for plans that support them and reports what is added to the subscription", async () => {
+  it("turns projects on for a client on any plan and reports what is added to the subscription", async () => {
     const route = await import("../app/api/admin/clients/[id]/workspaces/route");
     const supported = await account("adm", LARGE);
-    const unsupported = await account("adm-no", INDIVIDUAL);
+    const smaller = await account("adm-no", INDIVIDUAL);
 
     const put = (id: string, body: unknown) => route.PUT(request(`/api/admin/clients/${id}/workspaces`, "PUT", body), { params: Promise.resolve({ id }) });
     const ok = await (await put(supported.tenantId, { enabled: true, extraProjects: 3 })).json();
-    expect(ok.data).toMatchObject({ enabled: true, extraProjects: 3, includedByPlan: 1, maxProjects: 5, unitPrice: 350, monthlyAddition: 1050, planSupportsProjects: true });
+    expect(ok.data).toMatchObject({ enabled: true, extraProjects: 3, includedByPlan: 1, maxProjects: 5, unitPrice: 350, monthlyAddition: 1050 });
     expect((await (await route.GET(request("/x"), { params: Promise.resolve({ id: supported.tenantId }) })).json()).data.extraProjects).toBe(3);
 
-    expect((await put(unsupported.tenantId, { enabled: true, extraProjects: 0 })).status).toBe(400);
+    expect((await (await put(smaller.tenantId, { enabled: true, extraProjects: 2 })).json()).data).toMatchObject({ enabled: true, includedByPlan: 0, maxProjects: 3, monthlyAddition: 700 });
     expect((await put(supported.tenantId, { enabled: true, extraProjects: -1 })).status).toBe(400);
     expect((await put(supported.tenantId, { extraProjects: 1 })).status).toBe(400);
     expect((await put("tenant-missing", { enabled: true, extraProjects: 0 })).status).toBe(404);
