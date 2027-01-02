@@ -189,13 +189,23 @@ export async function addManualCampaignBalance(tenantId: string, messages: numbe
 /** The per-campaign constants of a send, read once per batch instead of once per recipient. */
 export type PrefetchedSendContext = {
   settings: Awaited<ReturnType<typeof getIntegrationSettings>>;
-  templateRecord: Awaited<ReturnType<typeof prisma.template.findFirst>>;
+  templateRecord: Awaited<ReturnType<typeof findSendTemplate>>;
 };
+
+/** The approved template without its image/video (up to 16 MB): Meta downloads that itself, a send only needs to know it exists. */
+async function findSendTemplate(tenantId: string, name: string) {
+  const where = { tenantId, name, status: "معتمد" };
+  const [template, withMedia] = await Promise.all([
+    prisma.template.findFirst({ where, omit: { headerMedia: true, headerMediaDataUrl: true } }),
+    prisma.template.count({ where: { ...where, headerMediaDataUrl: { not: "" } } })
+  ]);
+  return template && { ...template, hasHeaderMedia: withMedia > 0 };
+}
 
 async function loadSendContext(tenantId: string, templateName: string): Promise<PrefetchedSendContext> {
   const [settings, templateRecord] = await Promise.all([
     getIntegrationSettings("whatsapp", tenantId),
-    prisma.template.findFirst({ where: { tenantId, name: templateName, status: "معتمد" } })
+    findSendTemplate(tenantId, templateName)
   ]);
   return { settings, templateRecord };
 }
@@ -212,7 +222,7 @@ export async function sendWhatsAppTemplate(tenantId: string, to: string, templat
   if (!phoneNumberId || !accessToken) return { ok: false as const, error: "واتساب غير مربوط لهذا الحساب" };
 
   const languageCode = language === "Arabic" || language === "العربية" || !language ? "ar" : language === "English" || language === "الإنجليزية" ? "en_US" : language;
-  const templateRecord = prefetched?.templateRecord ?? await prisma.template.findFirst({ where: { tenantId, name: templateName, status: "معتمد" } });
+  const templateRecord = prefetched?.templateRecord ?? await findSendTemplate(tenantId, templateName);
   if (!templateRecord) return { ok: false as const, error: "قالب واتساب غير موجود أو غير معتمد" };
 
   const baseUrl = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://linklysa.io").replace(/\/$/, "");
@@ -241,7 +251,7 @@ export async function sendWhatsAppTemplate(tenantId: string, to: string, templat
   // is meant to vary per send - prefer whatever the campaign attached, and
   // fall back to the template's own saved media otherwise.
   const needsHeaderMedia = ["IMAGE", "VIDEO", "DOCUMENT"].includes(templateRecord.headerType);
-  if (needsHeaderMedia && (campaignHasHeaderMedia || templateRecord.headerMediaDataUrl)) {
+  if (needsHeaderMedia && (campaignHasHeaderMedia || templateRecord.hasHeaderMedia)) {
     const mediaUrl = campaignHasHeaderMedia
       ? `${baseUrl}/api/whatsapp/campaign-media/${campaignId}`
       : `${baseUrl}/api/whatsapp/template-media/${templateRecord.mediaToken || templateRecord.id}`;
@@ -513,6 +523,9 @@ const RATE_LIMIT_CODES = new Set([130429, 80007]);
 /** How many sends of one tenant run at the same time. Well under Meta's per-number throughput. */
 const SEND_CONCURRENCY = 8;
 const activeCampaignBatches = new Set<string>();
+/** A deploy sends SIGTERM and ends the server about 10 seconds later: start no new send, so the ones already out still get their result saved. */
+let serverStopping = false;
+process.once("SIGTERM", () => { serverStopping = true; });
 
 export type CampaignBatchOptions = {
   /** Stop starting new sends after this moment (epoch ms): keeps a run inside the request's time limit. */
@@ -527,22 +540,24 @@ export type CampaignBatchOptions = {
 async function processCampaignBatchUnlocked(tenantId: string, batchSize = 5, options: CampaignBatchOptions = {}) {
   await ensureSchema();
 
-  const activeCampaigns = await prisma.campaign.findMany({ where: { tenantId, status: "قيد الإرسال" } });
+  const activeCampaigns = await prisma.campaign.findMany({ where: { tenantId, status: "قيد الإرسال" }, omit: { headerMediaDataUrl: true } });
   if (!activeCampaigns.length) return;
 
   const deadlineAt = options.deadlineAt ?? Number.POSITIVE_INFINITY;
   const concurrency = Math.max(1, options.concurrency ?? SEND_CONCURRENCY);
   let remainingBudget = batchSize;
   let rateLimited = false;
+  const maySend = () => !rateLimited && !serverStopping && Date.now() < deadlineAt;
 
   for (const campaign of activeCampaigns) {
-    if (remainingBudget <= 0 || rateLimited || Date.now() >= deadlineAt) break;
+    if (remainingBudget <= 0 || !maySend()) break;
 
     // Settings and template are the same for every recipient of this campaign.
     const context = await loadSendContext(tenantId, campaign.templateName);
+    const hasHeaderMedia = await prisma.campaign.count({ where: { id: campaign.id, headerMediaDataUrl: { not: "" } } }) > 0;
     let sawPending = false;
 
-    while (remainingBudget > 0 && !rateLimited && Date.now() < deadlineAt) {
+    while (remainingBudget > 0 && maySend()) {
       const pending = await prisma.campaignRecipient.findMany({
         where: { campaignId: campaign.id, status: "قيد الإرسال" },
         take: Math.min(remainingBudget, concurrency * 4)
@@ -561,9 +576,9 @@ async function processCampaignBatchUnlocked(tenantId: string, batchSize = 5, opt
       let cursor = 0;
       let sentNow = 0;
       const worker = async () => {
-        while (cursor < pending.length && !rateLimited && Date.now() < deadlineAt) {
+        while (cursor < pending.length && maySend()) {
           const recipient = pending[cursor++];
-          const outcome = await sendToRecipient(recipient, campaign, tenantId, context, optedOut);
+          const outcome = await sendToRecipient(recipient, { ...campaign, hasHeaderMedia }, tenantId, context, optedOut);
           if (outcome === "sent") sentNow += 1;
           if (outcome === "rate_limited") rateLimited = true;
         }
@@ -572,7 +587,7 @@ async function processCampaignBatchUnlocked(tenantId: string, batchSize = 5, opt
 
       // Recipients this chunk never started (deadline or rate limit) simply stay pending for the next run.
       if (sentNow > 0) {
-        await prisma.campaign.update({ where: { id: campaign.id }, data: { sent: { increment: sentNow } } });
+        await prisma.campaign.update({ where: { id: campaign.id }, data: { sent: { increment: sentNow } }, select: { id: true } });
         await recordCampaignUsage(tenantId, campaign.id, campaign.name, sentNow);
       }
     }
@@ -582,13 +597,14 @@ async function processCampaignBatchUnlocked(tenantId: string, batchSize = 5, opt
       if (remainingCount === 0) {
         await prisma.campaign.update({
           where: { id: campaign.id },
-          data: { status: "الحملة أنجزت", progress: recalcProgress(campaign.sent, campaign.total), updatedAt: new Date().toISOString() }
+          data: { status: "الحملة أنجزت", progress: recalcProgress(campaign.sent, campaign.total), updatedAt: new Date().toISOString() },
+          select: { id: true }
         });
       }
       continue;
     }
 
-    const updatedCampaign = await prisma.campaign.findUnique({ where: { id: campaign.id } });
+    const updatedCampaign = await prisma.campaign.findUnique({ where: { id: campaign.id }, select: { sent: true, total: true } });
     if (updatedCampaign) {
       const stillPending = await prisma.campaignRecipient.count({
         where: { campaignId: campaign.id, status: { in: ["قيد الإرسال", "جارٍ الإرسال"] } }
@@ -599,7 +615,8 @@ async function processCampaignBatchUnlocked(tenantId: string, batchSize = 5, opt
           progress: recalcProgress(updatedCampaign.sent, updatedCampaign.total),
           status: stillPending === 0 ? "الحملة أنجزت" : "قيد الإرسال",
           updatedAt: new Date().toISOString()
-        }
+        },
+        select: { id: true }
       });
     }
   }
@@ -660,7 +677,7 @@ type SendOutcome = "sent" | "failed" | "skipped" | "rate_limited";
 
 async function sendToRecipient(
   recipient: { id: string; phone: string; name: string },
-  campaign: { id: string; templateName: string; language: string | null; linkTrackingEnabled: boolean | number; headerMediaDataUrl: string | null },
+  campaign: { id: string; templateName: string; language: string | null; linkTrackingEnabled: boolean | number; hasHeaderMedia: boolean },
   tenantId: string,
   context: PrefetchedSendContext,
   optedOut: Set<string>
@@ -701,7 +718,7 @@ async function sendToRecipient(
       campaign.language || "ar",
       recipient.name,
       campaign.id,
-      Boolean(campaign.headerMediaDataUrl),
+      campaign.hasHeaderMedia,
       trackingCode,
       [],
       context

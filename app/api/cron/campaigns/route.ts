@@ -24,6 +24,8 @@ import { processStoreCartReminders, syncAllSallaOrderStatuses, tenantsWithDueCar
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
+/** Each tenant sends 8 messages at a time, about 3 queries each, on the 4 connections this process shares with users' requests (lib/prisma.ts). */
+const CAMPAIGN_TENANTS_AT_ONCE = 3;
 const baseUrl = () => (process.env.NODE_ENV === "production"
   ? "https://linklysa.io"
   : process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -99,19 +101,44 @@ export async function GET(request: NextRequest) {
   // One shared time budget for WhatsApp campaign sending, so the rest of the run still fits in maxDuration.
   const campaignDeadline = Date.now() + 35_000;
   // One tenant's failure is logged and skipped, so it never stops the other tenants or the billing steps below.
-  for (const tenantId of tenantIds) {
+  const logFailure = (tenantId: string, error: unknown) => console.error(`Cron tenant work failed for ${tenantId}`, error);
+  // Still one tenant after another: all tenants share one email provider account, and an email it refuses for going too fast is marked failed.
+  let otherWork = Promise.resolve();
+  const runOtherWork = async (tenantId: string) => {
     try {
-      await activateDueScheduledCampaigns(tenantId);
-      await activateDueRecurringCampaigns(tenantId);
-      await processCampaignBatch(tenantId, 500, { deadlineAt: campaignDeadline });
       await activateDueEmailCampaigns(tenantId);
       await processEmailCampaignBatch(tenantId, 25);
       await processDueAutomations(tenantId);
       await processDueConversationSummaries(tenantId, 10);
     } catch (error) {
-      console.error(`Cron tenant work failed for ${tenantId}`, error);
+      logFailure(tenantId, error);
+    }
+  };
+  // One at a time too: a recurring campaign is copied with its image/video (up to 16 MB) and recipient list.
+  const sendingTenants: string[] = [];
+  for (const tenantId of tenantIds) {
+    try {
+      await activateDueScheduledCampaigns(tenantId);
+      await activateDueRecurringCampaigns(tenantId);
+      sendingTenants.push(tenantId);
+    } catch (error) {
+      logFailure(tenantId, error);
     }
   }
+  let nextTenant = 0;
+  const campaignWorker = async () => {
+    while (nextTenant < sendingTenants.length) {
+      const tenantId = sendingTenants[nextTenant++];
+      try {
+        await processCampaignBatch(tenantId, 500, { deadlineAt: campaignDeadline });
+        otherWork = otherWork.then(() => runOtherWork(tenantId));
+      } catch (error) {
+        logFailure(tenantId, error);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: CAMPAIGN_TENANTS_AT_ONCE }, campaignWorker));
+  await otherWork;
 
   const stuckRecipients = await releaseStuckCampaignRecipients().catch((error) => {
     console.error("Releasing stuck campaign recipients failed", error);
