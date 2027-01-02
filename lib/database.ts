@@ -3295,7 +3295,7 @@ export async function getConversations(tenantId = "tenant-demo", assigneeName?: 
              CASE WHEN m.attachment_url = '' THEN '' WHEN m.attachment_url LIKE 'data:%' THEN 'inline' ELSE m.attachment_url END AS kind
       FROM messages m
       INNER JOIN conversations c ON c.id = m.conversation_id
-      WHERE c.tenant_id = ${tenantId} AND m.attachment_type <> ''`;
+      WHERE c.tenant_id = ${tenantId} AND m.attachment_type <> '' ${id ? Prisma.sql`AND c.id = ${id}` : Prisma.empty}`;
     for (const row of rows) attachmentKinds.set(row.id, row.kind);
   }
 

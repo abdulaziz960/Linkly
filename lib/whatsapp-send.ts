@@ -54,7 +54,9 @@ export async function isWhatsAppReplyWindowExpired(conversationId: string, fallb
     },
     orderBy: {
       createdAt: "desc"
-    }
+    },
+    // The row also holds the attachment itself (base64, up to megabytes).
+    select: { createdAt: true }
   });
 
   if (!lastCustomerMessage?.createdAt) return fallbackExpired;
