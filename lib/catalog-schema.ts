@@ -448,6 +448,15 @@ export const CATALOG_SCHEMA_STATEMENTS = [
   )`
 ];
 
+let ready: Promise<void> | null = null;
+
+/** Once per server process: the open orders page asks for this every 15 seconds, and it is 170+ statements. */
 export async function ensureCatalogSchema() {
-  for (const statement of CATALOG_SCHEMA_STATEMENTS) await prisma.$executeRawUnsafe(statement);
+  ready ??= (async () => {
+    for (const statement of CATALOG_SCHEMA_STATEMENTS) await prisma.$executeRawUnsafe(statement);
+  })().catch((error) => {
+    ready = null;
+    throw error;
+  });
+  await ready;
 }
