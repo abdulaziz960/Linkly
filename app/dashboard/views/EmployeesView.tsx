@@ -2,7 +2,7 @@
 
 import { confirmDialog } from "../../../lib/ui-dialogs";
 
-import { Fragment, FormEvent, useMemo, useState } from "react";
+import { Fragment, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { Conversation, Employee, Team } from "../types";
 import { KpiRow, PageHero } from "../components/PageHero";
 import { useLanguage } from "../i18n";
@@ -148,10 +148,22 @@ export default function EmployeesView({
   const [notice, setNotice] = useState("");
   const [activationUrl, setActivationUrl] = useState("");
   const [rowBusyId, setRowBusyId] = useState("");
+  // At the plan's limit a message on top says how to get more: only the Linkly team adds users beyond the plan.
+  const [limitReached, setLimitReached] = useState<{ used: number; limit: number; contactUrl: string } | null>(null);
+  // Replaces the add form when it is opened at the limit, not when the last allowed employee was just saved in it.
+  const [formBlocked, setFormBlocked] = useState(false);
   const [listNotice, setListNotice] = useState("");
   const [listError, setListError] = useState("");
 
+  const checkLimit = useCallback(async () => {
+    const result = (await fetch("/api/employees/limit", { cache: "no-store" }).then((response) => response.json()).catch(() => null)) as { ok?: boolean; data?: { used: number; limit: number; contactUrl: string } } | null;
+    return result?.ok && result.data && result.data.used >= result.data.limit ? result.data : null;
+  }, []);
+  useEffect(() => { void checkLimit().then(setLimitReached); }, [checkLimit, employees.length]);
+
   function openCreateForm() {
+    setFormBlocked(Boolean(limitReached));
+    void checkLimit().then((reached) => { setLimitReached(reached); setFormBlocked(Boolean(reached)); });
     setError("");
     setNotice("");
     setActivationUrl("");
@@ -219,6 +231,11 @@ export default function EmployeesView({
 
     if (!payload.ok) {
       setError(payload.error || t("تعذر حفظ الموظف", "Could not save the employee"));
+      if (!form.id && response.status === 403) {
+        const reached = await checkLimit();
+        setLimitReached(reached);
+        setFormBlocked(Boolean(reached));
+      }
       setSaving(false);
       return;
     }
@@ -335,6 +352,12 @@ export default function EmployeesView({
         <button className="camp-hero-new camp-hero-ghost" type="button" onClick={exportEmployees}>{t("تصدير", "Export")}</button>
         <button className="camp-hero-new" type="button" onClick={openCreateForm}>＋ {t("إضافة موظف", "Add Employee")}</button>
       </PageHero>
+      {limitReached ? (
+        <div className="panel" role="status" data-testid="employees-limit" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "14px 18px", background: "#fff8e6", border: "1px solid #f2d48a", color: "#5c4300" }}>
+          <span><b>{t("وصلت لحد الموظفين في باقتك", "You reached your plan's employee limit")} ({limitReached.used}/{limitReached.limit}).</b> {t("تبغى تضيف أكثر؟ تواصل معنا ونرفع لك الحد.", "Need more? Contact us and we will raise it.")}</span>
+          <a className="btn primary" style={{ textDecoration: "none" }} href={limitReached.contactUrl} target="_blank" rel="noopener noreferrer">{t("تواصل معنا", "Contact us")}</a>
+        </div>
+      ) : null}
       <KpiRow items={[
         { tone: "t", label: t("إجمالي الموظفين", "Total employees"), value: employees.length },
         { tone: "g", label: t("متصلون", "Online"), value: employees.filter((employee) => employee.status === "متصل").length },
@@ -433,7 +456,23 @@ export default function EmployeesView({
         </div>
       </div>
 
-      {formOpen ? (
+      {formOpen && !form.id && formBlocked && limitReached ? (
+        <div className="modal-backdrop" role="presentation" onClick={() => setFormOpen(false)}>
+          <div className="account-modal form-modal" role="dialog" aria-modal="true" aria-label={t("زيادة عدد الموظفين", "Add more employees")} onClick={(event) => event.stopPropagation()}>
+            <header className="modal-head">
+              <button className="icon-btn icon-btn-close" type="button" aria-label={t("إغلاق", "Close")} onClick={() => setFormOpen(false)}>×</button>
+              <h2>{t("وصلت لحد الموظفين في باقتك", "You reached your plan's employee limit")}</h2>
+            </header>
+            <div className="account-modal-body">
+              <p>{t(`عندك ${limitReached.used} من ${limitReached.limit}. تواصل معنا ونضيف لك موظفين، وسعرهم يدخل في فاتورتك القادمة.`, `You have ${limitReached.used} of ${limitReached.limit}. Contact us and we will add more; their price joins your next invoice.`)}</p>
+            </div>
+            <footer className="modal-foot">
+              <button className="btn soft" type="button" onClick={() => setFormOpen(false)}>{t("إلغاء", "Cancel")}</button>
+              <a className="btn primary" style={{ textDecoration: "none" }} href={limitReached.contactUrl} target="_blank" rel="noopener noreferrer">{t("تواصل معنا", "Contact us")}</a>
+            </footer>
+          </div>
+        </div>
+      ) : formOpen ? (
         <div className="modal-backdrop" role="presentation" onClick={() => setFormOpen(false)}>
           <form className="account-modal form-modal" role="dialog" aria-modal="true" aria-label={t("حفظ موظف", "Save employee")} onSubmit={submitEmployee} onClick={(event) => event.stopPropagation()}>
             <header className="modal-head">

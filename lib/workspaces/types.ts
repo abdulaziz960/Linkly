@@ -12,6 +12,8 @@ export type WorkspaceState = {
   projects: WorkspaceStateProject[];
   /** How many projects the account may have (its own workspace counts as one) and how many it has now. */
   quota: { used: number; max: number };
+  /** Where the account owner asks for more workspaces; empty for everyone else. */
+  contactUrl: string;
 };
 
 export type WorkspaceAssignee = { employeeId: string; name: string; projectId: string; projectName: string; projectColor: string; ownProject: boolean };

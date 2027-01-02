@@ -2,6 +2,8 @@ import { getPlans } from "../../../lib/plans";
 import { getVisibleSubscriptions } from "../../../lib/admin-hidden-clients";
 import AdminPageHeader from "../AdminPageHeader";
 import PlansView from "./PlansView";
+import ExtraPricesForm from "./ExtraPricesForm";
+import { getExtraPrices } from "../../../lib/extras-price-store";
 import { LinkButton } from "../ds/primitives";
 import { guardPage } from "../guard";
 import { getShopifyPlanPrices } from "../../../lib/shopify-billing";
@@ -34,6 +36,7 @@ export default async function AdminPlansPage() {
         actions={<LinkButton href="/linkly-admin007/plans/display" variant="primary" icon="edit">الأسماء والمزايا والأنشطة</LinkButton>}
       />
       <PlansView plans={visiblePlans} subscriberCounts={Object.fromEntries(subscriberCounts)} />
+      <ExtraPricesForm prices={await getExtraPrices()} />
     </>
   );
 }

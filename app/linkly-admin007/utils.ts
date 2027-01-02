@@ -1,8 +1,10 @@
 import type { SubscriptionRow } from "./types";
 import type { Language } from "./i18n";
 
-export const EXTRA_USER_PRICE = 65;
 export const RENEWAL_SOON_DAYS = 30;
+
+/** How many users a client may have: the plan's limit and the extra ones added for it. */
+export const userLimitOf = (client: Pick<SubscriptionRow, "employeeLimit" | "extraUsers">) => client.employeeLimit + (client.extraUsers ?? 0);
 
 const numberFormatter = new Intl.NumberFormat("ar-SA", { numberingSystem: "latn" });
 

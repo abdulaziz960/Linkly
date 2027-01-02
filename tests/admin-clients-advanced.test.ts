@@ -28,7 +28,8 @@ describe("deriveClient", () => {
     expect(alpha.renewalDays).toBe(-2);
     expect(alpha.usersPct).toBe(100);
     expect(gamma.renewalDays).toBeNull();
-    expect(gamma.extraUsers).toBe(1);
+    // Users added beyond the plan count in the limit.
+    expect(deriveClient(row({ employeeCount: 4, employeeLimit: 3, extraUsers: 2 }), NOW).usersPct).toBe(80);
     expect(gamma.joinedTs).toBeGreaterThan(0);
   });
 });

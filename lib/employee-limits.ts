@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
 import { ensureSchema } from "./database";
+import { getExtraUsers } from "./extra-users";
 import { planEmployeeLimits } from "./subscriptions";
 
 export const employeeLimitReachedMessage =
@@ -13,7 +14,9 @@ export async function getEmployeeLimitForTenant(tenantId?: string) {
     ? await prisma.subscription.findUnique({ where: { tenantId } }).catch(() => null)
     : null;
 
-  const configuredLimit = subscription?.employeeLimit ?? defaultEmployeeLimit;
+  // Users the platform team added for this account on top of the plan (lib/extra-users.ts).
+  const extraUsers = subscription && tenantId ? (await getExtraUsers(tenantId)).count : 0;
+  const configuredLimit = (subscription?.employeeLimit ?? defaultEmployeeLimit) + extraUsers;
   if (tenantId === "tenant-demo" && process.env.NODE_ENV !== "production") {
     return Math.max(configuredLimit, defaultEmployeeLimit);
   }

@@ -46,7 +46,7 @@ function Meter({ label, value, limit, unit }: { label: string; value: number; li
   );
 }
 
-export function ProfileUsage({ employeeCount, employeeLimit, campaignBalance, extraUsers, extraAmount }: { employeeCount: number; employeeLimit: number; campaignBalance: number; extraUsers: number; extraAmount: number }) {
+export function ProfileUsage({ employeeCount, employeeLimit, campaignBalance }: { employeeCount: number; employeeLimit: number; campaignBalance: number }) {
   return (
     <>
       <div className="ds-grid-2">
@@ -57,7 +57,6 @@ export function ProfileUsage({ employeeCount, employeeLimit, campaignBalance, ex
           <span className="ds-cell-sub">رسالة متاحة.</span>
         </div>
       </div>
-      {extraUsers ? <p className="ds-note" style={{ marginTop: 14 }}><Icon name="alert" size={16} /><span>العميل تجاوز حد الباقة بـ {formatNumber(extraUsers)} مستخدم، ويُضاف إلى فاتورته {formatNumber(extraAmount)} ر.س شهريًا.</span></p> : null}
       <p className="ds-note" style={{ marginTop: 14 }}><Icon name="info" size={16} /><span>لمقارنة استهلاك الرسائل والذكاء الاصطناعي بين كل العملاء افتح صفحة <Link href="/linkly-admin007/usage" style={{ textDecoration: "underline" }}>الاستخدام</Link>.</span></p>
     </>
   );

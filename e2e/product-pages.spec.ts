@@ -33,7 +33,9 @@ for (const [home, pricing, link] of [["/", "/pricing", "شف الباقات وا
   test(`${home}: a short pricing summary leads to the plans on ${pricing}`, async ({ page }) => {
     await page.goto(home);
     const summary = page.locator("#pricing");
-    await expect(summary.getByRole("heading", { level: 3 })).toHaveCount(3);
+    // Three facts about the plans, then the two add-ons (#extras).
+    await expect(summary.getByRole("heading", { level: 3 })).toHaveCount(5);
+    await expect(summary.locator("#extras").getByRole("heading", { level: 3 })).toHaveCount(2);
     await expect(summary.getByRole("tab")).toHaveCount(0);
     await summary.getByRole("link", { name: link }).click();
     await expect(page).toHaveURL(new RegExp(`${pricing}$`));

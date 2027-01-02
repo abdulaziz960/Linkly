@@ -103,6 +103,8 @@ export default function BillingPageClient({
   scheduledPlan = null,
   activity = null,
   extraProjects = null,
+  extraUsers = null,
+  extraPrices = null,
   extraStorage = null,
   display = EMPTY_DISPLAY,
 }: {
@@ -122,6 +124,10 @@ export default function BillingPageClient({
   /** Multi-project accounts: projects bought beyond the plan and what they add to every payment (riyals per month, before tax). */
   extraStorage?: { gb: number; monthly: number } | null;
   extraProjects?: { count: number; unitPrice: number; monthly: number } | null;
+  /** What one more user or workspace costs this account a month, before tax; adding them goes through the Linkly team. */
+  extraPrices?: { user: number; workspace: number } | null;
+  /** Users added beyond the plan by the platform team, and what they add to every payment (riyals per month, before tax). */
+  extraUsers?: { count: number; unitPrice: number; monthly: number } | null;
 }) {
   const [lang, setLang] = useStoredLanguage("ar");
   const text = copy[lang];
@@ -246,6 +252,26 @@ export default function BillingPageClient({
             ? `مساحات عمل إضافية في حسابك: ${extraProjects.count} × ${extraProjects.unitPrice} = ${extraProjects.monthly} ريال شهريًا (قبل الضريبة) تُضاف إلى سعر الباقة عند الدفع والتجديد، بنفس خصم الدورة.`
             : `Extra projects on your account: ${extraProjects.count} × ${extraProjects.unitPrice} = ${extraProjects.monthly} SAR per month (before tax), added to the plan price on every payment and renewal, with the same cycle discount.`}
         </p>
+      ) : null}
+      {extraUsers ? (
+        <p className="billing-success" role="status">
+          {lang === "ar"
+            ? extraUsers.monthly > 0
+              ? `مستخدمون إضافيون في حسابك: ${extraUsers.count} × ${extraUsers.unitPrice} = ${extraUsers.monthly} ريال شهريًا (قبل الضريبة) تُضاف إلى سعر الباقة عند الدفع والتجديد، بنفس خصم الدورة.`
+              : `مستخدمون إضافيون في حسابك: ${extraUsers.count}، مجانًا.`
+            : extraUsers.monthly > 0
+              ? `Extra users on your account: ${extraUsers.count} × ${extraUsers.unitPrice} = ${extraUsers.monthly} SAR per month (before tax), added to the plan price on every payment and renewal, with the same cycle discount.`
+              : `Extra users on your account: ${extraUsers.count}, free of charge.`}
+        </p>
+      ) : null}
+      {extraPrices && supportWhatsapp ? (
+        <section className="current-plan" data-testid="billing-extras" style={{ width: "fit-content", marginInline: "auto", marginBlockEnd: 24 }}>
+          <b>{lang === "ar" ? "تحتاج أكثر من حد باقتك؟" : "Need more than your plan's limit?"}</b>
+          <p>{lang === "ar"
+            ? `المستخدم الإضافي ${extraPrices.user} ريال شهريًا، ومساحة العمل الإضافية ${extraPrices.workspace} ريال شهريًا (قبل الضريبة). نضيفها لك وتدخل في فاتورتك القادمة.`
+            : `An extra user is ${extraPrices.user} SAR per month and an extra workspace is ${extraPrices.workspace} SAR per month (before tax). We add them for you, and they join your next invoice.`}</p>
+          <a className="button secondary" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${supportWhatsapp}?text=${encodeURIComponent(lang === "ar" ? "السلام عليكم، أبغى أضيف مستخدمين أو مساحات عمل لحسابي على لنكلي." : "Hello, I would like to add users or workspaces to my Linkly account.")}`}>{lang === "ar" ? "تواصل معنا" : "Contact us"}</a>
+        </section>
       ) : null}
       <BillingClient plans={plans} currentPlan={subscription?.plan || ""} currentSubscription={subscription} lang={lang} isTestMode={isTestMode} shopifyPrices={shopifyPrices} activity={activity} display={display} />
     </main>

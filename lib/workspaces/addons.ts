@@ -12,5 +12,5 @@ export async function extraProjectsCharge(tenantId: string, billingCycle: Billin
   const billing = await billingTenantFor(tenantId);
   const addon = await getWorkspaceAddon(billing);
   if (!addon.enabled && addon.extraProjects === 0) return 0;
-  return priceForCycle(extraProjectsMonthlyCharge(addon.extraProjects), billingCycle);
+  return priceForCycle(extraProjectsMonthlyCharge(addon.extraProjects, addon.unitPrice), billingCycle);
 }

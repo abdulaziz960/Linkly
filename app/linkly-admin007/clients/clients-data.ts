@@ -1,6 +1,6 @@
 import { priceForCycle } from "../../../lib/billing-pricing";
 import type { SubscriptionRow } from "../types";
-import { EXTRA_USER_PRICE, getRenewalAlert } from "../utils";
+import { getRenewalAlert } from "../utils";
 
 export type ClientStatusFilter = "الكل" | "نشط" | "بانتظار الدفع" | "تجربة" | "متوقف";
 export type ClientSort = "recent" | "name" | "renewal" | "revenue";
@@ -16,13 +16,6 @@ export const SORT_OPTIONS: Array<{ value: ClientSort; label: string }> = [
 
 export type ClientFilters = { query: string; status: ClientStatusFilter; followUpOnly: boolean };
 
-/** Users above the plan limit are billed per head on top of the subscription. */
-export function invoiceBreakdown(client: Pick<SubscriptionRow, "amount" | "employeeCount" | "employeeLimit">) {
-  const extraUsers = Math.max(0, client.employeeCount - client.employeeLimit);
-  const extraAmount = extraUsers * EXTRA_USER_PRICE;
-  return { extraUsers, extraAmount, total: client.amount + extraAmount };
-}
-
 /**
  * What an annual subscriber pays per year.
  *
@@ -31,11 +24,9 @@ export function invoiceBreakdown(client: Pick<SubscriptionRow, "amount" | "emplo
  * still hold the monthly price (e.g. 199). The plan's monthly price tells them apart: an amount well
  * above one month of the plan is already the annual total and is not multiplied again.
  */
-export function annualInvoice(client: Pick<SubscriptionRow, "amount" | "employeeCount" | "employeeLimit">, planMonthlyPrice?: number) {
-  const { extraAmount } = invoiceBreakdown(client);
+export function annualInvoice(client: Pick<SubscriptionRow, "amount">, planMonthlyPrice?: number) {
   const amountIsAnnual = Boolean(planMonthlyPrice) && client.amount > (planMonthlyPrice ?? 0) * 1.5;
-  const subscription = amountIsAnnual ? client.amount : priceForCycle(client.amount, "سنوي");
-  const total = subscription + priceForCycle(extraAmount, "سنوي");
+  const total = amountIsAnnual ? client.amount : priceForCycle(client.amount, "سنوي");
   return { total, monthlyEquivalent: Math.round(total / 12) };
 }
 
@@ -61,7 +52,7 @@ export function sortClients(clients: SubscriptionRow[], sort: ClientSort) {
   const sorted = [...clients];
   if (sort === "name") sorted.sort((a, b) => a.companyName.localeCompare(b.companyName, "ar"));
   else if (sort === "renewal") sorted.sort((a, b) => (a.renewalAt || "9999").localeCompare(b.renewalAt || "9999"));
-  else if (sort === "revenue") sorted.sort((a, b) => invoiceBreakdown(b).total - invoiceBreakdown(a).total);
+  else if (sort === "revenue") sorted.sort((a, b) => b.amount - a.amount);
   return sorted;
 }
 

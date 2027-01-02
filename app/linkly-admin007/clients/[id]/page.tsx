@@ -20,7 +20,7 @@ import ProfileTabs from "./ProfileTabs";
 import { ProfileChannels, ProfileConversations, ProfileTickets, ProfileTimeline, ProfileUsage } from "./ProfileSections";
 import { getAdminActionLogs } from "../../../../lib/admin-audit";
 import { Badge, EmptyState, LinkButton, Section, StatCard } from "../../ds/primitives";
-import { formatNumber, getRenewalAlert } from "../../utils";
+import { formatNumber, getRenewalAlert, userLimitOf } from "../../utils";
 import { formatRenewalDate } from "../clients-data";
 import { LOG_TONE, PAYMENT_TONE, billingSummary, newestFirst } from "./profile-data";
 import { guardPage } from "../../guard";
@@ -38,6 +38,9 @@ import ClientTrialExtension from "./ClientTrialExtension";
 import ClientAwaitPayment from "./ClientAwaitPayment";
 import ClientDeleteButton from "./ClientDeleteButton";
 import { getScheduledPlan } from "../../../../lib/scheduled-plan";
+import { findExtraUsers } from "../../../../lib/extra-users";
+import { nextInvoice } from "../../../../lib/next-invoice";
+import ClientExtraUsersPanel from "./ClientExtraUsersPanel";
 import { isSallaBilled } from "../../../../lib/salla-billing";
 import { isShopifyBilled } from "../../../../lib/shopify-billing";
 
@@ -103,8 +106,11 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
 
   const clientPayments = newestFirst(payments.filter((item) => item.tenantId === tenantId));
   const clientLogs = logs; // already this client's rows, newest first
-  const summary = billingSummary(client, clientPayments);
+  const summary = billingSummary(clientPayments);
   const renewal = getRenewalAlert(client);
+  // `amount` is what the last payment was. Once users were added (or removed again) for this client, the next one differs from it.
+  const next = (await findExtraUsers(tenantId)) ? await nextInvoice(client) : null;
+  const nextHint = next ? `الفاتورة القادمة ${formatNumber(next.total)} ر.س${next.extraUsers ? `، منها ${formatNumber(next.extraUsers)} مستخدمون إضافيون` : ""}` : "";
 
   const overviewTab = (
     <>
@@ -160,9 +166,9 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
     ...(canSeeCards ? [{ id: "cards", label: "البطاقات", content: <ClientCardsPanel tenantId={tenantId} companyName={client.companyName} /> }] : []),
     { id: "access", label: "الصلاحيات والمزايا", content: <ClientAccessPanel tenantId={tenantId} plan={client.plan} grantable={grantableForPlan(client.plan, planRow?.allowedChannels)} granted={granted} defaults={planDefaults} /> },
     { id: "workspaces", label: "مساحات العمل", content: <ClientWorkspacesPanel tenantId={tenantId} /> },
-    { id: "users", label: "المستخدمون", count: employees.filter((employee) => employee.status !== "مُزال").length, content: <ClientEmployeesPanel tenantId={tenantId} employees={employees} disabledEmails={disabledEmails} /> },
+    { id: "users", label: "المستخدمون", count: employees.filter((employee) => employee.status !== "مُزال").length, content: <><ClientExtraUsersPanel tenantId={tenantId} /><ClientEmployeesPanel tenantId={tenantId} employees={employees} disabledEmails={disabledEmails} /></> },
     { id: "channels", label: "القنوات", count: integrations.length, content: <ProfileChannels integrations={integrations} /> },
-    { id: "usage", label: "الاستخدام والحدود", content: <ProfileUsage employeeCount={client.employeeCount} employeeLimit={client.employeeLimit} campaignBalance={client.campaignBalance} extraUsers={summary.invoice.extraUsers} extraAmount={summary.invoice.extraAmount} /> },
+    { id: "usage", label: "الاستخدام والحدود", content: <ProfileUsage employeeCount={client.employeeCount} employeeLimit={userLimitOf(client)} campaignBalance={client.campaignBalance} /> },
     { id: "conversations", label: "المحادثات", content: <ProfileConversations byChannel={byChannel.map((row) => ({ key: row.channel, count: row._count._all }))} byStatus={byStatus.map((row) => ({ key: row.status, count: row._count._all }))} /> },
     { id: "tickets", label: "التذاكر", count: tickets.length, content: <ProfileTickets tickets={tickets} now={generatedAt} /> },
     { id: "activity", label: "سجل النشاط", content: <ProfileTimeline logs={clientLogs} actions={actionLogs.filter((action) => action.targetId === tenantId).slice(0, 60)} now={generatedAt} tenantId={tenantId} /> },
@@ -191,8 +197,8 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
           <ClientGroupSelect tenantId={client.tenantId} group={(await getClientGroups())[client.tenantId] ?? ""} label="تصنيف العميل" prefix="التصنيف: " />
           <CompanyNameEditor tenantId={client.tenantId} companyName={client.companyName} />
           {onTrial ? (storeManagedTrial ? <Badge tone="neutral">التجربة تُدار من منصة المتجر</Badge> : <><ClientTrialExtension tenantId={client.tenantId} /><ClientAwaitPayment tenantId={client.tenantId} plan={client.plan} planMonthlyPrice={planRow?.monthlyPrice ?? 0} /></>)
-            : <ClientSubscriptionEditor tenantId={client.tenantId} plan={client.plan} currentCycle={client.billingCycle} renewalAt={client.renewalAt} amount={client.amount} planMonthlyPrice={planRow?.monthlyPrice ?? 0} agreed={agreedPriceOf(client)} />}
-          {storeManagedTrial ? null : <ClientManualPayment tenantId={client.tenantId} plan={client.plan} currentCycle={client.billingCycle} amount={client.amount} planMonthlyPrice={planRow?.monthlyPrice ?? 0} renewalAt={client.renewalAt} taxCustomer={await isTaxCustomerTenant(client.tenantId)} agreed={agreedPriceOf(client)} />}
+            : <ClientSubscriptionEditor tenantId={client.tenantId} plan={client.plan} currentCycle={client.billingCycle} renewalAt={client.renewalAt} amount={next?.planPrice ?? client.amount} planMonthlyPrice={planRow?.monthlyPrice ?? 0} agreed={agreedPriceOf(client)} />}
+          {storeManagedTrial ? null : <ClientManualPayment tenantId={client.tenantId} plan={client.plan} currentCycle={client.billingCycle} amount={client.amount} planMonthlyPrice={planRow?.monthlyPrice ?? 0} renewalAt={client.renewalAt} next={next} taxCustomer={await isTaxCustomerTenant(client.tenantId)} agreed={agreedPriceOf(client)} />}
           <ClientNextPlanEditor tenantId={client.tenantId} currentPlan={client.plan} currentCycle={client.billingCycle} plans={(await prisma.plan.findMany({ where: { active: 1 }, orderBy: { monthlyPrice: "asc" }, select: { name: true } })).map((row) => row.name)} scheduled={await getScheduledPlan(client.tenantId)} />
           <ClientTaxProfileEditor tenantId={client.tenantId} />
           <LinkButton href={`/linkly-admin007/logs?client=${client.tenantId}`} variant="outline" icon="scroll">السجل الكامل</LinkButton>
@@ -212,14 +218,14 @@ export default async function AdminClientProfilePage({ params }: { params: Promi
         />
         <StatCard
           label="المستخدمون"
-          value={`${formatNumber(client.employeeCount)} / ${formatNumber(client.employeeLimit)}`}
-          hint={summary.invoice.extraUsers ? `${formatNumber(summary.invoice.extraUsers)} مستخدم فوق الحد` : "ضمن حد الباقة"}
+          value={`${formatNumber(client.employeeCount)} / ${formatNumber(userLimitOf(client))}`}
+          hint={client.extraUsers ? `منهم ${formatNumber(client.extraUsers)} إضافيون فوق الباقة` : client.employeeCount > client.employeeLimit ? "فوق حد الباقة" : "ضمن حد الباقة"}
           icon="users"
-          tone={summary.invoice.extraUsers ? "warning" : "neutral"}
+          tone={client.employeeCount > userLimitOf(client) ? "warning" : "neutral"}
         />
         {client.billingCycle === "سنوي"
-          ? <StatCard label="إجمالي الفاتورة السنوية" value={`${formatNumber(annualInvoice(client, planRow?.monthlyPrice).total)} ر.س`} hint={`مجموع السنة، يعادل ${formatNumber(annualInvoice(client, planRow?.monthlyPrice).monthlyEquivalent)} ر.س شهريًا${summary.invoice.extraAmount ? ` · تشمل مستخدمين إضافيين` : ""}`} icon="receipt" />
-          : <StatCard label="الفاتورة الشهرية" value={`${formatNumber(summary.invoice.total)} ر.س`} hint={summary.invoice.extraAmount ? `تشمل ${formatNumber(summary.invoice.extraAmount)} ر.س مستخدمين إضافيين` : "اشتراك فقط"} icon="receipt" />}
+          ? <StatCard label="إجمالي الفاتورة السنوية" value={`${formatNumber(annualInvoice(client, planRow?.monthlyPrice).total)} ر.س`} hint={`مجموع السنة، يعادل ${formatNumber(annualInvoice(client, planRow?.monthlyPrice).monthlyEquivalent)} ر.س شهريًا${nextHint ? ` · ${nextHint}` : ""}`} icon="receipt" />
+          : <StatCard label="الفاتورة الشهرية" value={`${formatNumber(client.amount)} ر.س`} hint={nextHint || "اشتراك فقط"} icon="receipt" />}
         <StatCard label="المحصَّل" value={`${formatNumber(summary.collected)} ر.س`} hint={`${formatNumber(summary.completedCount)} دفعة مكتملة من ${formatNumber(summary.paymentCount)}`} icon="wallet" tone="success" />
         <StatCard label="المستحق" value={`${formatNumber(summary.outstanding)} ر.س`} hint="دفعات قيد الانتظار" icon="clock" tone={summary.outstanding ? "warning" : "neutral"} />
         <StatCard label="المحادثات" value={formatNumber(client.conversationCount)} hint="إجمالي محادثات العميل" icon="message" />

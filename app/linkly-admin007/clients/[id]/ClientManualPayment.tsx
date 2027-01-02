@@ -16,12 +16,13 @@ const CYCLES = ["شهري", "سنوي"] as const;
  * Confirms a payment received outside the gateway (a bank transfer, cash): the subscription is renewed from its current end date (or an
  * agreed date) and the payment joins the payments list as completed, with the total including tax.
  */
-export default function ClientManualPayment({ tenantId, plan, currentCycle, amount, planMonthlyPrice, renewalAt, taxCustomer, agreed }: { tenantId: string; plan: string; currentCycle: string; amount: number; planMonthlyPrice: number; renewalAt: string; taxCustomer: boolean; agreed: AgreedPrice | null }) {
+export default function ClientManualPayment({ tenantId, plan, currentCycle, amount, planMonthlyPrice, renewalAt, taxCustomer, agreed, next = null }: { tenantId: string; plan: string; currentCycle: string; amount: number; planMonthlyPrice: number; renewalAt: string; taxCustomer: boolean; agreed: AgreedPrice | null; /** The next renewal's price, given for a client with users added beyond the plan. */ next?: { billingCycle: string; total: number } | null }) {
   const router = useRouter();
   const toast = useToast();
   const startCycle = currentCycle === "سنوي" ? "سنوي" : "شهري";
   // The price of one whole period: the client's own price for the cycle it is on, the plan's usual price for another cycle.
   const suggested = (cycle: string) => {
+    if (next && next.billingCycle === cycle) return next.total;
     const agreedNow = agreedPrice(agreed, plan, cycle as BillingCycle);
     if (agreedNow) return agreedNow;
     if (cycle === startCycle && amount > 0 && !(cycle === "سنوي" && planMonthlyPrice > 0 && amount <= planMonthlyPrice * 1.5)) return amount;

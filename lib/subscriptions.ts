@@ -1,7 +1,7 @@
 import { activityOfBusinessType } from "./business-activity";
 import { chargeHalalas } from "./charge-amount";
 import { projectChildTenantIds } from "./workspaces/store";
-import { extraProjectsCharge } from "./workspaces/addons";
+import { allExtraUsers, deleteExtraUsers, subscriptionPrice } from "./extra-users";
 import { clearScheduledPlanIfPaid, getScheduledPlan } from "./scheduled-plan";
 import { isViewLockedForPlan } from "./plan-access";
 import { createHash, randomBytes, randomUUID } from "crypto";
@@ -12,10 +12,10 @@ import { isValidEmail } from "./validation";
 import { PAYMENT_STATUS, isQuotePaymentId, isStoragePaymentId, PAYMENT_GATEWAY, mapMoyasarInvoiceStatus, type PaymentKind } from "./payment-status";
 import { chargeSavedCard, buildPaymentMetadata, paymentDescription, summarizeMoyasarPayment, isAutoRenewEnabled, type GatewayPaymentDetails } from "./moyasar";
 import { storageOrderOf } from "./storage";
-import { activateStorage, ensureStorageAddonTable, extraStorageCharge, refreshOpenCheckouts, removeStorage } from "./storage-addon";
+import { activateStorage, ensureStorageAddonTable, refreshOpenCheckouts, removeStorage } from "./storage-addon";
 import { confirmPromoCodeUsage, releasePromoCodeUsage } from "./promo-codes";
 import { encryptSecret, decryptSecret } from "./secret-storage";
-import { CYCLE_MONTHS, cyclePriceFor, isBillingCycle, type BillingCycle } from "./billing-pricing";
+import { CYCLE_MONTHS, isBillingCycle, type BillingCycle } from "./billing-pricing";
 import { isUnlimitedMessageQuota, UNLIMITED_MESSAGE_CREDIT } from "./message-quota";
 import { emailPromotionCreditsForPlan } from "./plan-email-promotions";
 import { addPurchasedCredit, boughtEver, renewPlanCredit, updateCredit, type CreditState } from "./message-credit";
@@ -175,7 +175,7 @@ let tenantCountsCache: { at: number; value: Promise<TenantCounts> } | null = nul
 
 async function loadTenantCounts(): Promise<TenantCounts> {
   const [employeeCounts, conversationCounts, campaignBalances] = await Promise.all([
-    prisma.employee.groupBy({ by: ["tenantId"], _count: { _all: true } }),
+    prisma.employee.groupBy({ by: ["tenantId"], where: { status: { not: "مُزال" } }, _count: { _all: true } }),
     prisma.conversation.groupBy({ by: ["tenantId"], _count: { _all: true } }),
     prisma.campaignBalance.findMany({ select: { tenantId: true, balance: true } })
   ]);
@@ -207,9 +207,11 @@ function getTenantCounts(): Promise<TenantCounts> {
 }
 
 export async function getSubscriptions() {
-  const [subscriptions, counts] = await Promise.all([getSubscriptionRows(), getTenantCounts()]);
+  const [subscriptions, counts, extraUsers] = await Promise.all([getSubscriptionRows(), getTenantCounts(), allExtraUsers()]);
   return subscriptions.map((subscription) => ({
     ...subscription,
+    extraUsers: extraUsers.get(subscription.tenantId)?.count ?? 0,
+    extraUserPrice: extraUsers.get(subscription.tenantId)?.unitPrice ?? 0,
     employeeCount: counts.employees.get(subscription.tenantId) ?? 0,
     conversationCount: counts.conversations.get(subscription.tenantId) ?? 0,
     campaignBalance: counts.campaignBalances.get(subscription.tenantId) ?? 0
@@ -1181,7 +1183,7 @@ export async function attemptAutoRenewals(baseUrl: string) {
     const paymentId = attemptId(failedAttempts);
     const billingCycle: BillingCycle = scheduled?.billingCycle ?? (isBillingCycle(subscription.billingCycle) ? subscription.billingCycle : "شهري");
     // The price agreed with this client (for this plan and cycle) replaces the list price.
-    const renewAmount = cyclePriceFor(subscription, plan, billingCycle) + await extraProjectsCharge(subscription.tenantId, billingCycle) + await extraStorageCharge(subscription.tenantId, billingCycle, plan.name);
+    const renewAmount = await subscriptionPrice(subscription.tenantId, subscription, plan, billingCycle);
     const amountHalalas = await chargeHalalas(subscription.tenantId, renewAmount);
     let charge: Awaited<ReturnType<typeof chargeSavedCard>> | null = null;
     try {
@@ -1709,6 +1711,7 @@ export async function deleteTenant(tenantId: string) {
     ["tenantPreference", () => prisma.tenantPreference.deleteMany({ where: { tenantId } })],
     ["renewalFollowUp", () => prisma.renewalFollowUp.deleteMany({ where: { tenantId } })],
     ["clientNote", () => prisma.clientNote.deleteMany({ where: { tenantId } })],
+    ["extraUsers", () => deleteExtraUsers(tenantId)],
     ["adminHiddenClient", () => prisma.adminHiddenClient.deleteMany({ where: { tenantId } })]
   ];
   for (const [name, run] of cleanups) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SubscriptionRow } from "../app/linkly-admin007/types";
-import { clientCounts, filterClients, invoiceBreakdown, sortClients } from "../app/linkly-admin007/clients/clients-data";
+import { clientCounts, filterClients, sortClients } from "../app/linkly-admin007/clients/clients-data";
 
 const day = 86_400_000;
 const date = (offsetDays: number) => new Date(Date.now() + offsetDays * day).toISOString().slice(0, 10);
@@ -19,13 +19,6 @@ const rows = [
   client({ tenantId: "c", companyName: "جود", ownerEmail: "joud@x.sa", status: "متوقف", amount: 500, renewalAt: "" }),
   client({ tenantId: "d", companyName: "دانة", ownerEmail: "dana@x.sa", status: "نشط", amount: 100, renewalAt: date(-3) })
 ];
-
-describe("invoiceBreakdown", () => {
-  it("bills users above the plan limit on top of the subscription", () => {
-    expect(invoiceBreakdown(client({ amount: 200, employeeCount: 5, employeeLimit: 3 }))).toEqual({ extraUsers: 2, extraAmount: 130, total: 330 });
-    expect(invoiceBreakdown(client({ amount: 200, employeeCount: 2, employeeLimit: 3 }))).toEqual({ extraUsers: 0, extraAmount: 0, total: 200 });
-  });
-});
 
 describe("filterClients", () => {
   it("filters by status and by name/owner/email, case-insensitively", () => {

@@ -4,7 +4,7 @@ import ClientAvatar from "./ClientAvatar";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { PlanRow, SubscriptionRow } from "../types";
-import { formatNumber, getRenewalAlert } from "../utils";
+import { formatNumber, getRenewalAlert, userLimitOf } from "../utils";
 import { Badge, Button, EmptyState, LinkButton, Section, Segmented, StatCard, type Tone } from "../ds/primitives";
 import { Dialog, useConfirm } from "../ds/Dialog";
 import { useToast } from "../ds/Toast";
@@ -20,7 +20,7 @@ import { useSavedViews } from "../ds/useSavedViews";
 import { CLIENT_GROUPS, CLIENT_GROUP_LABELS, NO_CLIENT_GROUP_LABEL, clientGroupLabel, matchesClientGroup, type ClientGroup, type ClientGroupFilter, type ClientGroupMap } from "../../../lib/client-groups";
 import { RENEWAL_FILTER_OPTIONS, USAGE_FILTER_OPTIONS } from "./clients-filter-options";
 import { NO_ADVANCED_FILTERS, clientsToCsv, countAdvancedFilters, deriveClient, matchesAdvanced, paginate, type AdvancedFilters, type RenewalFilter, type UsageFilter } from "./clients-filters";
-import { SORT_OPTIONS, STATUS_FILTERS, clientCounts, filterClients, formatRenewalDate, annualInvoice, invoiceBreakdown, sortClients, type ClientSort, type ClientStatusFilter } from "./clients-data";
+import { SORT_OPTIONS, STATUS_FILTERS, clientCounts, filterClients, formatRenewalDate, annualInvoice, sortClients, type ClientSort, type ClientStatusFilter } from "./clients-data";
 
 type Props = { subscriptions: SubscriptionRow[]; plans: PlanRow[]; generatedAt: number; hiddenCount: number; showingHidden: boolean; logoTenantIds: string[]; groups: ClientGroupMap };
 
@@ -28,7 +28,7 @@ type ClientDraft = { company: string; owner: string; ownerEmail: string; plan: s
 type CreatePayload = { company: string; owner: string; ownerEmail: string; plan: string; status: string; renewal: string; amount: number; billingCycle: string; group: ClientGroup | ""; activity: BusinessActivity | "" };
 type Modal =
   | { kind: "add" }
-  | { kind: "limit" | "plan" | "balance" | "charge"; client: SubscriptionRow }
+  | { kind: "plan" | "balance" | "charge"; client: SubscriptionRow }
   | null;
 
 const STATUS_TONE: Record<string, Tone> = { نشط: "success", تجربة: "warning", متوقف: "danger", "بانتظار الدفع": "warning" };
@@ -87,7 +87,6 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
   const [inviteNotice, setInviteNotice] = useState("");
   const [activationUrl, setActivationUrl] = useState("");
 
-  const [limitValue, setLimitValue] = useState("");
   const [planValue, setPlanValue] = useState("");
   const [planCycle, setPlanCycle] = useState("شهري");
   const [planRenewal, setPlanRenewal] = useState("");
@@ -204,9 +203,8 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
     setError("");
   }
 
-  function openEditor(kind: "limit" | "plan" | "balance" | "charge", client: SubscriptionRow) {
+  function openEditor(kind: "plan" | "balance" | "charge", client: SubscriptionRow) {
     setError("");
-    setLimitValue(String(client.employeeLimit));
     setPlanValue(client.plan);
     setPlanCycle(client.billingCycle === "سنوي" ? "سنوي" : "شهري");
     setPlanRenewal(/^\d{4}-\d{2}-\d{2}/.test(client.renewalAt) ? client.renewalAt.slice(0, 10) : "");
@@ -225,16 +223,6 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
     toast("success", successTitle);
     router.refresh();
     return true;
-  }
-
-  async function submitLimit(event: FormEvent) {
-    event.preventDefault();
-    if (modal?.kind !== "limit") return;
-    const employeeLimit = Number(limitValue);
-    if (!Number.isInteger(employeeLimit) || employeeLimit < 1) return setError("اكتب حد مستخدمين صحيحًا (رقم صحيح لا يقل عن 1).");
-    setBusy(true);
-    setError("");
-    await finish(await call(`/api/admin/clients/${modal.client.tenantId}`, "PATCH", { employeeLimit }), "تعذر تحديث حد المستخدمين", "تم تحديث حد المستخدمين");
   }
 
   async function submitPlan(event: FormEvent) {
@@ -498,7 +486,6 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
               </thead>
               <tbody>
                 {paged.rows.map((client) => {
-                  const invoice = invoiceBreakdown(client);
                   const alert = getRenewalAlert(client);
                   return (
                     <tr key={client.tenantId} data-selected={selected.has(client.tenantId) || undefined}>
@@ -523,8 +510,8 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
                       </td>
                       <td data-label="المستخدمون">
                         <div className="ds-cell-stack">
-                          <strong>{formatNumber(client.employeeCount)} / {formatNumber(client.employeeLimit)}</strong>
-                          <small>{invoice.extraUsers > 0 ? `${formatNumber(invoice.extraUsers)} مستخدم إضافي` : "ضمن حد الباقة"}</small>
+                          <strong>{formatNumber(client.employeeCount)} / {formatNumber(userLimitOf(client))}</strong>
+                          <small>{client.extraUsers ? `منهم ${formatNumber(client.extraUsers)} إضافيون` : client.employeeCount > client.employeeLimit ? "فوق حد الباقة" : "ضمن حد الباقة"}</small>
                         </div>
                       </td>
                       <td data-label="الفاتورة">
@@ -536,8 +523,8 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
                             </>
                           ) : (
                             <>
-                              <strong>{formatNumber(invoice.total)} ر.س</strong>
-                              <small>{invoice.extraAmount > 0 ? `${formatNumber(client.amount)} + ${formatNumber(invoice.extraAmount)} مستخدمين · شهرية` : "شهرية · اشتراك فقط"}</small>
+                              <strong>{formatNumber(client.amount)} ر.س</strong>
+                              <small>شهرية</small>
                             </>
                           )}
                         </div>
@@ -557,7 +544,7 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
                             items={[
                               ...(can("billing") ? [{ key: "charge", label: "شحن / تجديد الاشتراك", icon: "wallet" as const, onSelect: () => openEditor("charge", client) }] : []),
                               { key: "plan", label: "تغيير الباقة يدويًا", icon: "layers", onSelect: () => openEditor("plan", client) },
-                              { key: "limit", label: "تعديل حد المستخدمين", icon: "users", onSelect: () => openEditor("limit", client) },
+                              { key: "limit", label: "إضافة مستخدمين", icon: "users", onSelect: () => router.push(`/linkly-admin007/clients/${encodeURIComponent(client.tenantId)}?tab=users`) },
                               { key: "balance", label: "إضافة رصيد رسائل حملات", icon: "message", onSelect: () => openEditor("balance", client) },
                               { key: "logs", label: "سجل الحركة", icon: "scroll", href: `/linkly-admin007/logs?client=${client.tenantId}` },
                               {
@@ -686,24 +673,6 @@ export default function ClientsView({ subscriptions, plans, generatedAt, hiddenC
             {error ? <p className="ds-field-error" role="alert" style={{ gridColumn: "1 / -1" }}><Icon name="alert" size={14} />{error}</p> : null}
           </form>
         )}
-      </Dialog>
-
-      {/* ---- Edit user limit ---- */}
-      <Dialog
-        open={modal?.kind === "limit"}
-        onClose={closeModal}
-        title="تعديل حد المستخدمين"
-        description="أي مستخدم فوق حد الباقة يُضاف تلقائيًا إلى الفاتورة الشهرية بقيمة 65 ريالًا للمستخدم."
-        footer={<><Button variant="outline" onClick={closeModal}>إلغاء</Button><Button variant="primary" type="submit" form="client-limit-form" loading={busy}>حفظ الحد</Button></>}
-      >
-        {modal?.kind === "limit" ? (
-          <form id="client-limit-form" onSubmit={submitLimit} style={{ display: "grid", gap: 14 }}>
-            <label className="ds-field">العميل<input className="ds-input" readOnly value={modal.client.companyName} /></label>
-            <label className="ds-field">عدد الموظفين الحالي فعليًا<input className="ds-input" readOnly value={`${formatNumber(modal.client.employeeCount)} موظف`} /></label>
-            <label className="ds-field">الحد المطلوب<input data-autofocus className="ds-input" type="number" min="1" step="1" value={limitValue} onChange={(event) => setLimitValue(event.target.value)} /></label>
-            {error ? <p className="ds-field-error" role="alert"><Icon name="alert" size={14} />{error}</p> : null}
-          </form>
-        ) : null}
       </Dialog>
 
       {/* ---- Change plan ---- */}

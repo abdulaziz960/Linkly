@@ -125,11 +125,11 @@ export async function removeStorage(accountId: string, metadataJson: string) {
   await refreshOpenCheckouts(accountId);
 }
 
-/** A subscription checkout opened before the storage changed carries the old total: it is closed, so the next one is worked out again. */
-export async function refreshOpenCheckouts(accountId: string) {
+/** A subscription checkout opened before the storage (or another extra) changed carries the old total: it is closed, so the next one is worked out again. */
+export async function refreshOpenCheckouts(accountId: string, reason = "تغيرت المساحة الإضافية") {
   const open = await prisma.subscriptionPayment.findMany({ where: { tenantId: accountId, status: PAYMENT_STATUS.pending, initiatedBy: "owner" }, select: { id: true } });
   if (!open.length) return;
-  await prisma.subscriptionPayment.updateMany({ where: { id: { in: open.map((row) => row.id) }, status: PAYMENT_STATUS.pending }, data: { status: PAYMENT_STATUS.expired, failedAt: new Date().toISOString(), failureReason: "تغيرت المساحة الإضافية" } });
+  await prisma.subscriptionPayment.updateMany({ where: { id: { in: open.map((row) => row.id) }, status: PAYMENT_STATUS.pending }, data: { status: PAYMENT_STATUS.expired, failedAt: new Date().toISOString(), failureReason: reason } });
   for (const row of open) await releasePromoCodeUsage(row.id, "expired");
 }
 

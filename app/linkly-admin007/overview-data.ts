@@ -1,7 +1,7 @@
 import type { PaymentRow, SubscriptionRow } from "./types";
 import type { AdminLog } from "../../lib/database";
 import { CYCLE_MONTHS, isBillingCycle } from "../../lib/billing-pricing";
-import { EXTRA_USER_PRICE, parseTimestamp } from "./utils";
+import { parseTimestamp, userLimitOf } from "./utils";
 import { describeAction, type ActionLogRow, type ActivityView } from "./activity";
 
 const DAY = 86_400_000;
@@ -106,8 +106,7 @@ const renewalTime = (subscription: SubscriptionRow) => {
 };
 
 export const monthlyValue = (subscription: SubscriptionRow) => {
-  const extra = Math.max(0, subscription.employeeCount - subscription.employeeLimit) * EXTRA_USER_PRICE;
-  return subscription.amount / (isBillingCycle(subscription.billingCycle) ? CYCLE_MONTHS[subscription.billingCycle] : 1) + extra;
+  return subscription.amount / (isBillingCycle(subscription.billingCycle) ? CYCLE_MONTHS[subscription.billingCycle] : 1);
 };
 
 const paymentTime = (payment: PaymentRow) => parseTimestamp(payment.completedAt || payment.createdAt);
@@ -201,7 +200,7 @@ export function buildOverview(input: OverviewInput, range: Range): Overview {
     .map((subscription) => ({
       label: subscription.companyName,
       value: subscription.conversationCount,
-      hint: `${subscription.plan} · ${subscription.employeeCount} من ${subscription.employeeLimit} مستخدم`,
+      hint: `${subscription.plan} · ${subscription.employeeCount} من ${userLimitOf(subscription)} مستخدم`,
       href: `/linkly-admin007/clients/${encodeURIComponent(subscription.tenantId)}`
     }));
 
@@ -286,14 +285,15 @@ export function buildOverview(input: OverviewInput, range: Range): Overview {
     });
   }
   for (const subscription of active) {
-    if (subscription.employeeLimit > 0 && subscription.employeeCount >= subscription.employeeLimit * 0.8) {
-      const full = subscription.employeeCount >= subscription.employeeLimit;
+    const userLimit = userLimitOf(subscription);
+    if (userLimit > 0 && subscription.employeeCount >= userLimit * 0.8) {
+      const full = subscription.employeeCount >= userLimit;
       priorities.push({
         id: `limit-${subscription.tenantId}`,
         level: full ? "medium" : "low",
         icon: "chart",
         title: full ? "العميل وصل إلى حد المستخدمين" : "استهلاك قريب من الحد",
-        description: `${subscription.employeeCount} من ${subscription.employeeLimit} مستخدم`,
+        description: `${subscription.employeeCount} من ${userLimitOf(subscription)} مستخدم`,
         clientName: subscription.companyName,
         due: "",
         href: clientHref(subscription.tenantId),
