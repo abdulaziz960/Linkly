@@ -6,6 +6,17 @@ export const RECENT_MESSAGES = 50;
 /** Older messages by conversation, for the reports: only who wrote and when. */
 export type MessageActivity = Record<string, Array<[direction: Message["direction"], createdAt: string]>>;
 
+/** What changed in the inbox since the copy a client holds (inboxDelta in lib/built-inbox.ts). */
+export type InboxDelta = { delta: true; data: Conversation[]; /** Where each of `data` stands in the new inbox. */ at: number[]; removed: string[] };
+
+/** The new inbox, in the server's order. `held` must be the list the request's ETag named; unchanged conversations stay the same objects. */
+export function mergeInbox(held: Conversation[], { data, at, removed }: InboxDelta): Conversation[] {
+  const gone = new Set([...removed, ...data.map((conversation) => conversation.id)]);
+  const kept = held.filter((conversation) => !gone.has(conversation.id));
+  let next = 0;
+  return Array.from({ length: kept.length + data.length }, (_, index) => (at[next] === index ? data[next++] : kept[index - next]));
+}
+
 /** An open conversation: its whole thread, once loaded, before the recent messages the inbox keeps fresh. */
 export function withThread(conversation: Conversation, thread: Message[]): Conversation {
   const recent = new Set(conversation.messages.map((message) => message.id));
