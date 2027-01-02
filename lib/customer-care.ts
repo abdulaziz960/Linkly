@@ -342,10 +342,11 @@ export async function runCustomerCareFor(tenantId: string, now = new Date()): Pr
   const hour = local.getUTCHours();
   if (hour < 10 || hour >= 22) return sent;
   const today = local.toISOString().slice(0, 10);
-  const recently = async (kind: string, phone: string, days: number) => {
+  // One read per kind; a send claimed by an overlapping run after it is stopped by the claim in sendOnce.
+  const contactedWithin = async (kind: string, days: number) => {
     const since = new Date(now.getTime() - days * 86_400_000).toISOString();
-    const rows = await prisma.$queryRaw<Array<{ ref: string }>>`SELECT ref FROM customer_care_sends WHERE tenant_id = ${tenantId} AND kind = ${kind} AND phone = ${phone} AND created_at >= ${since} LIMIT 1`;
-    return rows.length > 0;
+    const rows = await prisma.$queryRaw<Array<{ phone: string }>>`SELECT phone FROM customer_care_sends WHERE tenant_id = ${tenantId} AND kind = ${kind} AND created_at >= ${since}`;
+    return new Set(rows.map((row) => row.phone));
   };
   const birthdays = settings.birthday.enabled ? await listBirthdays(tenantId) : new Map<string, { month: number; day: number }>();
   for (const [phone, date] of birthdays) {
@@ -357,18 +358,20 @@ export async function runCustomerCareFor(tenantId: string, now = new Date()): Pr
   }
   if (settings.winback.enabled) {
     const until = dateAfter(settings.winback.validDays, now);
+    const contacted = await contactedWithin("winback", 60);
     for (const customer of customers.filter((item: CustomerInsight) => item.segment === "declining" || item.segment === "stopped")) {
       if (sent >= MAX_PER_RUN) return sent;
-      if (await recently("winback", customer.phone, 60)) continue;
+      if (contacted.has(customer.phone)) continue;
       if (await sendOnce(tenantId, settings, "winback", customer.phone, today, (code) => renderCareText(settings.winback.text, { name: customer.name, favorite: customer.favorite, percent: String(settings.winback.percent), code, date: until }), now, { percent: settings.winback.percent, until, prefix: "BACK" })) sent += 1;
     }
   }
   const time = local.toISOString().slice(11, 16);
   if (settings.quiet.enabled && time >= settings.quiet.from && time < settings.quiet.to) {
     const at = (clockTime: string) => new Date(Date.parse(`${today}T${clockTime}:00Z`) - 3 * 3_600_000).toISOString();
+    const contacted = await contactedWithin("quiet", 14);
     for (const customer of customers.filter((item) => item.segment === "regular" || item.segment === "active")) {
       if (sent >= MAX_PER_RUN) return sent;
-      if (await recently("quiet", customer.phone, 14)) continue;
+      if (contacted.has(customer.phone)) continue;
       if (await sendOnce(tenantId, settings, "quiet", customer.phone, today, (code) => renderCareText(settings.quiet.text, { name: customer.name, percent: String(settings.quiet.percent), code, from: settings.quiet.from, to: settings.quiet.to }), now, { percent: settings.quiet.percent, until: today, from: at(settings.quiet.from), codeUntil: at(settings.quiet.to), prefix: "HAPPY" })) sent += 1;
     }
   }

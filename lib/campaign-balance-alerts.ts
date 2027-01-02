@@ -20,11 +20,20 @@ export function thresholdsToAlert(percent: number): number[] {
 export async function sendLowBalanceAlerts(baseUrl: string) {
   const balances = await prisma.campaignBalance.findMany({ where: { lastTopUpAmount: { gt: 0 } } });
   let sent = 0;
+  // Every marker already written, in one read: on most runs every alert was sent long ago.
+  const drained = balances.filter((row) => thresholdsToAlert((row.balance / row.lastTopUpAmount) * 100).length);
+  const logs = await prisma.adminLog.findMany({
+    where: { clientId: { in: drained.map((row) => row.tenantId) }, message: { startsWith: "[balance-alert-" } },
+    select: { message: true }
+  });
+  const markers = new Set(logs.map((log) => log.message.slice(0, log.message.indexOf("]") + 1)));
 
   for (const row of balances) {
     const percent = (row.balance / row.lastTopUpAmount) * 100;
     for (const threshold of thresholdsToAlert(percent)) {
       const marker = `[balance-alert-${threshold}:${row.tenantId}:${row.lastTopUpAmount}]`;
+      if (markers.has(marker)) continue;
+      // Read again just before sending: an overlapping run may have sent it since.
       const alreadySent = await prisma.adminLog.findFirst({ where: { clientId: row.tenantId, message: { contains: marker } } });
       if (alreadySent) continue;
 
