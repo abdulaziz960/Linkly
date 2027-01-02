@@ -38,7 +38,7 @@ import { createHash, randomUUID } from "crypto";
 import { getPasswordValidationError, hashPassword, verifyPassword } from "./passwords";
 import { decryptSecret, encryptSecret, hasIntegrationEncryptionKey, integrationSecretFields } from "./secret-storage";
 import { automationRules } from "../app/dashboard/data/automations";
-import { textSimilarity, SIMILARITY_CLUSTER_THRESHOLD } from "./text-similarity";
+import { clusterSimilarTexts, textVector, vectorSimilarity, SIMILARITY_CLUSTER_THRESHOLD } from "./text-similarity";
 import { templates } from "../app/dashboard/data/templates";
 import { cachedFor, SHORT_CACHE_TTL_MS } from "./short-cache";
 import type {
@@ -3539,12 +3539,12 @@ export async function syncAutomaticQuickReplies(tenantId: string) {
     }),
     prisma.quickReply.findMany({ where: { tenantId }, select: { text: true, shortcut: true } })
   ]);
-  const existingTexts = existing.map((reply) => reply.text.trim());
+  const existingVectors = existing.map((reply) => textVector(reply.text));
   const shortcuts = new Set(existing.map((reply) => reply.shortcut.toLocaleLowerCase("en-US")));
 
   // First pass: exact-normalized-text dedup keeps the candidate set small
-  // (typically far fewer than the 1000 scanned messages) before the more
-  // expensive pairwise similarity clustering below.
+  // (typically far fewer than the 1000 scanned messages) before the
+  // similarity clustering below.
   const groups = new Map<string, { text: string; count: number }>();
   for (const message of messages) {
     if (!isSafeAutomaticReply(message.text)) continue;
@@ -3556,26 +3556,9 @@ export async function syncAutomaticQuickReplies(tenantId: string) {
 
   // Second pass: cluster distinct groups by similarity so differently-worded
   // phrasings of the same reply (not just literal repeats) count together.
-  // Each cluster's representative text is its highest-count member (ties
-  // keep whichever was seen first), tracked separately from the running
-  // total so a later, smaller group can never overwrite a bigger one.
-  const clusters: Array<{ text: string; count: number; topCount: number }> = [];
-  for (const group of groups.values()) {
-    const matchingCluster = clusters.find((cluster) => textSimilarity(cluster.text, group.text) >= SIMILARITY_CLUSTER_THRESHOLD);
-    if (matchingCluster) {
-      matchingCluster.count += group.count;
-      if (group.count > matchingCluster.topCount) {
-        matchingCluster.text = group.text;
-        matchingCluster.topCount = group.count;
-      }
-    } else {
-      clusters.push({ text: group.text, count: group.count, topCount: group.count });
-    }
-  }
-
-  const candidates = clusters
+  const candidates = clusterSimilarTexts(groups.values())
     .filter((cluster) => cluster.count >= 3)
-    .filter((cluster) => !existingTexts.some((text) => textSimilarity(text, cluster.text) >= SIMILARITY_CLUSTER_THRESHOLD))
+    .filter((cluster) => !existingVectors.some((vector) => vectorSimilarity(vector, cluster.vector) >= SIMILARITY_CLUSTER_THRESHOLD))
     .sort((a, b) => b.count - a.count)
     .slice(0, 6);
   for (const item of candidates) {

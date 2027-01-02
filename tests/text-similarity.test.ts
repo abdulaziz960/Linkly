@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeArabicText, textSimilarity, SIMILARITY_CLUSTER_THRESHOLD } from "../lib/text-similarity";
+import { clusterSimilarTexts, normalizeArabicText, textSimilarity, SIMILARITY_CLUSTER_THRESHOLD } from "../lib/text-similarity";
 
 describe("normalizeArabicText", () => {
   it("strips diacritics and tatweel", () => {
@@ -50,5 +50,47 @@ describe("textSimilarity", () => {
     const a = "مرحباً بك، كيف يمكنني مساعدتك اليوم؟";
     const b = "أهلاً وسهلاً، كيف أقدر أساعدك؟";
     expect(textSimilarity(a, b)).toBeCloseTo(textSimilarity(b, a), 10);
+  });
+});
+
+describe("clusterSimilarTexts", () => {
+  type Group = { text: string; count: number };
+
+  // The plain definition: compare every group with every cluster in order.
+  function compareEveryPair(groups: Group[]) {
+    const clusters: Array<Group & { topCount: number }> = [];
+    for (const { text, count } of groups) {
+      const match = clusters.find((cluster) => textSimilarity(cluster.text, text) >= SIMILARITY_CLUSTER_THRESHOLD);
+      if (!match) clusters.push({ text, count, topCount: count });
+      else {
+        match.count += count;
+        if (count > match.topCount) Object.assign(match, { text, topCount: count });
+      }
+    }
+    return clusters;
+  }
+  const cluster = (groups: Group[]) => clusterSimilarTexts(groups).map(({ text, count, topCount }) => ({ text, count, topCount }));
+
+  it("gives the same clusters as comparing every pair", () => {
+    let seed = 7;
+    const random = (below: number) => Math.floor(((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32) * below);
+    const words = ["شُكْراً", "شكرا", "أهلاً", "اهلا", "إلى", "الى", "على", "طلبكم", "الطلب", "مرحبـــا", "السعر", "ok", "OK", "a", "24", "!", ""];
+    let merged = 0;
+    for (let round = 0; round < 300; round++) {
+      const groups = Array.from({ length: random(40) }, () => ({
+        text: Array.from({ length: random(7) }, () => words[random(words.length)]).join(" "),
+        count: 1 + random(4)
+      }));
+      const expected = compareEveryPair(groups);
+      merged += groups.length - expected.length;
+      expect(cluster(groups)).toEqual(expected);
+    }
+    expect(merged).toBeGreaterThan(1000);
+  });
+
+  it("joins a pair that scores exactly the threshold", () => {
+    const groups = [{ text: "abcdef", count: 1 }, { text: "abcdefghijklmnopqrstuvwxyz0", count: 2 }];
+    expect(textSimilarity(groups[0].text, groups[1].text)).toBe(SIMILARITY_CLUSTER_THRESHOLD);
+    expect(cluster(groups)).toEqual([{ text: groups[1].text, count: 3, topCount: 2 }]);
   });
 });

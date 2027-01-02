@@ -39,21 +39,27 @@ export function charTrigramCounts(text: string): Map<string, number> {
   return counts;
 }
 
-export function textSimilarity(a: string, b: string): number {
-  const gramsA = charTrigramCounts(a);
-  const gramsB = charTrigramCounts(b);
-  if (!gramsA.size || !gramsB.size) return 0;
+export type TextVector = { grams: Map<string, number>; magnitude: number };
 
+/** Build once per text when comparing it with many others; building it is the expensive part of a comparison. */
+export function textVector(text: string): TextVector {
+  const grams = charTrigramCounts(text);
+  let sumOfSquares = 0;
+  for (const count of grams.values()) sumOfSquares += count * count;
+  return { grams, magnitude: Math.sqrt(sumOfSquares) };
+}
+
+export function vectorSimilarity(a: TextVector, b: TextVector): number {
   let dotProduct = 0;
-  for (const [gram, countA] of gramsA) {
-    const countB = gramsB.get(gram);
+  for (const [gram, countA] of a.grams) {
+    const countB = b.grams.get(gram);
     if (countB) dotProduct += countA * countB;
   }
-  if (!dotProduct) return 0;
+  return dotProduct ? dotProduct / (a.magnitude * b.magnitude) : 0;
+}
 
-  const magnitudeA = Math.sqrt(Array.from(gramsA.values()).reduce((sum, count) => sum + count * count, 0));
-  const magnitudeB = Math.sqrt(Array.from(gramsB.values()).reduce((sum, count) => sum + count * count, 0));
-  return dotProduct / (magnitudeA * magnitudeB);
+export function textSimilarity(a: string, b: string): number {
+  return vectorSimilarity(textVector(a), textVector(b));
 }
 
 // Picked and validated against representative near-duplicate/unrelated
@@ -66,3 +72,39 @@ export function textSimilarity(a: string, b: string): number {
 // swap out most of the vocabulary (e.g. a greeting using entirely different
 // words scored only ~0.17 and will not cluster).
 export const SIMILARITY_CLUSTER_THRESHOLD = 0.4;
+
+export type TextCluster = { text: string; vector: TextVector; count: number; topCount: number };
+
+/**
+ * Puts each group in the first cluster whose representative text is similar enough, or in a new one.
+ * A cluster's representative is its highest-count member (ties keep whichever was seen first), tracked
+ * separately from the running total so a later, smaller group can never overwrite a bigger one.
+ */
+export function clusterSimilarTexts(groups: Iterable<{ text: string; count: number }>): TextCluster[] {
+  const clusters: TextCluster[] = [];
+  // Trigram -> cluster number -> its count there, so a group only meets the clusters it shares trigrams with.
+  const index = new Map<string, Map<number, number>>();
+  for (const { text, count } of groups) {
+    const vector = textVector(text);
+    const dotProducts = new Float64Array(clusters.length);
+    for (const [gram, gramCount] of vector.grams) {
+      index.get(gram)?.forEach((clusterCount, at) => { dotProducts[at] += gramCount * clusterCount; });
+    }
+    let at = clusters.findIndex((cluster, i) => dotProducts[i] / (cluster.vector.magnitude * vector.magnitude) >= SIMILARITY_CLUSTER_THRESHOLD);
+    if (at < 0) {
+      at = clusters.push({ text, vector, count, topCount: count }) - 1;
+    } else {
+      const cluster = clusters[at];
+      cluster.count += count;
+      if (count <= cluster.topCount) continue;
+      for (const gram of cluster.vector.grams.keys()) index.get(gram)?.delete(at);
+      Object.assign(cluster, { text, vector, topCount: count });
+    }
+    for (const [gram, gramCount] of vector.grams) {
+      const inClusters = index.get(gram);
+      if (inClusters) inClusters.set(at, gramCount);
+      else index.set(gram, new Map([[at, gramCount]]));
+    }
+  }
+  return clusters;
+}
