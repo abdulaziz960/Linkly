@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:io' show IOException;
 
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'excel.dart';
 import 'inbox_screen.dart' show Outlined, Pill;
 import 'inbox_store.dart';
 import 'menu.dart';
@@ -46,7 +48,7 @@ enum FieldKind { text, phone, email, number, lines, choice, multi, toggle, time,
 
 /// One field of a form. What it shows and what it sends may differ from what the row holds.
 class RecordField {
-  const RecordField(this.key, this.label, {this.kind = FieldKind.text, this.options = const {}, this.loadOptions, this.required = false, this.initial, this.hint, this.read, this.write, this.when});
+  const RecordField(this.key, this.label, {this.kind = FieldKind.text, this.options = const {}, this.loadOptions, this.required = false, this.initial, this.hint, this.read, this.write, this.when, this.side = 1280});
 
   final String key;
   final String label;
@@ -63,6 +65,9 @@ class RecordField {
 
   /// Shown only while the other values say so; the value is sent either way.
   final bool Function(Map<String, Object?> values)? when;
+
+  /// The longest side of a picture, in pixels.
+  final double side;
 }
 
 class RecordAction {
@@ -93,6 +98,10 @@ class RecordSpec {
     this.keep = const [],
     this.canAdd = true,
     this.add,
+    this.edit,
+    this.picture,
+    this.filters = const {},
+    this.export = const {},
     this.tools,
     this.addLabel = 'إضافة',
     this.canEdit,
@@ -116,6 +125,18 @@ class RecordSpec {
 
   /// Replaces the plain form, for a thing that is made another way. True when something was made.
   final Future<bool> Function(BuildContext context, InboxStore inbox)? add;
+
+  /// The same for changing one.
+  final Future<bool> Function(BuildContext context, InboxStore inbox, Record row)? edit;
+
+  /// The address of a small picture beside the row.
+  final String Function(Record row)? picture;
+
+  /// What the list can be narrowed by, and what a row has of it.
+  final Map<String, List<String> Function(Record row)> filters;
+
+  /// The columns of the Excel file; none means the list is not exported.
+  final Map<String, String Function(Record row)> export;
 
   /// What the page offers besides its rows.
   final List<RecordAction> Function(InboxStore inbox)? tools;
@@ -142,6 +163,7 @@ class _RecordPageState extends State<RecordPage> {
   List<Record>? _rows;
   String? _error;
   final _busy = <String>{};
+  final _chosen = <String, String>{};
 
   RecordSpec get _spec => widget.spec;
   Api get _api => widget.inbox.api;
@@ -173,8 +195,16 @@ class _RecordPageState extends State<RecordPage> {
   }
 
   Future<void> _edit([Record? row]) async {
-    if (row == null && _spec.add != null) {
-      if (await _spec.add!(context, widget.inbox) && mounted) await _load();
+    if (row == null ? _spec.add != null : _spec.edit != null) {
+      // Such a form may read something first: a second tap must not open it twice.
+      if (!_busy.add('form')) return;
+      try {
+        if (await (row == null ? _spec.add!(context, widget.inbox) : _spec.edit!(context, widget.inbox, row)) && mounted) await _load();
+      } on ApiException catch (error) {
+        if (mounted) showMessage(context, error.message);
+      } finally {
+        _busy.remove('form');
+      }
       return;
     }
     final saved = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => RecordForm(fields: _spec.fields, api: _api, row: row, title: row == null ? _spec.addLabel : 'تعديل: ${_spec.title(row)}', save: (body) => _save(row, body))));
@@ -210,6 +240,27 @@ class _RecordPageState extends State<RecordPage> {
     }
   }
 
+  Future<void> _pickFilter(String name, List<Record> rows) async {
+    final counts = <String, int>{};
+    for (final row in rows) {
+      for (final value in _spec.filters[name]!(row).toSet()) {
+        counts[value] = (counts[value] ?? 0) + 1;
+      }
+    }
+    final names = counts.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+    final picked = await pickOne(context, name, {'': 'الكل (${rows.length})', for (final value in names) value: '$value (${counts[value]})'}, _chosen[name] ?? '');
+    if (picked != null && mounted) setState(() => _chosen[name] = picked);
+  }
+
+  Future<void> _export(List<Record> rows) async {
+    final columns = _spec.export;
+    try {
+      if (!await openExcel(widget.section.label, [columns.keys.toList(), for (final row in rows) [for (final value in columns.values) value(row)]]) && mounted) showMessage(context, 'لا يوجد في الجهاز تطبيق يفتح ملفات Excel.');
+    } on IOException {
+      if (mounted) showMessage(context, 'تعذر حفظ الملف في الجهاز.');
+    }
+  }
+
   static String _idOf(Record row) => textOf(row['id'] ?? row['code'] ?? row['name']);
 
   @override
@@ -217,7 +268,7 @@ class _RecordPageState extends State<RecordPage> {
     final rows = _rows;
     final tools = _spec.tools?.call(widget.inbox) ?? const <RecordAction>[];
     final query = searchable(_search.text.trim());
-    final shown = rows?.where((row) => query.isEmpty || searchable('${_spec.title(row)} ${_spec.subtitle?.call(row) ?? ''} ${_details(row).map((item) => item.$2).join(' ')}').contains(query)).toList();
+    final shown = rows?.where((row) => _chosen.entries.every((entry) => entry.value.isEmpty || _spec.filters[entry.key]!(row).contains(entry.value)) && (query.isEmpty || searchable('${_spec.title(row)} ${_spec.subtitle?.call(row) ?? ''} ${_details(row).map((item) => item.$2).join(' ')}').contains(query))).toList();
     return SectionFrame(
       section: widget.section,
       inbox: widget.inbox,
@@ -225,9 +276,30 @@ class _RecordPageState extends State<RecordPage> {
       action: _spec.canAdd && (_spec.fields.isNotEmpty || _spec.add != null) ? (_spec.addLabel, _edit) : null,
       header: rows == null || rows.isEmpty
           ? null
-          : SearchField(controller: _search, hint: 'ابحث في ${widget.section.label}', onChanged: () => setState(() {})),
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              SearchField(controller: _search, hint: 'ابحث في ${widget.section.label}', onChanged: () => setState(() {})),
+              if (_spec.filters.isNotEmpty)
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  for (final name in _spec.filters.keys)
+                    InputChip(
+                      label: Text('$name: ${(_chosen[name] ?? '').isEmpty ? 'الكل' : _chosen[name]}'),
+                      selected: (_chosen[name] ?? '').isNotEmpty,
+                      showCheckmark: false,
+                      onPressed: () => _pickFilter(name, rows),
+                      onDeleted: (_chosen[name] ?? '').isEmpty ? null : () => setState(() => _chosen.remove(name)),
+                      deleteButtonTooltipMessage: 'إلغاء التصفية',
+                    ),
+                ]),
+            ]),
       children: [
-        if (tools.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: ActionRow([for (final tool in tools) (tool.label, tool.icon, _busy.contains('') ? null : () => _run(const {}, tool))])),
+        if (tools.isNotEmpty || (_spec.export.isNotEmpty && shown != null && shown.isNotEmpty))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: ActionRow([
+              for (final tool in tools) (tool.label, tool.icon, _busy.contains('') ? null : () => _run(const {}, tool)),
+              if (_spec.export.isNotEmpty && shown != null && shown.isNotEmpty) ('تصدير Excel (${shown.length})', Icons.table_view_outlined, () => _export(shown)),
+            ]),
+          ),
         if (_error != null) Problem(text: _error!, onRetry: _load),
         if (rows == null && _error == null) const Loading(),
         if (rows != null && rows.isEmpty) Empty(_spec.empty),
@@ -243,7 +315,8 @@ class _RecordPageState extends State<RecordPage> {
     final pills = _spec.pills?.call(row, widget.inbox) ?? const <Widget>[];
     final subtitle = _spec.subtitle?.call(row) ?? '';
     final busy = _busy.contains(_idOf(row));
-    final canEdit = _spec.fields.isNotEmpty && (_spec.canEdit?.call(row, widget.inbox.user) ?? true);
+    final picture = _spec.picture?.call(row) ?? '';
+    final canEdit = (_spec.fields.isNotEmpty || _spec.edit != null) && (_spec.canEdit?.call(row, widget.inbox.user) ?? true);
     final mayChat = widget.inbox.user.views.contains('inbox');
     final actions = [for (final action in _spec.actions?.call(row, _data) ?? const <RecordAction>[]) if (mayChat || !action.opensInbox) action];
     final chat = actions.where((action) => action.opensInbox).firstOrNull;
@@ -260,6 +333,7 @@ class _RecordPageState extends State<RecordPage> {
     return Panel(
       onTap: canEdit && !busy ? () => _edit(row) : null,
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (picture.isNotEmpty) Padding(padding: const EdgeInsetsDirectional.only(end: 12), child: _Photo(picture, size: 56)),
         Expanded(child: body),
         if (chat != null) IconButton(tooltip: chat.label, color: Brand.actionText, icon: Icon(chat.icon), onPressed: busy ? null : () => _run(row, chat)),
         // Editing alone needs no menu: the whole card opens it.
@@ -287,6 +361,32 @@ class _RecordPageState extends State<RecordPage> {
       ]),
     );
   }
+}
+
+/// A picture chosen on the phone or one already on a server.
+class _Photo extends StatelessWidget {
+  const _Photo(this.address, {required this.size, this.label});
+
+  final String address;
+  final double size;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: address.startsWith('data:')
+            ? Image.memory(UriData.parse(address).contentAsBytes(), width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, semanticLabel: label)
+            : Image.network(
+                address,
+                width: size,
+                height: size,
+                cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+                fit: BoxFit.cover,
+                semanticLabel: label,
+                excludeFromSemantics: label == null,
+                errorBuilder: (_, _, _) => Container(width: size, height: size, color: Brand.soft, child: const Icon(Icons.image_not_supported_outlined, color: Brand.muted)),
+              ),
+      );
 }
 
 /// Opens a form and says what was saved. True when something was.
@@ -390,7 +490,7 @@ class _RecordFormState extends State<RecordForm> {
 
   Future<void> _pickImage(RecordField field) async {
     try {
-      final picture = await pickPicture(side: 1280);
+      final picture = await pickPicture(side: field.side);
       if (picture != null && mounted) _set(field, picture);
     } on PlatformException {
       if (mounted) showMessage(context, 'تعذر فتح الصور.');
@@ -472,7 +572,7 @@ class _RecordFormState extends State<RecordForm> {
       case FieldKind.image:
         final picture = textOf(value);
         return _group(field, [
-          if (picture.startsWith('data:')) ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(UriData.parse(picture).contentAsBytes(), width: 96, height: 96, fit: BoxFit.cover, gaplessPlayback: true, semanticLabel: field.label)),
+          if (picture.startsWith('data:') || picture.startsWith('http')) _Photo(picture, size: 96, label: field.label),
           OutlinedButton.icon(onPressed: () => _pickImage(field), icon: const Icon(Icons.photo_outlined, size: 20), label: Text(picture.isEmpty ? 'اختيار صورة' : 'تغيير الصورة')),
           if (picture.isNotEmpty) TextButton(onPressed: () => _set(field, ''), child: const Text('إزالة')),
         ]);
@@ -533,22 +633,60 @@ Future<bool> confirm(BuildContext context, String question, String action) async
     ) ??
     false;
 
-/// One of a few, from a sheet; null when it was closed.
-Future<String?> pickOne(BuildContext context, String title, Map<String, String> options, String current) => showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
+/// One of a list, from a sheet; null when it was closed. A long list can be searched.
+Future<String?> pickOne(BuildContext context, String title, Map<String, String> options, String current) =>
+    showModalBottomSheet<String>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _Picker(title, options, current));
+
+class _Picker extends StatefulWidget {
+  const _Picker(this.title, this.options, this.current);
+
+  final String title;
+  final Map<String, String> options;
+  final String current;
+
+  @override
+  State<_Picker> createState() => _PickerState();
+}
+
+class _PickerState extends State<_Picker> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = searchable(_search.text.trim());
+    final shown = [for (final entry in widget.options.entries) if (query.isEmpty || searchable(entry.value).contains(query)) entry];
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: keyboard),
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .7),
-          child: ListView(shrinkWrap: true, children: [
-            Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Semantics(header: true, child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
-            for (final MapEntry(key: value, value: label) in options.entries)
-              ListTile(title: Text(label), selected: value == current, trailing: value == current ? const Icon(Icons.check) : null, onTap: () => Navigator.pop(context, value)),
+          constraints: BoxConstraints(maxHeight: (MediaQuery.sizeOf(context).height - keyboard) * .7),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Semantics(header: true, child: Text(widget.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
+            if (widget.options.length > 12) Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: SearchField(controller: _search, hint: 'ابحث', onChanged: () => setState(() {}))),
+            if (shown.isEmpty) const Empty('لا توجد نتائج مطابقة'),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: shown.length,
+                itemBuilder: (context, index) {
+                  final MapEntry(key: value, value: label) = shown[index];
+                  return ListTile(title: Text(label), selected: value == widget.current, trailing: value == widget.current ? const Icon(Icons.check) : null, onTap: () => Navigator.pop(context, value));
+                },
+              ),
+            ),
           ]),
         ),
       ),
     );
+  }
+}
 
 /// The frame every page outside the conversations shares: the dashboard's bar with the menu, a title and one action.
 class SectionFrame extends StatelessWidget {

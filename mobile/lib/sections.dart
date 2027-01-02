@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'campaigns.dart';
+import 'customers.dart';
 import 'inbox_screen.dart' show ConversationCard;
 import 'inbox_store.dart';
 import 'menu.dart';
 import 'models.dart';
+import 'products.dart';
 import 'records.dart';
 import 'store_day.dart';
 import 'theme.dart';
@@ -61,13 +63,6 @@ Object? _onOff(Object? value) => value == true || value == 1;
 
 Future<void> _change(InboxStore inbox, String path, Map<String, Object?> body) => inbox.api.data('PATCH', path, body);
 
-/// Opens the customer's conversation, which the server creates when there is none.
-Future<void> _openCustomer(InboxStore inbox, String customerId) async {
-  final id = inbox.byId(customerId)?.id ?? textOf((await inbox.api.data('POST', '/api/conversations', {'customerId': customerId}) as Map)['id']);
-  if (inbox.byId(id) == null) await inbox.refreshAfterChange();
-  openConversation(inbox, id);
-}
-
 /// Someone else takes over what is still open. Their messages stay; they can no longer sign in.
 Future<void> _removeEmployee(BuildContext context, InboxStore inbox, Record row) => openForm(
       context,
@@ -117,20 +112,7 @@ final recordSpecs = <String, RecordSpec>{
       RecordField('team', 'الفريق', kind: FieldKind.choice, loadOptions: _teams),
     ],
   ),
-  'contacts': RecordSpec(
-    path: '/api/customers',
-    addLabel: 'إضافة عميل',
-    title: (row) => textOf(row['name']),
-    subtitle: (row) => textOf(row['phone']),
-    pills: (row, _) => [for (final channel in listOf(row['channels'])) plainPill(channelNames[channel] ?? channel), for (final tag in listOf(row['tags'])) goodPill(tag)],
-    // The server accepts a Saudi mobile number only, which customers of the other channels do not have.
-    canEdit: (row, _) => listOf(row['channels']).contains('whatsapp'),
-    fields: const [
-      RecordField('name', 'اسم العميل', required: true),
-      RecordField('phone', 'رقم الجوال', kind: FieldKind.phone, required: true, hint: 'مثال: 05XXXXXXXX'),
-    ],
-    actions: (row, _) => [RecordAction('فتح المحادثة', Icons.chat_outlined, (_, inbox) => _openCustomer(inbox, textOf(row['id'])), opensInbox: true)],
-  ),
+  'contacts': contactsSpec,
   'tags': RecordSpec(
     path: '/api/tags',
     addLabel: 'إضافة وسم',
@@ -357,29 +339,6 @@ final recordSpecs = <String, RecordSpec>{
   ),
 };
 
-final _products = RecordSpec(
-  path: '/api/catalog/products',
-  addLabel: 'إضافة منتج',
-  empty: 'لا توجد منتجات بعد',
-  title: (row) => textOf(row['name']),
-  subtitle: (row) => textOf(row['description']),
-  pills: (row, _) => [row['active'] == true ? goodPill('معروض') : badPill('مخفي')],
-  details: (row, _) => [('السعر', '${textOf(row['price'])} ${_currency(row)}'), ('التصنيف', textOf(row['category'])), ('المخزون', row['stock'] == -1 ? 'غير محدود' : textOf(row['stock']))],
-  // A product that comes from a store or a file is changed there; the next sync would undo a change made here.
-  canEdit: (row, _) => row['source'] == 'manual',
-  keep: const ['externalId', 'currency', 'imageUrl', 'productUrl', 'sku', 'active'],
-  fields: [
-    const RecordField('name', 'اسم المنتج', required: true),
-    const RecordField('price', 'السعر', kind: FieldKind.number, required: true),
-    const RecordField('category', 'التصنيف'),
-    RecordField('stock', 'المخزون', kind: FieldKind.number, hint: 'اتركه فارغًا إذا كان غير محدود', read: (value) => value == -1 ? '' : value),
-    const RecordField('description', 'الوصف', kind: FieldKind.lines),
-  ],
-  actions: (row, _) => [
-    RecordAction(row['active'] == true ? 'إخفاء' : 'عرض', row['active'] == true ? Icons.visibility_off_outlined : Icons.visibility_outlined, (_, inbox) => _change(inbox, '/api/catalog/products/${row['id']}', {'onlyActive': true, 'active': row['active'] != true})),
-  ],
-);
-
 final _orders = RecordSpec(
   path: '/api/catalog/orders',
   canAdd: false,
@@ -416,7 +375,7 @@ class _CatalogPageState extends State<CatalogPage> {
 
   @override
   Widget build(BuildContext context) => Column(children: [
-        Expanded(child: RecordPage(key: ValueKey(_showOrders), section: widget.section, spec: _showOrders ? _orders : _products, inbox: widget.inbox)),
+        Expanded(child: RecordPage(key: ValueKey(_showOrders), section: widget.section, spec: _showOrders ? _orders : productsSpec, inbox: widget.inbox)),
         NavigationBar(
           selectedIndex: _showOrders ? 1 : 0,
           onDestinationSelected: (index) => setState(() => _showOrders = index == 1),
