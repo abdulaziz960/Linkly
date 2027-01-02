@@ -4,6 +4,7 @@ import LandingNav from "./LandingNav";
 import PricingByActivity from "./PricingByActivity";
 import { shownPlanName } from "../lib/pricing-display";
 import { getPricingDisplay } from "../lib/pricing-display-store";
+import ExtrasPrices from "./ExtrasPrices";
 import PricingNotes from "./PricingNotes";
 import MetaSetupOffer from "./MetaSetupOffer";
 import SiteFooter from "./SiteFooter";
@@ -136,6 +137,7 @@ export default async function PricingPage({ lang }: { lang: Lang }) {
             <p>{text.intro}</p>
           </div>
           <PricingByActivity plans={dbPlans} lang={lang} />
+          <ExtrasPrices lang={lang} />
           <PricingNotes lang={lang} />
           <MetaSetupOffer lang={lang} />
         </section>

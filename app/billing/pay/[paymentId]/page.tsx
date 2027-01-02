@@ -8,9 +8,9 @@ import { expectedHalalas } from "../../../../lib/subscriptions";
 import { isQuotePaymentId, PAYMENT_STATUS } from "../../../../lib/payment-status";
 import { getQuoteByPaymentId } from "../../../../lib/quotes/store";
 import { quotePayPath } from "../../../../lib/quotes/model";
-import { cyclePriceFor, isBillingCycle, isSamePlanRenewalTooEarly, priceForCycle, type BillingCycle } from "../../../../lib/billing-pricing";
+import { isBillingCycle, isSamePlanRenewalTooEarly, type BillingCycle } from "../../../../lib/billing-pricing";
 import { chargeHalalas, isTaxCustomerTenant } from "../../../../lib/charge-amount";
-import { extraProjectsCharge } from "../../../../lib/workspaces/addons";
+import { extraUsersCharge, getExtraUsers, subscriptionPrice } from "../../../../lib/extra-users";
 import { extraStorageCharge } from "../../../../lib/storage-addon";
 import { isAutoRenewEnabled, paymentStatementDescriptor } from "../../../../lib/moyasar";
 import { getMoyasarPublishableKey } from "../../../../lib/moyasar-publishable";
@@ -84,11 +84,15 @@ export default async function BillingPayPage({ params }: { params: Promise<{ pay
   let renewal: { total: string; cycle: BillingCycle; includesVat: boolean } | undefined;
   if (renewalPlan) {
     const cycle: BillingCycle = isBillingCycle(payment.billingCycle) ? payment.billingCycle : "شهري";
-    const net = (subscription ? cyclePriceFor(subscription, renewalPlan, cycle) : priceForCycle(renewalPlan.monthlyPrice, cycle)) + await extraProjectsCharge(user.tenantId, cycle) + await extraStorageCharge(user.tenantId, cycle, renewalPlan.name);
+    const net = await subscriptionPrice(user.tenantId, subscription, renewalPlan, cycle);
     renewal = { total: formatNumber((await chargeHalalas(user.tenantId, net)) / 100), cycle, includesVat: await isTaxCustomerTenant(user.tenantId) };
   }
 
   const storageShare = isBillingCycle(payment.billingCycle) ? await extraStorageCharge(user.tenantId, payment.billingCycle, payment.planName) : 0;
+
+  // Invoices the platform team writes by hand name no plan and carry their own total.
+  const usersShare = payment.planName && isBillingCycle(payment.billingCycle) ? await extraUsersCharge(user.tenantId, payment.billingCycle) : 0;
+  const extraUserCount = usersShare > 0 ? (await getExtraUsers(user.tenantId)).count : 0;
 
   return (
     <main className="test-checkout">
@@ -108,6 +112,7 @@ export default async function BillingPayPage({ params }: { params: Promise<{ pay
           <p>{description} — {formatNumber(payment.amount)} ر.س <small>(قبل الضريبة)</small></p>
         )}
         {storageShare > 0 ? <p><small>يشمل السعر مساحة التخزين الإضافية: {formatNumber(storageShare)} ر.س</small></p> : null}
+        {usersShare > 0 ? <p><small>يشمل السعر المستخدمين الإضافيين ({formatNumber(extraUserCount)}): {formatNumber(usersShare)} ر.س</small></p> : null}
         <PayTaxSummary payment={payment} />
         <TaxProfileCard initial={await getTaxProfile(user.tenantId)} />
         <PayPromoBox

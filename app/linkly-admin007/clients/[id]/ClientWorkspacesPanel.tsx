@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isExtraPrice, MAX_EXTRA_PRICE_SAR } from "../../../../lib/extras-pricing";
 import { Button, Section } from "../../ds/primitives";
 import { useToast } from "../../ds/Toast";
 
@@ -21,6 +22,7 @@ export default function ClientWorkspacesPanel({ tenantId }: { tenantId: string }
   const [info, setInfo] = useState<Info | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [extra, setExtra] = useState("0");
+  const [price, setPrice] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -32,18 +34,22 @@ export default function ClientWorkspacesPanel({ tenantId }: { tenantId: string }
         setInfo(result.data);
         setEnabled(result.data.enabled);
         setExtra(String(result.data.extraProjects));
+        setPrice(String(result.data.unitPrice));
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [tenantId]);
 
+  const priceValue = price.trim() === "" ? Number.NaN : Number(price);
+
   async function save() {
+    if (!isExtraPrice(priceValue)) return toast("error", "تعذر الحفظ", `اكتب سعرًا بين 0 و${MAX_EXTRA_PRICE_SAR} ريال، بدون كسور.`);
     setSaving(true);
     try {
       const response = await fetch(`/api/admin/clients/${encodeURIComponent(tenantId)}/workspaces`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled, extraProjects: Number(extra) })
+        body: JSON.stringify({ enabled, extraProjects: Number(extra), unitPrice: priceValue })
       });
       const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string; data?: Info } | null;
       if (!response.ok || !result?.ok || !result.data) {
@@ -65,7 +71,7 @@ export default function ClientWorkspacesPanel({ tenantId }: { tenantId: string }
   return (
     <Section
       title="مساحات العمل"
-      description={`باقة العميل: ${info.plan}. تقدر تفعّلها لأي باقة. مساحة العمل الإضافية تُضاف إلى اشتراكه ${info.unitPrice} ريال شهريًا (قبل الضريبة).`}
+      description={`باقة العميل: ${info.plan}. تقدر تفعّلها لأي باقة. سعر المساحات الإضافية يدخل في فاتورته القادمة وكل تجديد بعدها.`}
       actions={<Button variant="primary" loading={saving} onClick={() => void save()}>حفظ</Button>}
     >
       <div className="ds-card ds-card-pad" style={{ display: "grid", gap: 16 }}>
@@ -80,11 +86,18 @@ export default function ClientWorkspacesPanel({ tenantId }: { tenantId: string }
           </label>
           <input id="ws-extra" className="ds-input" type="number" min={0} max={50} inputMode="numeric" value={extra} onChange={(event) => setExtra(event.target.value)} />
         </div>
+        <div className="ds-num-row">
+          <label className="ds-field" htmlFor="ws-price">
+            سعر المساحة الواحدة شهريًا (ريال)
+            <small>قبل الضريبة. لهذا العميل فقط.</small>
+          </label>
+          <input id="ws-price" className="ds-input" type="number" min={0} max={MAX_EXTRA_PRICE_SAR} inputMode="numeric" value={price} onChange={(event) => setPrice(event.target.value)} />
+        </div>
         {enabled && info.includedByPlan + extraNumber === 0 ? <p className="ds-fieldset-hint" role="status">اكتب عدد المساحات الإضافية، لأن باقة العميل لا تشمل أي مساحة إضافية.</p> : null}
         <dl className="ds-fieldset-hint" style={{ display: "grid", gap: 6, margin: 0 }}>
           <div>الحد الأعلى لمساحات العمل (مع مساحة العمل الأساسية): <b>{info.includedByPlan + extraNumber + 1}</b></div>
           <div>المستخدم الآن: <b>{info.projectsUsed}</b></div>
-          <div>يُضاف على الاشتراك: <b>{extraNumber * info.unitPrice} ريال</b> شهريًا (قبل الضريبة)، بنفس خصم الدورة السنوية.</div>
+          <div>يُضاف على الاشتراك: <b>{extraNumber * (isExtraPrice(priceValue) ? priceValue : 0)} ريال</b> شهريًا (قبل الضريبة)، بنفس خصم الدورة السنوية.</div>
         </dl>
       </div>
     </Section>

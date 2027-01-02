@@ -5,7 +5,6 @@ import type { SubscriptionRow } from "../types";
 import { formatNumber, RENEWAL_SOON_DAYS } from "../utils";
 import { Badge, Button, EmptyState, Segmented, StatCard } from "../ds/primitives";
 import ChargeDialog from "../clients/ChargeDialog";
-import { invoiceBreakdown } from "../clients/clients-data";
 import { callAdminApi, jsonInit } from "../content-api";
 import ClientAvatar from "../clients/ClientAvatar";
 import { useToast } from "../ds/Toast";
@@ -99,7 +98,7 @@ export default function AlertsView({ subscriptions, logoTenantIds = [], initialS
                           <Badge tone={alert.tier === "overdue" ? "danger" : "warning"}>{alert.label}</Badge>
                         </div>
                       </td>
-                      <td data-label="الفاتورة الشهرية"><strong>{formatNumber(invoiceBreakdown(subscription).total)} ر.س</strong></td>
+                      <td data-label="الفاتورة الشهرية"><strong>{formatNumber(subscription.amount)} ر.س</strong></td>
                       <td data-label="المتابعة">
                         <select
                           className="ds-select"

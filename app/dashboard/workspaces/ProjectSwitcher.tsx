@@ -17,13 +17,14 @@ function Mark({ color, label, size = 34 }: { color: string; label: string; size?
 
 /**
  * Takes the place of the "account" card in the sidebar. With the feature on it lists the account's projects ("all projects" or one);
- * for an account without it, it keeps the plain card and nothing else. At the plan's limit no "new workspace" entry shows.
+ * for an account without it, it keeps the plain card and nothing else. At the plan's limit the plus
+ * tells the owner to contact the Linkly team, who add workspaces.
  */
 export default function ProjectSwitcher({ planLabel, isEnglish }: { planLabel: string; isEnglish: boolean }) {
   const { state, selectScope, createProject } = useWorkspaces();
   const t = (ar: string, en: string) => (isEnglish ? en : ar);
   const [open, setOpen] = useState(false);
-  const [dialog, setDialog] = useState<"" | "create">("");
+  const [dialog, setDialog] = useState<"" | "create" | "limit">("");
   const [name, setName] = useState("");
   const [color, setColor] = useState(COLORS[1]);
   const [message, setMessage] = useState("");
@@ -97,10 +98,10 @@ export default function ProjectSwitcher({ planLabel, isEnglish }: { planLabel: s
               <Mark color={project.color} label={project.name.slice(0, 1)} size={26} /><span>{project.name}</span>{project.unread ? <em>{project.unread}</em> : null}
             </button>
           ))}
-          {state.ownsAccount && state.quota.used < state.quota.max ? (
+          {state.ownsAccount ? (
             <>
               <hr />
-              <button type="button" onClick={() => { setOpen(false); setDialog("create"); setMessage(""); }}>
+              <button type="button" onClick={() => { setOpen(false); setDialog(state.quota.used < state.quota.max ? "create" : "limit"); setMessage(""); }}>
                 <span className="ws-plus" aria-hidden="true">＋</span><span>{t("مساحة عمل جديدة", "New workspace")}</span>
                 <em>{state.quota.used}/{state.quota.max}</em>
               </button>
@@ -127,6 +128,18 @@ export default function ProjectSwitcher({ planLabel, isEnglish }: { planLabel: s
               <button className="btn secondary" type="button" onClick={() => setDialog("")}>{t("إلغاء", "Cancel")}</button>
             </div>
           </form>
+        </div>
+      ) : null}
+      {dialog === "limit" ? onPage(
+        <div className="ws-modal" role="dialog" aria-modal="true" aria-label={t("زيادة مساحات العمل", "Add more workspaces")} onClick={(event) => { if (event.target === event.currentTarget) setDialog(""); }}>
+          <div className="ws-modal-card">
+            <h2>{t("وصلت لحد مساحات العمل", "You reached your workspace limit")}</h2>
+            <p>{t(`عندك ${state.quota.used} من ${state.quota.max}. تواصل معنا ونضيف لك مساحات عمل، وسعرها يدخل في فاتورتك القادمة.`, `You have ${state.quota.used} of ${state.quota.max}. Contact us and we will add more; their price joins your next invoice.`)}</p>
+            <div className="ws-modal-actions">
+              <a className="btn primary" style={{ textDecoration: "none" }} href={state.contactUrl} target="_blank" rel="noopener noreferrer">{t("تواصل معنا", "Contact us")}</a>
+              <button className="btn secondary" type="button" onClick={() => setDialog("")}>{t("إلغاء", "Cancel")}</button>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

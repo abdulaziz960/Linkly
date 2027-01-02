@@ -93,6 +93,9 @@
   .three {
     grid-template-columns: repeat(3, 1fr);
   }
+  .two {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 .more a.button {
   min-height: 52px;

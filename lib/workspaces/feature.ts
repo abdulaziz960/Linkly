@@ -12,8 +12,11 @@ export const DEFAULT_ELIGIBLE_PLANS = ["باقة المؤسسات الصغيرة
 /** Extra projects a plan already includes (the account's original workspace is not counted). */
 export const INCLUDED_EXTRA_PROJECTS: Record<string, number> = { "باقة المؤسسات الكبيرة": 1 };
 
-/** Added to the account's subscription for every extra project bought beyond what the plan includes (SAR per month, before tax). */
-export const EXTRA_PROJECT_PRICE_SAR = 350;
+/**
+ * What an extra project beyond the plan cost (SAR per month, before tax) before the price was set per client. Accounts that bought
+ * then keep it until the platform team changes it; a new one starts from the usual price (lib/extras-price-store.ts).
+ */
+export const FIRST_PROJECT_PRICE_SAR = 350;
 
 function listFromEnv(name: string): string[] {
   return (process.env[name] ?? "").split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
@@ -51,6 +54,6 @@ export function projectQuota(plan: string, purchasedExtra: number): ProjectQuota
 }
 
 /** Monthly amount added to the subscription for the extra projects that were bought (the ones the plan includes are free). */
-export function extraProjectsMonthlyCharge(purchasedExtra: number): number {
-  return Math.max(0, Math.floor(purchasedExtra) || 0) * EXTRA_PROJECT_PRICE_SAR;
+export function extraProjectsMonthlyCharge(purchasedExtra: number, unitPrice: number): number {
+  return Math.max(0, Math.floor(purchasedExtra) || 0) * unitPrice;
 }

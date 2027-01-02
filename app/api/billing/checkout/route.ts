@@ -1,6 +1,5 @@
 import { chargeHalalas } from "../../../../lib/charge-amount";
-import { extraProjectsCharge } from "../../../../lib/workspaces/addons";
-import { extraStorageCharge } from "../../../../lib/storage-addon";
+import { getExtraUsers, subscriptionPrice } from "../../../../lib/extra-users";
 import { isProjectChild } from "../../../../lib/workspaces/store";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
@@ -11,7 +10,7 @@ import { buildPaymentMetadata, isMoyasarConfigured } from "../../../../lib/moyas
 import { PAYMENT_GATEWAY, PAYMENT_STATUS } from "../../../../lib/payment-status";
 import { computeProrationCredit } from "../../../../lib/subscriptions";
 import { planFeatures } from "../../../../lib/plan-features";
-import { isBillingCycle, isSellableBillingCycle, isSamePlanRenewalTooEarly, cyclePriceFor, RENEWAL_WINDOW_DAYS, type BillingCycle } from "../../../../lib/billing-pricing";
+import { isBillingCycle, isSellableBillingCycle, isSamePlanRenewalTooEarly, RENEWAL_WINDOW_DAYS, type BillingCycle } from "../../../../lib/billing-pricing";
 import { reservePromoCodeUsage, releasePromoCodeUsage, promoCodeErrorMessage, type PromoCodeErrorCode } from "../../../../lib/promo-codes";
 import { isSallaBilled } from "../../../../lib/salla-billing";
 import { isShopifyBilled, startShopifyCheckout } from "../../../../lib/shopify-billing";
@@ -59,15 +58,16 @@ export async function POST(request: NextRequest) {
   }
   const companyName = subscription?.companyName || user.name;
   // Multi-project accounts: every extra project bought (admin panel) is added to the subscription, with the same cycle discount.
-  // Rented extra storage is added too, at its monthly price times the months of the cycle.
+  // Rented extra storage is added too, at its monthly price times the months of the cycle, and so are users beyond the plan's limit.
   // The price agreed with this client replaces the plan's list price for the plan and cycle it was agreed for.
-  const listPrice = cyclePriceFor(subscription, plan, billingCycle) + await extraProjectsCharge(user.tenantId, billingCycle) + await extraStorageCharge(user.tenantId, billingCycle, plan.name);
+  const listPrice = await subscriptionPrice(user.tenantId, subscription, plan, billingCycle);
 
   if (subscription && subscription.plan !== plan.name) {
     const employeeCount = await prisma.employee.count({ where: { tenantId: user.tenantId, status: { not: "مُزال" } } });
-    if (employeeCount > plan.employeeLimit) {
+    const userLimit = plan.employeeLimit + (await getExtraUsers(user.tenantId)).count;
+    if (employeeCount > userLimit) {
       return NextResponse.json(
-        { error: `عدد الموظفين الحالي (${employeeCount}) أكبر من الحد المسموح في هذه الباقة (${plan.employeeLimit}). ألغِ بعض الموظفين قبل التبديل إليها.` },
+        { error: `عدد الموظفين الحالي (${employeeCount}) أكبر من الحد المسموح في هذه الباقة (${userLimit}). ألغِ بعض الموظفين قبل التبديل إليها.` },
         { status: 400 }
       );
     }

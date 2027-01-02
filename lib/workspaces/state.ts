@@ -3,6 +3,7 @@ import { resolveScope, type WorkspaceViewer } from "./service";
 import type { WorkspaceState } from "./types";
 import { projectQuota } from "./feature";
 import { getWorkspaceAddon } from "./addon-store";
+import { supportWhatsappUrl } from "../support-contact";
 
 export type { WorkspaceState, WorkspaceStateProject } from "./types";
 
@@ -34,6 +35,7 @@ export async function buildWorkspaceState(viewer: WorkspaceViewer): Promise<Work
     activeProjectId: active?.project.id ?? viewer.memberships[0].project.id,
     canViewAll: viewer.memberships.length > 1,
     quota: { used: viewer.group.projects.filter((project) => !project.archived).length, max: quota.maxProjects },
+    contactUrl: viewer.ownsAccount ? supportWhatsappUrl("السلام عليكم، أبغى أضيف مساحة عمل لحسابي على لنكلي.") : "",
     projects: visible.map((project) => ({ id: project.id, name: project.name, color: project.color, primary: project.primary, archived: project.archived, member: memberIds.has(project.id), unread: unread.get(project.id) ?? 0 }))
   };
 }

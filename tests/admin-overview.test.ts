@@ -28,9 +28,9 @@ describe("buildOverview", () => {
     expect(result.kpis.arr).toBe((349 + 100) * 12);
   });
 
-  it("charges seats above the plan limit into MRR", () => {
+  it("takes MRR from what the client pays, not from the number of its users", () => {
     const result = buildOverview({ ...base, subscriptions: [sub({ employeeCount: 5, employeeLimit: 3 })], payments: [] }, resolveRange("month", NOW));
-    expect(result.kpis.mrr).toBe(349 + 2 * 65);
+    expect(result.kpis.mrr).toBe(349);
   });
 
   it("compares the range with the previous period", () => {

@@ -16,6 +16,9 @@ export type SubscriptionRow = {
   customPricePlan?: string;
   createdAt: string;
   updatedAt: string;
+  /** Users added beyond the plan (admin panel) and the monthly price of each; absent on rows read without totals. */
+  extraUsers?: number;
+  extraUserPrice?: number;
   employeeCount: number;
   conversationCount: number;
   campaignBalance: number;

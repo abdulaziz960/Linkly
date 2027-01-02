@@ -161,10 +161,12 @@ describe("admin panel switch", () => {
 
     const put = (id: string, body: unknown) => route.PUT(request(`/api/admin/clients/${id}/workspaces`, "PUT", body), { params: Promise.resolve({ id }) });
     const ok = await (await put(supported.tenantId, { enabled: true, extraProjects: 3 })).json();
-    expect(ok.data).toMatchObject({ enabled: true, extraProjects: 3, includedByPlan: 1, maxProjects: 5, unitPrice: 350, monthlyAddition: 1050 });
+    expect(ok.data).toMatchObject({ enabled: true, extraProjects: 3, includedByPlan: 1, maxProjects: 5, unitPrice: 150, monthlyAddition: 450 });
     expect((await (await route.GET(request("/x"), { params: Promise.resolve({ id: supported.tenantId }) })).json()).data.extraProjects).toBe(3);
 
-    expect((await (await put(smaller.tenantId, { enabled: true, extraProjects: 2 })).json()).data).toMatchObject({ enabled: true, includedByPlan: 0, maxProjects: 3, monthlyAddition: 700 });
+    expect((await (await put(smaller.tenantId, { enabled: true, extraProjects: 2 })).json()).data).toMatchObject({ enabled: true, includedByPlan: 0, maxProjects: 3, monthlyAddition: 300 });
+    expect((await (await put(smaller.tenantId, { enabled: true, extraProjects: 2, unitPrice: 99 })).json()).data).toMatchObject({ unitPrice: 99, monthlyAddition: 198 });
+    for (const unitPrice of [-1, 1.5, "99", 10001]) expect((await put(smaller.tenantId, { enabled: true, extraProjects: 2, unitPrice })).status).toBe(400);
     expect((await put(supported.tenantId, { enabled: true, extraProjects: -1 })).status).toBe(400);
     expect((await put(supported.tenantId, { extraProjects: 1 })).status).toBe(400);
     expect((await put("tenant-missing", { enabled: true, extraProjects: 0 })).status).toBe(404);

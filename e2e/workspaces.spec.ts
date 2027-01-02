@@ -45,10 +45,12 @@ test("the owner creates a project, switches between projects and sees a combined
   await dialog.getByRole("button", { name: "إنشاء مساحة العمل" }).click();
   await expect(dialog).toBeHidden();
 
-  // At the plan's limit there is no entry to add another.
+  // At the plan's limit the plus tells the owner to contact the Linkly team.
   await switcher.click();
   await expect(page.getByRole("listbox", { name: "مساحات العمل" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /مساحة عمل جديدة/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /مساحة عمل جديدة/ }).click();
+  await expect(page.getByRole("dialog", { name: "زيادة مساحات العمل" }).getByRole("link", { name: "تواصل معنا" })).toHaveAttribute("href", /wa\.me/);
+  if (process.env.WORKSPACES_SHOTS_DIR) await page.screenshot({ path: `${process.env.WORKSPACES_SHOTS_DIR}/switcher-contact.png`, animations: "disabled" });
   await page.keyboard.press("Escape");
 
   // The combined view: every project's conversations, each labelled with its project.

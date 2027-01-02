@@ -144,7 +144,7 @@ describe("projects, quota and billing", () => {
     vi.stubEnv("WORKSPACES_FEATURE", "1");
     const store = await import("../lib/workspaces/store");
     const { setWorkspaceAddon } = await import("../lib/workspaces/addon-store");
-    const { projectQuota, extraProjectsMonthlyCharge, EXTRA_PROJECT_PRICE_SAR } = await import("../lib/workspaces/feature");
+    const { projectQuota, extraProjectsMonthlyCharge } = await import("../lib/workspaces/feature");
     const { extraProjectsCharge } = await import("../lib/workspaces/addons");
     const { priceForCycle } = await import("../lib/billing-pricing");
 
@@ -160,15 +160,22 @@ describe("projects, quota and billing", () => {
     // What the plan includes costs nothing extra.
     expect(await extraProjectsCharge(account.tenantId, "شهري")).toBe(0);
 
-    // 3 bought projects: 3 x 350 = 1050 on top of the plan price, with the cycle discount on a yearly payment.
+    // 3 bought projects at the usual price: 3 x 150 = 450 on top of the plan price, with the cycle discount on a yearly payment.
     await setWorkspaceAddon(account.tenantId, { enabled: true, extraProjects: 3 }, "admin");
-    expect(EXTRA_PROJECT_PRICE_SAR).toBe(350);
-    expect(extraProjectsMonthlyCharge(3)).toBe(1050);
-    expect(await extraProjectsCharge(account.tenantId, "شهري")).toBe(1050);
-    expect(await extraProjectsCharge(account.tenantId, "سنوي")).toBe(priceForCycle(1050, "سنوي"));
+    expect(extraProjectsMonthlyCharge(3, 150)).toBe(450);
+    expect(await extraProjectsCharge(account.tenantId, "شهري")).toBe(450);
+    expect(await extraProjectsCharge(account.tenantId, "سنوي")).toBe(priceForCycle(450, "سنوي"));
     // A project of the account is charged through the account, never on its own.
     const child = (await store.getGroupContext(account.tenantId))!.projects.find((project) => !project.primary)!;
-    expect(await extraProjectsCharge(child.tenantId, "شهري")).toBe(1050);
+    expect(await extraProjectsCharge(child.tenantId, "شهري")).toBe(450);
+    // The price can be changed for one client, and stays when only the count changes.
+    await setWorkspaceAddon(account.tenantId, { enabled: true, extraProjects: 2, unitPrice: 200 }, "admin");
+    await setWorkspaceAddon(account.tenantId, { enabled: true, extraProjects: 3 }, "admin");
+    expect(await extraProjectsCharge(account.tenantId, "شهري")).toBe(600);
+    // A client who bought before prices were set per client keeps the price they agreed to.
+    const { prisma } = await import("../lib/prisma");
+    await prisma.$executeRaw`UPDATE workspace_addons SET unit_price = NULL WHERE billing_tenant_id = ${account.tenantId}`;
+    expect(await extraProjectsCharge(account.tenantId, "شهري")).toBe(1050);
     await store.createProject({ ...base, name: "مشروع مشترى 1" });
     await store.createProject({ ...base, name: "مشروع مشترى 2" });
     await store.createProject({ ...base, name: "مشروع مشترى 3" });

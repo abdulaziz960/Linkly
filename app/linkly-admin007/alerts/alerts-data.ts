@@ -1,6 +1,5 @@
 import type { SubscriptionRow } from "../types";
 import { getRenewalAlert, type RenewalAlert } from "../utils";
-import { invoiceBreakdown } from "../clients/clients-data";
 
 export type Bucket = "all" | "overdue" | "1" | "3" | "7" | "14" | "30";
 export type FollowUp = "new" | "progress" | "contacted" | "closed";
@@ -48,7 +47,7 @@ export function bucketCounts(items: AlertItem[]): Record<Bucket, number> {
 
 /** Monthly invoice value sitting in the shown alerts. */
 export function exposure(items: AlertItem[]) {
-  return items.reduce((sum, item) => sum + invoiceBreakdown(item.subscription).total, 0);
+  return items.reduce((sum, item) => sum + item.subscription.amount, 0);
 }
 
 export function isFollowUp(value: unknown): value is FollowUp {

@@ -14,7 +14,9 @@ import { getScheduledPlan } from "../../lib/scheduled-plan";
 import SallaManagedNotice from "./SallaManagedNotice";
 import { getWorkspaceAddon } from "../../lib/workspaces/addon-store";
 import { billingTenantFor } from "../../lib/workspaces/store";
-import { EXTRA_PROJECT_PRICE_SAR, extraProjectsMonthlyCharge } from "../../lib/workspaces/feature";
+import { supportWhatsapp } from "../../lib/support-contact";
+import { getExtraUsers } from "../../lib/extra-users";
+import { extraProjectsMonthlyCharge } from "../../lib/workspaces/feature";
 
 export const dynamic = "force-dynamic";
 import BillingPageClient from "./BillingPageClient";
@@ -70,8 +72,10 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   }
   // Multi-project accounts: what the extra projects add to each payment (nothing for every other account).
   const extra = await getWorkspaceAddon(await billingTenantFor(user.tenantId));
-  const extraProjects = extra.extraProjects > 0 ? { count: extra.extraProjects, unitPrice: EXTRA_PROJECT_PRICE_SAR, monthly: extraProjectsMonthlyCharge(extra.extraProjects) } : null;
+  const extraProjects = extra.extraProjects > 0 ? { count: extra.extraProjects, unitPrice: extra.unitPrice, monthly: extraProjectsMonthlyCharge(extra.extraProjects, extra.unitPrice) } : null;
+  const addedUsers = await getExtraUsers(user.tenantId);
+  const extraUsers = addedUsers.count > 0 ? { ...addedUsers, monthly: addedUsers.count * addedUsers.unitPrice } : null;
   const storageAddon = await getStorageAddon(await billingTenantFor(user.tenantId)).catch(() => null);
   const extraStorage = storageAddon?.gb ? { gb: storageAddon.gb, monthly: storageAddon.monthlySar } : null;
-  return <BillingPageClient extraStorage={extraStorage} supportWhatsapp={(process.env.SUPPORT_WHATSAPP || "966505850118").replace(/\D/g, "")} extraProjects={extraProjects} plans={plans.filter((plan) => !planFeatures[plan.name]?.custom || plan.name === subscription?.plan)} subscription={subscription} expired={expired === "1"} isTestMode={!isMoyasarLiveMode()} branding={branding} shopifyPrices={shopifyPrices} shopifyResult={shopifyResult || ""} scheduledPlan={await getScheduledPlan(user.tenantId).catch(() => null)} activity={activity} display={display} />;
+  return <BillingPageClient extraStorage={extraStorage} supportWhatsapp={supportWhatsapp()} extraPrices={shopifyPrices ? null : { user: addedUsers.unitPrice, workspace: extra.unitPrice }} extraProjects={extraProjects} extraUsers={extraUsers} plans={plans.filter((plan) => !planFeatures[plan.name]?.custom || plan.name === subscription?.plan)} subscription={subscription} expired={expired === "1"} isTestMode={!isMoyasarLiveMode()} branding={branding} shopifyPrices={shopifyPrices} shopifyResult={shopifyResult || ""} scheduledPlan={await getScheduledPlan(user.tenantId).catch(() => null)} activity={activity} display={display} />;
 }

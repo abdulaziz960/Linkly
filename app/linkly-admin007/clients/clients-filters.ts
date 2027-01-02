@@ -1,5 +1,5 @@
 import type { SubscriptionRow } from "../types";
-import { EXTRA_USER_PRICE, parseTimestamp } from "../utils";
+import { parseTimestamp, userLimitOf } from "../utils";
 import { clientGroupLabel, type ClientGroupMap } from "../../../lib/client-groups";
 
 const DAY = 86_400_000;
@@ -22,7 +22,6 @@ export const NO_ADVANCED_FILTERS: AdvancedFilters = { plans: [], joinedFrom: "",
 export type DerivedClient = {
   renewalDays: number | null;
   usersPct: number;
-  extraUsers: number;
   joinedTs: number;
 };
 
@@ -36,8 +35,7 @@ export function deriveClient(subscription: SubscriptionRow, now: number): Derive
   }
   return {
     renewalDays,
-    usersPct: subscription.employeeLimit > 0 ? Math.round((subscription.employeeCount / subscription.employeeLimit) * 100) : 0,
-    extraUsers: Math.max(0, subscription.employeeCount - subscription.employeeLimit),
+    usersPct: userLimitOf(subscription) > 0 ? Math.round((subscription.employeeCount / userLimitOf(subscription)) * 100) : 0,
     joinedTs: parseTimestamp(subscription.createdAt)
   };
 }
@@ -77,12 +75,12 @@ function csvCell(value: string | number) {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-const CSV_HEADERS = ["العميل", "المالك", "البريد الإلكتروني", "حالة الاشتراك", "الباقة", "دورة الفوترة", "المبلغ", "عدد المستخدمين", "حد المستخدمين", "الفاتورة الشهرية", "المحادثات", "تاريخ التجديد", "تاريخ الانضمام", "التصنيف"];
+const CSV_HEADERS = ["العميل", "المالك", "البريد الإلكتروني", "حالة الاشتراك", "الباقة", "دورة الفوترة", "المبلغ", "عدد المستخدمين", "حد المستخدمين", "مستخدمون إضافيون", "المحادثات", "تاريخ التجديد", "تاريخ الانضمام", "التصنيف"];
 
 export function clientsToCsv(clients: SubscriptionRow[], groups: ClientGroupMap = {}): string {
   const rows = clients.map((client) => [
     client.companyName, client.ownerName, client.ownerEmail, client.status, client.plan, client.billingCycle, client.amount,
-    client.employeeCount, client.employeeLimit, client.amount + Math.max(0, client.employeeCount - client.employeeLimit) * EXTRA_USER_PRICE,
+    client.employeeCount, userLimitOf(client), client.extraUsers ?? 0,
     client.conversationCount, client.renewalAt || "", client.createdAt || "", clientGroupLabel(groups[client.tenantId])
   ]);
   // BOM so Excel opens the Arabic text as UTF-8.
