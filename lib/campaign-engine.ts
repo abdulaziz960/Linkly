@@ -1,4 +1,4 @@
-import { addPurchasedCredit, updateCredit } from "./message-credit";
+import { addPurchasedCredit, rearmLowBalanceAlerts, updateCredit } from "./message-credit";
 import { requiresCampaignLinkTracking } from "./campaign-validation";
 import { billingTenantFor } from "./workspaces/store";
 import ExcelJS from "exceljs";
@@ -152,6 +152,7 @@ async function recordTopUp(tenantId: string, messages: number) {
     })).count === 1,
     insert: async (next) => { await prisma.campaignBalance.create({ data: { tenantId, balance: next.balance, purchasedBalance: next.purchased, lastTopUpAmount: messages, updatedAt: new Date().toISOString() } }); }
   }, (previous) => addPurchasedCredit({ ...previous, messages }));
+  await rearmLowBalanceAlerts(prisma, tenantId);
 }
 
 /** Credits confirmed, paid balance - called from the Moyasar webhook once a payment succeeds. */

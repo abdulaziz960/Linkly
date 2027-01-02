@@ -63,3 +63,11 @@ export async function updateCredit(io: {
   }
   throw new Error("تعذر تحديث رصيد الرسائل، حاول مرة أخرى");
 }
+
+/**
+ * Every top-up starts a new round of low-balance alerts (lib/campaign-balance-alerts.ts), also one of the same size as the last.
+ * The sent alerts stay in the log; only their marker and fixed id are released.
+ */
+export async function rearmLowBalanceAlerts(db: Pick<Prisma.TransactionClient, "$executeRaw">, tenantId: string) {
+  await db.$executeRaw`UPDATE admin_logs SET id = id || ${`-until-${Date.now()}`}, message = replace(message, '[balance-alert-', '[past-balance-alert-') WHERE client_id = ${tenantId} AND message LIKE '[balance-alert-%'`;
+}

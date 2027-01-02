@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { teamLeadNames } from "./team-leads";
 import { ensureSchema } from "./database";
@@ -8,7 +9,7 @@ import { getTenantPlanName } from "./plan-access-server";
 import { getTenantGrants } from "./plan-grants";
 import { isEscalationAllowedForPlan } from "./plan-access";
 import { sinceDismissal, stillAwaitsReply } from "./needs-reply";
-import { answeredByAssistant, lastUnansweredMessage } from "./reply-status";
+import { AUTOMATIC_AUTHORS, answeredByAssistant, lastUnansweredMessage } from "./reply-status";
 import { conversationsWithActiveAi } from "./crm-ai";
 import { aiReplyNodeIds } from "./bot-engine";
 
@@ -20,7 +21,7 @@ const DEFAULT_ESCALATION_MINUTES = 30;
 // silently never surfaces.
 export const MIN_ESCALATION_MINUTES = 1;
 export const MAX_ESCALATION_MINUTES = 1440;
-/** Conversations read from the database at a time; every one with recent customer messages is checked. */
+/** Conversations read with their messages at a time; every candidate is checked. */
 const BATCH_SIZE = 200;
 /** Older messages never raise a new alert. Long enough to cover a weekend or a holiday outside work hours. */
 const LOOKBACK_DAYS = 7;
@@ -86,29 +87,55 @@ async function escalateConversation(conversation: { id: string; tenantId: string
 }
 
 /**
- * Escalates every conversation of one workspace whose customer's last message has waited `minutes` with no reply from
+ * The conversations that may be due, by workspace: the customer's last message has no reply from a person after it and
+ * was not alerted about or dismissed yet. It may return too many, never too few: escalateTenant applies the exact rules.
+ */
+async function escalationCandidates(windowStart: string, latest: string): Promise<Map<string, string[]>> {
+  const rows = await prisma.$queryRaw<Array<{ id: string; tenant_id: string }>>`
+    SELECT c.id, c.tenant_id FROM conversations c
+    WHERE c.status <> 'closed' AND c.channel <> 'email' AND EXISTS (
+      SELECT 1 FROM messages m
+      WHERE m.conversation_id = c.id AND m.direction = 'in' AND m.created_at >= ${windowStart} AND m.created_at <= ${latest}
+        AND c.escalated_for_message_id <> m.id AND c.escalated_for_message_id <> ('dismissed:' || m.id)
+        AND NOT EXISTS (
+          SELECT 1 FROM messages later
+          WHERE later.conversation_id = c.id AND later.created_at > m.created_at
+            AND (later.direction = 'in' OR (later.direction = 'out' AND later.delivery_status <> 'failed'
+              AND TRIM(later.author) NOT IN (${Prisma.join([...AUTOMATIC_AUTHORS])})))
+        )
+    )
+    ORDER BY c.tenant_id, c.id`;
+  const byTenant = new Map<string, string[]>();
+  for (const row of rows) {
+    const ids = byTenant.get(row.tenant_id);
+    if (ids) ids.push(row.id);
+    else byTenant.set(row.tenant_id, [row.id]);
+  }
+  return byTenant;
+}
+
+/**
+ * Escalates every candidate conversation of one workspace whose customer's last message has waited `minutes` with no reply from
  * a person on the team (the bot, automatic notices and failed sends are no reply). One the AI is in charge of is left
  * alone while it answers; once it hands over, ends, or fails to answer, the usual rule applies.
  */
-async function escalateTenant(tenantId: string, minutes: number, windowStart: string): Promise<number> {
+async function escalateTenant(tenantId: string, minutes: number, windowStart: string, ids: string[]): Promise<number> {
   const cutoff = new Date(Date.now() - minutes * 60000).toISOString();
   let escalated = 0;
-  let after = "";
   const aiThreads = await conversationsWithActiveAi(tenantId);
   const aiSteps = await aiReplyNodeIds(tenantId);
 
-  for (;;) {
+  for (let start = 0; start < ids.length; start += BATCH_SIZE) {
     const batch = await prisma.conversation.findMany({
       where: {
         tenantId,
-        id: { gt: after },
+        id: { in: ids.slice(start, start + BATCH_SIZE) },
         status: { not: "closed" },
         // Email is not a chat: a message there may legitimately wait for hours, so it never raises an SLA alert.
         channel: { not: "email" },
         messages: { some: { direction: "in", createdAt: { gte: windowStart, lte: cutoff } } }
       },
       orderBy: { id: "asc" },
-      take: BATCH_SIZE,
       include: {
         customer: true,
         // "note" rows (assignment and escalation lines) are neither the customer's messages nor replies.
@@ -144,10 +171,8 @@ async function escalateTenant(tenantId: string, minutes: number, windowStart: st
         console.error(`Escalation failed for conversation ${conversation.id}`, error);
       }
     }
-
-    if (batch.length < BATCH_SIZE) return escalated;
-    after = batch[batch.length - 1].id;
   }
+  return escalated;
 }
 
 /**
@@ -166,18 +191,12 @@ export async function escalateUnansweredConversations() {
   await ensureSchema();
 
   const windowStart = escalationWindowStart();
-  // Only workspaces with a recent customer message that could be overdue under the shortest threshold anyone can set.
+  // Overdue under the shortest threshold anyone can set; each workspace's own duration is applied below.
   const latest = new Date(Date.now() - MIN_ESCALATION_MINUTES * 60000).toISOString();
-
-  const tenantRows = await prisma.conversation.findMany({
-    distinct: ["tenantId"],
-    where: { status: { not: "closed" }, channel: { not: "email" }, messages: { some: { direction: "in", createdAt: { gte: windowStart, lte: latest } } } },
-    select: { tenantId: true }
-  });
 
   let escalated = 0;
 
-  for (const { tenantId } of tenantRows) {
+  for (const [tenantId, ids] of await escalationCandidates(windowStart, latest)) {
     // One workspace's failure never stops the others.
     try {
       // Plans without escalation (e.g. the single-user individuals plan) never raise SLA alerts.
@@ -194,7 +213,7 @@ export async function escalateUnansweredConversations() {
           ? preference.escalationMinutes
           : DEFAULT_ESCALATION_MINUTES);
 
-      escalated += await escalateTenant(tenantId, minutes, windowStart);
+      escalated += await escalateTenant(tenantId, minutes, windowStart, ids);
     } catch (error) {
       console.error(`Escalation failed for workspace ${tenantId}`, error);
     }

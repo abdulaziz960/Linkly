@@ -84,6 +84,21 @@ describe("automatic messages", () => {
     expect(await winbackReport("t-win", await insightOrders("t-win"))).toEqual({ sent: 1, returned: 1, revenue: 80 });
   });
 
+  it("skips only customers contacted within 60 days, by the same kind of message", async () => {
+    const { saveCareSettings, runCustomerCareFor } = await import("../lib/customer-care");
+    const { prisma } = await import("../lib/prisma");
+    await saveCareSettings("t-recent", { winback: { enabled: true } });
+    for (const [phone, kind, days] of [["966500000771", "winback", 59], ["966500000772", "winback", 61], ["966500000773", "quiet", 1]] as const) {
+      await order("t-recent", phone, daysAgo(90));
+      await prisma.$executeRaw`INSERT INTO customer_care_sends (tenant_id, kind, phone, ref, ok, created_at) VALUES ('t-recent', ${kind}, ${phone}, 'old', 1, ${daysAgo(days)})`;
+    }
+    sent.length = 0;
+    // Two runs at the same moment message each customer once.
+    const runs = await Promise.all([runCustomerCareFor("t-recent", NOW), runCustomerCareFor("t-recent", NOW)]);
+    expect(runs[0] + runs[1]).toBe(2);
+    expect(sent.map((item) => item.to).sort()).toEqual(["966500000772", "966500000773"]);
+  });
+
   it("holds a message nobody can receive yet, then sends it", async () => {
     const { saveCareSettings, runCustomerCareFor } = await import("../lib/customer-care");
     const { listDiscounts } = await import("../lib/catalog-discounts");
