@@ -92,6 +92,16 @@ export function applyLeadFilters(conversations: Conversation[], filters: LeadFil
   });
 }
 
+/** The first `limit` leads of a list, plus any later one in `keep` (being edited, dragged or just moved), in the same order. */
+export function shownLeads(leads: Conversation[], limit: number, keep: ReadonlySet<string>): Conversation[] {
+  return leads.filter((lead, index) => index < limit || keep.has(lead.id));
+}
+
+/** The first lead "show more" will add, or undefined when the whole list is shown. */
+export function firstHiddenId(leads: Conversation[], shown: Conversation[]): string | undefined {
+  return leads.find((lead, index) => shown[index]?.id !== lead.id)?.id;
+}
+
 export type FilterOptions = {
   channels: Array<{ value: string; count: number }>;
   sources: Array<{ value: string; count: number }>;

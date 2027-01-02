@@ -1,8 +1,9 @@
 "use client";
 
 import LeadFiltersBar from "../components/LeadFiltersBar";
-import { EMPTY_LEAD_FILTERS, applyLeadFilters, buildFilterOptions, type LeadFilters } from "../lead-filters";
+import { EMPTY_LEAD_FILTERS, applyLeadFilters, buildFilterOptions, firstHiddenId, shownLeads, type LeadFilters } from "../lead-filters";
 import { useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import type { DragEndEvent } from "@dnd-kit/core";
 import type { AutomationRule, Conversation, MessageTemplate, PipelineStage } from "../types";
@@ -35,6 +36,10 @@ type PipelineViewProps = {
   onOpenConversation: (id: string) => void;
   onRefreshData: () => Promise<void>;
 };
+
+/** How many leads a board column / the table shows at first, and how many each "show more" adds. */
+const COLUMN_STEP = 30;
+const TABLE_STEP = 60;
 
 type PipelineTab = "orders" | "external" | "internal" | "links" | "projects" | "visits" | "doctors" | "branches" | "patients" | "stats";
 
@@ -200,12 +205,23 @@ function CardBody({
   );
 }
 
-function DraggableCard(props: Parameters<typeof CardBody>[0]) {
+function DraggableCard({ onTouch, ...props }: Parameters<typeof CardBody>[0] & { onTouch: (id: string) => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: props.conversation.id });
   return (
-    <div ref={setNodeRef} {...attributes} {...listeners} className={`pipeline-card-drag ${isDragging ? "dragging" : ""}`}>
+    <div ref={setNodeRef} {...attributes} {...listeners} data-lead-id={props.conversation.id} onFocusCapture={() => onTouch(props.conversation.id)} className={`pipeline-card-drag ${isDragging ? "dragging" : ""}`}>
       <CardBody {...props} />
     </div>
+  );
+}
+
+function ShowMoreLeads({ step, remaining, nextId, t, onMore }: { step: number; remaining: number; nextId?: string; t: (ar: string, en: string) => string; onMore: () => void }) {
+  if (!nextId) return null;
+  return (
+    <button className="conversation-load-more" type="button" onClick={() => {
+      flushSync(onMore);
+      // The keyboard goes on from the first lead added; the button itself may be gone.
+      document.querySelector<HTMLElement>(`[data-lead-id="${CSS.escape(nextId)}"]`)?.focus({ preventScroll: true });
+    }}>{t(`عرض ${step} عميلًا إضافيًا (${remaining} متبقٍ)`, `Load ${step} more (${remaining} remaining)`)}</button>
   );
 }
 
@@ -543,6 +559,9 @@ function ExternalLeadsTab({ t, onShowInternal, onRefresh }: { t: (ar: string, en
 
 function InternalLeadsTable({
   conversations,
+  shown,
+  onMore,
+  onTouch,
   t,
   savingValueId,
   pickedIds,
@@ -552,7 +571,11 @@ function InternalLeadsTable({
   onSetDealValue,
   onOpenConversation
 }: {
+  /** Every lead that matches the filters: the count and "select all" work on these. */
   conversations: Conversation[];
+  shown: Conversation[];
+  onMore: () => void;
+  onTouch: (id: string) => void;
   t: (ar: string, en: string) => string;
   savingValueId: string | null;
   pickedIds: ReadonlySet<string>;
@@ -592,10 +615,10 @@ function InternalLeadsTable({
             </tr>
           </thead>
           <tbody>
-            {conversations.map((conversation) => {
+            {shown.map((conversation) => {
               const stage = (conversation.pipelineStage || "جديد") as PipelineStage;
               return (
-                <tr key={conversation.id} className={pickedIds.has(conversation.id) ? "picked" : undefined}>
+                <tr key={conversation.id} data-lead-id={conversation.id} tabIndex={-1} onFocusCapture={() => onTouch(conversation.id)} className={pickedIds.has(conversation.id) ? "picked" : undefined}>
                   <td data-label={t("العميل", "Lead")}>
                     <span className="lead-table-pick">
                       <label className="lead-pick">
@@ -637,6 +660,7 @@ function InternalLeadsTable({
           </tbody>
         </table>
       </div>
+      <ShowMoreLeads step={TABLE_STEP} remaining={conversations.length - shown.length} nextId={firstHiddenId(conversations, shown)} t={t} onMore={onMore} />
     </section>
   );
 }
@@ -665,6 +689,10 @@ export default function PipelineView({ conversations, automationRules, templates
   const [automationMenuId, setAutomationMenuId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Record<string, string>>({});
   const [filters, setFilters] = useState<LeadFilters>(EMPTY_LEAD_FILTERS);
+  // Extra leads asked for with "show more", by stage (or "table").
+  const [more, setMore] = useState<Record<string, number>>({});
+  // Leads being worked on (focused, dragged or moved) stay on the screen even when they fall past the limit.
+  const [touchedIds, setTouchedIds] = useState<ReadonlySet<string>>(new Set());
   const [pickedIds, setPickedIds] = useState<ReadonlySet<string>>(new Set());
   const [bulkStage, setBulkStage] = useState("");
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
@@ -691,8 +719,28 @@ export default function PipelineView({ conversations, automationRules, templates
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleConversations, localStages, stages]);
 
-  // Only what is on the screen counts as selected: a lead hidden by a filter is never moved unseen.
+  const shownColumns = new Map([...columns].map(([stage, items]) => [stage, shownLeads(items, COLUMN_STEP + (more[stage] ?? 0), touchedIds)]));
+  const shownRows = shownLeads(visibleConversations, TABLE_STEP + (more.table ?? 0), touchedIds);
+
+  // Only what matches the filters counts as selected: a lead hidden by a filter is never moved unseen.
+  // Those waiting behind "show more" do count, and the bar and the question say how many they are.
   const picked = visibleConversations.filter((conversation) => pickedIds.has(conversation.id));
+  const shownIds = new Set((layout === "table" ? shownRows : [...shownColumns.values()].flat()).map((conversation) => conversation.id));
+  const pickedUnseen = picked.filter((conversation) => !shownIds.has(conversation.id)).length;
+
+  function showMore(list: string, step: number) {
+    setMore((current) => ({ ...current, [list]: (current[list] ?? 0) + step }));
+  }
+
+  function touch(id: string) {
+    setTouchedIds((current) => (current.has(id) ? current : new Set(current).add(id)));
+  }
+
+  function changeFilters(next: LeadFilters) {
+    setFilters(next);
+    setMore({});
+    setTouchedIds(new Set());
+  }
 
   function togglePick(id: string) {
     setPickedIds((current) => {
@@ -724,10 +772,12 @@ export default function PipelineView({ conversations, automationRules, templates
       notify(t(`المحددون في مرحلة «${name}» أصلًا.`, `The selected leads are already in “${name}”.`));
       return;
     }
+    const unseen = ids.filter((id) => !shownIds.has(id)).length;
     const closing = stage === "فاز" || stage === "خسر";
     const question = t(`نقل ${ids.length} عميل إلى «${name}»؟`, `Move ${ids.length} lead(s) to “${name}”?`);
     const warning = closing ? t(" ستُغلق محادثاتهم، وقد تصلهم رسالة التقييم إذا كانت مفعّلة.", " Their conversations will be closed, and they may get the rating message if it is on.") : "";
-    if (!(await confirmDialog(question + warning))) return;
+    const hidden = unseen ? t(` منهم ${unseen} غير ظاهرين على الشاشة.`, ` ${unseen} of them are not shown on the screen.`) : "";
+    if (!(await confirmDialog(question + hidden + warning))) return;
 
     setBulkProgress({ done: 0, total: ids.length });
     setLocalStages((current) => ({ ...current, ...Object.fromEntries(ids.map((id) => [id, stage])) }));
@@ -758,6 +808,7 @@ export default function PipelineView({ conversations, automationRules, templates
   }
 
   async function moveConversation(id: string, stage: PipelineStage) {
+    touch(id);
     setLocalStages((current) => ({ ...current, [id]: stage }));
     const closing = stage === "فاز" || stage === "خسر";
     const response = await fetch(`/api/conversations/${id}`, {
@@ -894,10 +945,10 @@ export default function PipelineView({ conversations, automationRules, templates
             <button type="button" aria-pressed={layout === "table"} onClick={() => setLayout("table")}>{t("جدول", "Table")}</button>
           </div>
           <button type="button" className="btn" onClick={() => setManageOpen(true)}>{t("إدارة المراحل", "Manage stages")}</button>
-          <LeadFiltersBar stages={stages} filters={filters} options={filterOptions} total={conversations.length} shown={visibleConversations.length} onChange={setFilters} />
+          <LeadFiltersBar stages={stages} filters={filters} options={filterOptions} total={conversations.length} shown={visibleConversations.length} onChange={changeFilters} />
           {picked.length ? (
             <div className="bulk-bar lead-bulk-bar" role="group" aria-label={t("نقل العملاء المحددين", "Move the selected leads")}>
-              <span className="bulk-count" role="status">{bulkProgress ? t(`جارٍ النقل ${bulkProgress.done} من ${bulkProgress.total}`, `Moving ${bulkProgress.done} of ${bulkProgress.total}`) : t(`${picked.length} محدد`, `${picked.length} selected`)}</span>
+              <span className="bulk-count" role="status">{bulkProgress ? t(`جارٍ النقل ${bulkProgress.done} من ${bulkProgress.total}`, `Moving ${bulkProgress.done} of ${bulkProgress.total}`) : t(`${picked.length} محدد`, `${picked.length} selected`) + (pickedUnseen ? t(` (${pickedUnseen} غير ظاهرين)`, ` (${pickedUnseen} not shown)`) : "")}</span>
               <select value={bulkStage} disabled={Boolean(bulkProgress)} onChange={(event) => setBulkStage(event.target.value)} aria-label={t("نقل إلى مرحلة", "Move to stage")}>
                 <option value="">{t("اختر المرحلة…", "Choose a stage…")}</option>
                 {stages.map((stage) => <option key={stage} value={stage}>{label(stage, t)}</option>)}
@@ -909,6 +960,9 @@ export default function PipelineView({ conversations, automationRules, templates
           {layout === "table" ? (
             <InternalLeadsTable
               conversations={visibleConversations}
+              shown={shownRows}
+              onMore={() => showMore("table", TABLE_STEP)}
+              onTouch={touch}
               t={t}
               savingValueId={savingValueId}
               pickedIds={pickedIds}
@@ -919,15 +973,17 @@ export default function PipelineView({ conversations, automationRules, templates
               onOpenConversation={onOpenConversation}
             />
           ) : (
-      <DndContext sensors={sensors} onDragStart={(event) => setActiveId(String(event.active.id))} onDragEnd={handleDragEnd}>
+      <DndContext sensors={sensors} onDragStart={(event) => { setActiveId(String(event.active.id)); touch(String(event.active.id)); }} onDragEnd={handleDragEnd}>
         <div className="pipeline-board">
           {stages.map((stage) => {
             const items = columns.get(stage) || [];
+            const shown = shownColumns.get(stage) || [];
             return (
               <Column key={stage} stage={stage} t={t} count={items.length} allPicked={items.length > 0 && items.every((item) => pickedIds.has(item.id))} onPickAll={() => pickAll(items.map((item) => item.id))}>
-                {items.map((conversation) => (
+                {shown.map((conversation) => (
                   <DraggableCard
                     key={conversation.id}
+                    onTouch={touch}
                     conversation={conversation}
                     t={t}
                     savingDealValue={savingValueId === conversation.id}
@@ -947,6 +1003,7 @@ export default function PipelineView({ conversations, automationRules, templates
                     feedback={feedback[conversation.id]}
                   />
                 ))}
+                <ShowMoreLeads step={COLUMN_STEP} remaining={items.length - shown.length} nextId={firstHiddenId(items, shown)} t={t} onMore={() => showMore(stage, COLUMN_STEP)} />
               </Column>
             );
           })}

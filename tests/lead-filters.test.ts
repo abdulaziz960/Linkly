@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_LEAD_FILTERS, applyLeadFilters, buildFilterOptions, hasActiveFilters, projectOf, sourceOf, type LeadFilters } from "../app/dashboard/lead-filters";
+import { EMPTY_LEAD_FILTERS, applyLeadFilters, buildFilterOptions, firstHiddenId, hasActiveFilters, projectOf, shownLeads, sourceOf, type LeadFilters } from "../app/dashboard/lead-filters";
 import type { Conversation } from "../app/dashboard/types";
 
 const NOW = new Date("2026-10-14T12:00:00");
@@ -23,6 +23,16 @@ const leads: Conversation[] = [
 const filtered = (patch: Partial<LeadFilters>) => applyLeadFilters(leads, { ...EMPTY_LEAD_FILTERS, ...patch }, undefined, NOW).map((item) => item.id);
 
 describe("lead filters", () => {
+  it("shows the first leads of a long list, keeps the ones being worked on, and knows which comes next", () => {
+    const show = (limit: number, ...keep: string[]) => shownLeads(leads, limit, new Set(keep));
+    expect(show(2).map((item) => item.id)).toEqual(["1", "2"]);
+    expect(show(2, "1", "4").map((item) => item.id)).toEqual(["1", "2", "4"]);
+    expect(firstHiddenId(leads, show(2, "4"))).toBe("3");
+    expect(firstHiddenId(leads, show(4))).toBe("5");
+    expect(firstHiddenId(leads, show(2, "3", "4", "5"))).toBeUndefined();
+    expect(firstHiddenId(leads, show(30))).toBeUndefined();
+  });
+
   it("shows everything with no filter, and knows when one is active", () => {
     expect(filtered({})).toEqual(["1", "2", "3", "4", "5"]);
     expect(hasActiveFilters(EMPTY_LEAD_FILTERS)).toBe(false);
