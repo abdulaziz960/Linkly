@@ -3474,7 +3474,11 @@ export async function getTags(tenantId = "tenant-demo"): Promise<Tag[]> {
 
 export async function getTemplates(tenantId?: string): Promise<MessageTemplate[]> {
   await ensureSeeded();
-  const rows = await prisma.template.findMany({ where: tenantId ? { tenantId } : undefined });
+  const [rows, withMedia] = await Promise.all([
+    prisma.template.findMany({ where: { tenantId }, omit: { headerMediaDataUrl: true } }),
+    prisma.template.findMany({ where: { tenantId, headerMediaDataUrl: { not: "" } }, select: { id: true } })
+  ]);
+  const mediaIds = new Set(withMedia.map((template) => template.id));
 
   return rows.map((template) => ({
     name: template.name,
@@ -3489,10 +3493,10 @@ export async function getTemplates(tenantId?: string): Promise<MessageTemplate[]
     // Not the raw file (would bloat the templates list payload) - just
     // whether a reusable copy is saved, so the campaign form knows whether
     // an upload is required before this template can be used.
-    hasHeaderMediaSaved: Boolean(template.headerMediaDataUrl),
+    hasHeaderMediaSaved: mediaIds.has(template.id),
     // The saved copy's public address (the same one Meta fetches when a message is sent), so the editor and the
     // list can show the real image instead of a placeholder.
-    headerMediaUrl: template.headerMediaDataUrl && template.mediaToken ? `/api/whatsapp/template-media/${template.mediaToken}` : "",
+    headerMediaUrl: mediaIds.has(template.id) && template.mediaToken ? `/api/whatsapp/template-media/${template.mediaToken}` : "",
     footer: template.footer,
     buttonType: template.buttonType as MessageTemplate["buttonType"],
     buttonText: template.buttonText,
@@ -3619,7 +3623,12 @@ export async function getAutomationRules(tenantId = "tenant-demo"): Promise<Auto
 
 export async function getCampaigns(tenantId = "tenant-demo"): Promise<Campaign[]> {
   await ensureSeeded();
-  const rows = await prisma.campaign.findMany({ where: { tenantId } });
+  // The header image itself can be megabytes; the list only says whether there is one.
+  const [rows, withMedia] = await Promise.all([
+    prisma.campaign.findMany({ where: { tenantId }, omit: { headerMediaDataUrl: true } }),
+    prisma.campaign.findMany({ where: { tenantId, headerMediaDataUrl: { not: "" } }, select: { id: true } })
+  ]);
+  const mediaIds = new Set(withMedia.map((campaign) => campaign.id));
   const statsByCampaign = await loadCampaignStats(tenantId, rows);
 
   return rows.map((campaign) => {
@@ -3633,7 +3642,7 @@ export async function getCampaigns(tenantId = "tenant-demo"): Promise<Campaign[]
       progress: real ? `${real.stats.sendRate}%` : campaign.progress,
       status: campaign.status as Campaign["status"],
       updatedAt: campaign.updatedAt,
-      hasHeaderMedia: Boolean(campaign.headerMediaDataUrl),
+      hasHeaderMedia: mediaIds.has(campaign.id),
       recurrenceId: campaign.recurrenceId || undefined,
       stats: real?.stats,
       cost: real?.cost,

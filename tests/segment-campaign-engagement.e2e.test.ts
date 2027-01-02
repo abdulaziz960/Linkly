@@ -199,3 +199,32 @@ describe("Segment targeting by an exact click count", () => {
     expect(details.find((row) => row.phone === "966500000022")?.clickCount).toBe(3);
   });
 });
+
+describe("The segments list", () => {
+  it("counts every segment from one read, over all the conversations of a customer", async () => {
+    const shared = "tenant-segment-shared";
+    const { prisma } = await import("../lib/prisma");
+    const { resolveSegmentRecipients, shareReads } = await import("../lib/segments");
+    const now = new Date().toISOString();
+    const old = "2020-01-01T00:00:00.000Z";
+    await prisma.customer.createMany({ data: [
+      { id: "sh-1", name: "أ", phone: "0500000031", initial: "أ", tenantId: shared },
+      { id: "sh-2", name: "ب", phone: "+966 50 000 0032", initial: "ب", tenantId: shared, marketingOptOut: 1, marketingOptOutAt: now },
+      { id: "sh-3", name: "ج", phone: "966500000033", initial: "ج", tenantId: shared }
+    ] });
+    const conversation = (id: string, customerId: string, lastActivityAt: string) => ({ id, customerId, tenantId: shared, lastMessage: "", status: "closed", assignee: "", lastActivityAt });
+    await prisma.conversation.createMany({ data: [conversation("sh-1a", "sh-1", now), conversation("sh-1b", "sh-1", old), conversation("sh-2a", "sh-2", old)] });
+    await prisma.conversationTag.createMany({ data: [{ conversationId: "sh-1b", tagName: "مهم" }, { conversationId: "sh-2a", tagName: "آخر" }] });
+    await prisma.campaignRecipient.createMany({ data: ["966500000031", "966500000032"].map((phone) => ({ id: `sh-${phone}`, campaignId: "gone", tenantId: shared, phone, status: "تم الإرسال", sentAt: old, readAt: old, createdAt: old })) });
+
+    const base = { tagNames: [], inactiveDays: 0, sourceCampaignId: "", engagementBucket: "" as const, engagementDateFrom: "", engagementDateTo: "", engagementClickCount: 0 };
+    const segments = [base, { ...base, tagNames: ["مهم"] }, { ...base, inactiveDays: 30 }, { ...base, engagementBucket: "opened" as const }, { ...base, engagementBucket: "unsubscribed" as const }];
+    const customerReads = vi.spyOn(prisma.customer, "findMany");
+    const recipientReads = vi.spyOn(prisma, "$queryRaw");
+    const once = shareReads();
+    const phones = await Promise.all(segments.map(async (criteria) => (await resolveSegmentRecipients(shared, criteria, once)).map((row) => row.phone.slice(-1)).sort().join("")));
+    expect(phones).toEqual(["123", "1", "23", "1", "2"]);
+    expect([customerReads.mock.calls.length, recipientReads.mock.calls.length]).toEqual([2, 1]); // the customers and the opt-outs
+    vi.restoreAllMocks();
+  });
+});

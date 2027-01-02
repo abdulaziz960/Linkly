@@ -69,6 +69,16 @@ describe("table QR message", () => {
 });
 
 describe("automatic messages", () => {
+  it("counts a returning order once, by the same number in any format and within 30 days", async () => {
+    const { winbackReport } = await import("../lib/customer-care");
+    const { prisma } = await import("../lib/prisma");
+    for (const [phone, day] of [["966500000121", 20], ["966500000121", 10], ["966500000122", 50]] as const) {
+      await prisma.$executeRaw`INSERT INTO customer_care_sends (tenant_id, kind, phone, ref, ok, created_at) VALUES ('t-back', 'winback', ${phone}, ${String(day)}, 1, ${daysAgo(day)})`;
+    }
+    const orders = [["+966 500000121", 5, 80], ["966500000121", 25, 10], ["966500000122", 5, 70], ["966500000129", 5, 60]].map(([phone, day, total]) => ({ phone: String(phone), name: "", total: Number(total), at: daysAgo(Number(day)), items: [] }));
+    expect(await winbackReport("t-back", orders)).toEqual({ sent: 3, returned: 1, revenue: 80 });
+  });
+
   it("sends a personal win-back once, only to its owner, and counts the return", async () => {
     const { saveCareSettings, runCustomerCareFor, careCodeProblem, insightOrders, winbackReport } = await import("../lib/customer-care");
     await saveCareSettings("t-win", { winback: { enabled: true, percent: 15 } });

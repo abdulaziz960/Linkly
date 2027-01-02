@@ -1,8 +1,9 @@
 import { prisma } from "./prisma";
 import { engagementBucketFor, type EngagementBuckets } from "./campaign-engagement";
 import { loadOptOutMap, recipientUnsubscribed } from "./segments";
+import { normalizeWhatsAppPhone } from "./whatsapp-inbox";
 import { refundedMessagesByCampaign } from "./campaign-refunds";
-import { campaignCost, computeCampaignStats, effectiveMessageRate, type CampaignStats } from "./campaign-metrics";
+import { campaignCost, computeCampaignStats, effectiveMessageRate, STATUS_FAILED, STATUS_SENT, type CampaignStats } from "./campaign-metrics";
 
 /** What one message costs when the workspace has no completed top-up yet: the standard small-volume price. */
 export const DEFAULT_MESSAGE_RATE = 0.03;
@@ -20,10 +21,8 @@ export async function loadCampaignStats(tenantId: string, campaigns: Array<{ id:
   // "Read" rows (a read receipt or a click) are counted first and separately; every other count leaves them out,
   // the same order of checks the campaign report uses, so the numbers on both always agree.
   const unread = { readAt: "", clickedAt: "" };
-  const [statusGroups, failureGroups, deliveryFailureGroups, funnelRows, payments, optOutAtByPhone] = await Promise.all([
-    prisma.campaignRecipient.groupBy({ by: ["campaignId", "status"], where: { tenantId, ...unread }, _count: { _all: true } }),
-    prisma.campaignRecipient.groupBy({ by: ["campaignId", "error"], where: { tenantId, status: "فشل الإرسال", ...unread }, _count: { _all: true } }),
-    prisma.campaignRecipient.groupBy({ by: ["campaignId", "deliveryError"], where: { tenantId, status: "تم الإرسال", deliveryFailed: 1, ...unread }, _count: { _all: true } }),
+  const [groups, funnelRows, payments, optOutAtByPhone, refunded] = await Promise.all([
+    prisma.campaignRecipient.groupBy({ by: ["campaignId", "status", "error", "deliveryFailed", "deliveryError"], where: { tenantId, ...unread }, _count: { _all: true } }),
     prisma.$queryRaw<FunnelRow[]>`
       SELECT campaign_id,
         SUM(CASE WHEN read_at <> '' OR clicked_at <> '' THEN 1 ELSE 0 END) AS read_n,
@@ -40,7 +39,8 @@ export async function loadCampaignStats(tenantId: string, campaigns: Array<{ id:
       WHERE tenant_id = ${tenantId}
       GROUP BY campaign_id`,
     prisma.campaignPayment.findMany({ where: { tenantId }, select: { messages: true, amount: true, status: true } }),
-    loadOptOutMap(tenantId)
+    loadOptOutMap(tenantId),
+    refundedMessagesByCampaign(tenantId)
   ]);
 
   // Opt-outs attributed to a campaign: the customer left at/after that campaign's send. In the five states opting out wins,
@@ -48,9 +48,13 @@ export async function loadCampaignStats(tenantId: string, campaigns: Array<{ id:
   const unsubscribedByCampaign = new Map<string, number>();
   const leftBuckets = new Map<string, EngagementBuckets>();
   if (optOutAtByPhone.size) {
-    const sentRows = await prisma.campaignRecipient.findMany({ where: { tenantId, sentAt: { not: "" } }, select: { campaignId: true, phone: true, sentAt: true, status: true, readAt: true, clickedAt: true, repliedAt: true, deliveryFailed: true } });
-    for (const recipient of sentRows) {
-      if (!recipientUnsubscribed(optOutAtByPhone, recipient.phone, recipient.sentAt)) continue;
+    // The stored numbers are in any format, so they are compared after normalizing: only the numbers first, then the rows of those who left.
+    const numbers = await prisma.campaignRecipient.groupBy({ by: ["phone"], where: { tenantId, sentAt: { not: "" } } });
+    const left = numbers.map((row) => row.phone).filter((phone) => optOutAtByPhone.has(normalizeWhatsAppPhone(phone)));
+    // Unsent rows are skipped below, not here: with a "not" filter Prisma cannot split a list too long for one query, and fails.
+    const rows = await prisma.campaignRecipient.findMany({ where: { tenantId, phone: { in: left } }, select: { campaignId: true, phone: true, sentAt: true, status: true, readAt: true, clickedAt: true, repliedAt: true, deliveryFailed: true } });
+    for (const recipient of rows) {
+      if (!recipient.sentAt || !recipientUnsubscribed(optOutAtByPhone, recipient.phone, recipient.sentAt)) continue;
       unsubscribedByCampaign.set(recipient.campaignId, (unsubscribedByCampaign.get(recipient.campaignId) ?? 0) + 1);
       const was = engagementBucketFor(recipient);
       if (!was) continue;
@@ -61,16 +65,16 @@ export async function loadCampaignStats(tenantId: string, campaigns: Array<{ id:
   }
 
   const rate = effectiveMessageRate(payments, DEFAULT_MESSAGE_RATE);
-  const refunded = await refundedMessagesByCampaign(tenantId);
   const funnel = new Map(funnelRows.map((row) => [row.campaign_id, row]));
 
   for (const campaign of campaigns) {
     const row = funnel.get(campaign.id);
+    const mine = groups.filter((group) => group.campaignId === campaign.id);
     const stats = computeCampaignStats({
       total: campaign.total,
-      statusCounts: statusGroups.filter((group) => group.campaignId === campaign.id).map((group) => ({ status: group.status, count: group._count._all })),
-      failureErrors: failureGroups.filter((group) => group.campaignId === campaign.id).map((group) => ({ error: group.error, count: group._count._all })),
-      deliveryFailureErrors: deliveryFailureGroups.filter((group) => group.campaignId === campaign.id).map((group) => ({ error: group.deliveryError, count: group._count._all })),
+      statusCounts: mine.map((group) => ({ status: group.status, count: group._count._all })),
+      failureErrors: mine.filter((group) => group.status === STATUS_FAILED).map((group) => ({ error: group.error, count: group._count._all })),
+      deliveryFailureErrors: mine.filter((group) => group.status === STATUS_SENT && group.deliveryFailed === 1).map((group) => ({ error: group.deliveryError, count: group._count._all })),
       readCount: Number(row?.read_n ?? 0),
       deliveredCount: Number(row?.delivered_n ?? 0),
       deliveryFailedCount: Number(row?.failed_after_n ?? 0),

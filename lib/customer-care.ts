@@ -298,12 +298,19 @@ export async function ratingSummary(tenantId: string): Promise<{ count: number; 
 export async function winbackReport(tenantId: string, orders: InsightOrder[]): Promise<{ sent: number; returned: number; revenue: number }> {
   await ensureTables();
   const rows = await prisma.$queryRaw<Array<{ phone: string; created_at: string }>>`SELECT phone, created_at FROM customer_care_sends WHERE tenant_id = ${tenantId} AND kind = 'winback' AND ok = 1`;
+  const ordersByPhone = new Map<string, InsightOrder[]>();
+  for (const order of orders) {
+    const phone = order.phone.replace(/\D/g, "");
+    const list = ordersByPhone.get(phone);
+    if (list) list.push(order);
+    else ordersByPhone.set(phone, [order]);
+  }
   const back = new Set<string>();
   const counted = new Set<InsightOrder>();
   for (const row of rows) {
     const until = new Date(Date.parse(row.created_at) + 30 * 86_400_000).toISOString();
-    for (const order of orders) {
-      if (order.phone.replace(/\D/g, "") !== row.phone || order.at <= row.created_at || order.at > until) continue;
+    for (const order of ordersByPhone.get(row.phone) ?? []) {
+      if (order.at <= row.created_at || order.at > until) continue;
       back.add(row.phone);
       counted.add(order);
     }
