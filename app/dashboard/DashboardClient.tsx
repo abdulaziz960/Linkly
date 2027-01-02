@@ -136,6 +136,7 @@ const emptyConversation: Conversation = {
   messages: []
 };
 
+// Older versions stored the whole inbox under these keys: they are only cleared now, never written.
 const CONVERSATIONS_CACHE_KEY = "audiencew:dashboard-conversations";
 const CUSTOMERS_CACHE_KEY = "audiencew:dashboard-customers";
 const DASHBOARD_VIEW_KEY = "audiencew:dashboard-active-view";
@@ -174,16 +175,6 @@ function isViewKey(value: string | null): value is ViewKey {
 
 function isConversationChannel(value: string | null): value is ConversationChannel {
   return !!value && conversationChannels.includes(value as ConversationChannel);
-}
-
-function writeCachedList<T>(key: string, value: T[]) {
-  if (typeof window === "undefined") return;
-
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // The dashboard can keep working even if browser storage is unavailable.
-  }
 }
 
 // Last ETag + payload per endpoint, kept in memory only (never the browser disk
@@ -696,7 +687,6 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
         }
         seenInboundMessageIdsRef.current = inboundIds;
 
-        if (nextConversations !== lastConversationsRef.current) writeCachedList(CONVERSATIONS_CACHE_KEY, nextConversations);
         lastConversationsRef.current = nextConversations;
         setConversations(nextConversations);
         setActiveConversationId((currentId) =>
@@ -706,7 +696,6 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
         );
       }
       if (nextCustomers) {
-        writeCachedList(CUSTOMERS_CACHE_KEY, nextCustomers);
         setCustomers(nextCustomers);
       }
       if (nextEmployees?.length) setEmployees(nextEmployees);
@@ -870,14 +859,6 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
   }, []);
 
   useEffect(() => {
-    writeCachedList(CONVERSATIONS_CACHE_KEY, conversations);
-  }, [conversations]);
-
-  useEffect(() => {
-    writeCachedList(CUSTOMERS_CACHE_KEY, customers);
-  }, [customers]);
-
-  useEffect(() => {
     if (restoredNavigationRef.current || typeof window === "undefined") return;
     // Non-owner accounts start with fallbackEmployee's empty permissions
     // (see currentEmployee above) until /api/employees resolves, so
@@ -1037,7 +1018,6 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
         conversation.id === nextConversation.id ? nextConversation : conversation
       );
 
-      writeCachedList(CONVERSATIONS_CACHE_KEY, nextConversations);
       return nextConversations;
     });
   }
@@ -1105,7 +1085,6 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
           ? current.map((item) => (item.id === payload.data?.id ? payload.data as Conversation : item))
           : [payload.data as Conversation, ...current];
 
-        writeCachedList(CONVERSATIONS_CACHE_KEY, nextConversations);
         return nextConversations;
       });
     }
@@ -1164,7 +1143,6 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
         ? current.map((item) => (item.id === conversation.id ? conversation : item))
         : [conversation, ...current];
 
-      writeCachedList(CONVERSATIONS_CACHE_KEY, nextConversations);
       return nextConversations;
     });
 
@@ -1373,7 +1351,6 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
     if (deleted.length) {
       setConversations((current) => {
         const nextConversations = current.filter((conversation) => !deleted.includes(conversation.id));
-        writeCachedList(CONVERSATIONS_CACHE_KEY, nextConversations);
         return nextConversations;
       });
       if (deleted.includes(activeConversationId)) {
@@ -1408,7 +1385,6 @@ export default function DashboardClient({ initialUser, subscription, invoices, c
 
     setConversations((current) => {
       const nextConversations = current.filter((conversation) => conversation.id !== deletedConversationId);
-      writeCachedList(CONVERSATIONS_CACHE_KEY, nextConversations);
       return nextConversations;
     });
     setActiveConversationId("");

@@ -53,14 +53,19 @@ export function formatFullDateTime(date: Date, lang: "ar" | "en" = "ar") {
   }).format(date);
 }
 
+// Built once: creating a formatter costs far more than using it, and an open chat asks for both on every message.
+const dayKeyFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", year: "numeric", month: "2-digit", day: "2-digit" });
+const dayLabelFormat = (locale: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Riyadh", numberingSystem: "latn", calendar: "gregory" });
+const dayLabelFormats = { ar: dayLabelFormat("ar-SA-u-ca-gregory-nu-latn"), en: dayLabelFormat("en-GB") };
+
 /** The Riyadh calendar day of a moment, "2026-10-26": messages of one day share it. */
 export function riyadhDayKey(date: Date) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  return dayKeyFormat.format(date);
 }
 
 /** The chip above a day's messages: "اليوم – 26 أكتوبر 2026", "أمس – ..." or just the date. */
 export function messageDayLabel(date: Date, lang: "ar" | "en" = "ar", now = Date.now()) {
-  const text = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Riyadh", numberingSystem: "latn", calendar: "gregory" }).format(date);
+  const text = dayLabelFormats[lang].format(date);
   const key = riyadhDayKey(date);
   if (key === riyadhDayKey(new Date(now))) return `${lang === "en" ? "Today" : "اليوم"} – ${text}`;
   if (key === riyadhDayKey(new Date(now - 86_400_000))) return `${lang === "en" ? "Yesterday" : "أمس"} – ${text}`;
