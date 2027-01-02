@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../lib/auth";
 import { getEmployeeForUser, getVisibleAssigneeNames } from "../../../../lib/permissions-server";
 import { inboxFingerprint } from "../../../../lib/conversations-version";
+import { cachedFor, SHORT_CACHE_TTL_MS } from "../../../../lib/short-cache";
 import { processDueAutomations } from "../../../../lib/automation-engine";
 
 export const runtime = "nodejs";
@@ -20,6 +21,8 @@ export const runtime = "nodejs";
 // AUTOMATION_TICK_MS per workspace, however many tabs are open.
 const AUTOMATION_TICK_MS = 5000;
 const lastAutomationTick = new Map<string, number>();
+// How far back a conversation's last activity may be for its messages to be counted on every check (see inboxFingerprint).
+const ACTIVE_DAYS = 7;
 
 export async function GET(_request: NextRequest) {
   const user = await getCurrentUser();
@@ -31,6 +34,11 @@ export async function GET(_request: NextRequest) {
 
   const employee = await getEmployeeForUser(user);
   const assigneeNames = await getVisibleAssigneeNames(user, employee);
-  const version = await inboxFingerprint(user.tenantId, assigneeNames);
+  // A date, not a time: the value may only move at midnight on its own, not on every check.
+  const activeSince = new Date(Date.now() - ACTIVE_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  // Tabs that see the same conversations (same workspace, same assignees) share one answer for a few seconds.
+  const version = await cachedFor(`inbox-version:${JSON.stringify([user.tenantId, assigneeNames && [...assigneeNames].sort()])}`, SHORT_CACHE_TTL_MS, () =>
+    inboxFingerprint(user.tenantId, assigneeNames, activeSince)
+  );
   return NextResponse.json({ ok: true, version }, { headers: { "Cache-Control": "private, no-store" } });
 }

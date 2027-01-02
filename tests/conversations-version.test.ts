@@ -6,8 +6,10 @@ import { NextRequest } from "next/server";
 const testDbPath = join(process.cwd(), "tests", ".tmp-conversations-version.db");
 const tenantId = "tenant-conv-version";
 let signedIn = true;
-vi.mock("../lib/auth", () => ({ getCurrentUser: vi.fn(async () => (signedIn ? { id: "u1", name: "Owner", email: "owner@version.test", role: "مالك الحساب", tenantId } : null)) }));
-vi.mock("../lib/permissions-server", () => ({ getEmployeeForUser: vi.fn(async () => null), getVisibleAssigneeNames: vi.fn(async () => undefined) }));
+let signedInTenant = tenantId;
+let visibleNames: string[] | undefined;
+vi.mock("../lib/auth", () => ({ getCurrentUser: vi.fn(async () => (signedIn ? { id: "u1", name: "Owner", email: "owner@version.test", role: "مالك الحساب", tenantId: signedInTenant } : null)) }));
+vi.mock("../lib/permissions-server", () => ({ getEmployeeForUser: vi.fn(async () => null), getVisibleAssigneeNames: vi.fn(async () => visibleNames) }));
 vi.setConfig({ testTimeout: 120_000 });
 
 beforeAll(() => {
@@ -98,5 +100,94 @@ describe("GET /api/conversations/version", () => {
     await prisma.conversationTag.create({ data: { conversationId: "conv-v", tagName: "عاجل" } });
     const afterTag = await fetchInbox();
     expect(await afterTag.text()).toContain("عاجل");
+  });
+});
+
+describe("what the live check sees, in a recent conversation and in a quiet one", () => {
+  const tenant = "tenant-version-matrix";
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+
+  it.each([["recent", 1], ["quiet", 200]] as const)("%s conversation", async (kind, age) => {
+    const { prisma } = await import("../lib/prisma");
+    const { inboxFingerprint } = await import("../lib/conversations-version");
+    const conversationId = `conv-${kind}`;
+    const customer = { name: "عميل", initial: "ع", tenantId: tenant };
+    // The merge below moves the conversation to a second customer with the same name and phone.
+    await prisma.customer.createMany({ data: [{ ...customer, id: `cust-${kind}`, phone: `96650${age}` }, { ...customer, id: `twin-${kind}`, phone: `96650${age}` }] });
+    await prisma.conversation.create({ data: { id: conversationId, customerId: `cust-${kind}`, channel: "whatsapp", lastMessage: "hi", status: "assigned", assignee: "سارة", tenantId: tenant, lastActivityAt: daysAgo(age) } });
+    const message = (id: string, createdAt: string, direction = "in") => ({ data: { id: `${kind}-${id}`, conversationId, direction, text: "hi", time: "10:00", createdAt } });
+    await prisma.message.create(message("m1", daysAgo(age), "out"));
+    await prisma.conversationTag.create({ data: { conversationId, tagName: "مهم" } });
+
+    const where = { id: conversationId };
+    const m1 = { id: `${kind}-m1` };
+    const values = async () => [await inboxFingerprint(tenant, undefined, daysAgo(7).slice(0, 10)), await inboxFingerprint(tenant, undefined)];
+    /** Whether [the live check, the complete fingerprint the inbox request uses] moved. */
+    const moves = async (change: () => Promise<unknown>) => {
+      const before = await values();
+      expect(await values()).toEqual(before);
+      await change();
+      const after = await values();
+      return [before[0] !== after[0], before[1] !== after[1]];
+    };
+    const always = [true, true];
+    // Changes to a message alone: the 30-second refresh brings those of a quiet conversation.
+    const messageOnly = [kind === "recent", true];
+
+    for (const deliveryStatus of ["sent", "delivered", "read"]) expect(await moves(() => prisma.message.update({ where: m1, data: { deliveryStatus } })), deliveryStatus).toEqual(messageOnly);
+    expect(await moves(() => prisma.message.update({ where: m1, data: { transcript: "نص" } })), "transcript").toEqual(messageOnly);
+    expect(await moves(() => prisma.message.update({ where: m1, data: { attachmentType: "image" } })), "attachment").toEqual(messageOnly);
+    expect(await moves(() => prisma.message.create(message("note", new Date().toISOString(), "note"))), "system note").toEqual(messageOnly);
+    expect(await moves(() => prisma.message.delete({ where: { id: `${kind}-note` } })), "message deleted").toEqual(messageOnly);
+
+    expect(await moves(async () => {
+      await prisma.conversationTag.deleteMany({ where: { conversationId } });
+      await prisma.conversationTag.create({ data: { conversationId, tagName: "عاجل" } });
+    }), "tag swap").toEqual(always);
+    for (const data of [{ assignee: "خالد" }, { status: "closed" }, { pipelineStage: "تم البيع" }, { dealValue: 10.5 }, { lastMessage: "تم حذف هذه الرسالة" }]) expect(await moves(() => prisma.conversation.update({ where, data })), JSON.stringify(data)).toEqual(always);
+    expect(await moves(() => prisma.conversation.update({ where, data: { customerId: `twin-${kind}` } })), "merge").toEqual(always);
+    expect(await moves(() => prisma.customer.update({ where: { id: `twin-${kind}` }, data: { name: "اسم جديد" } })), "rename").toEqual(always);
+
+    // Real messages, in or out, move last_activity_at with them, which also brings a quiet conversation back.
+    for (const direction of ["in", "out"]) {
+      const at = new Date().toISOString();
+      await prisma.conversation.update({ where, data: { lastActivityAt: daysAgo(age) } });
+      expect(await moves(() => prisma.$transaction([prisma.message.create(message(direction, at, direction)), prisma.conversation.update({ where, data: { lastActivityAt: at } })])), direction).toEqual(always);
+    }
+    expect(await moves(() => prisma.message.update({ where: { id: `${kind}-out` }, data: { deliveryStatus: "read" } })), "receipt of the new message").toEqual(always);
+
+    expect(await moves(async () => {
+      await prisma.message.deleteMany({ where: { conversationId } });
+      await prisma.conversationTag.deleteMany({ where: { conversationId } });
+      await prisma.conversation.delete({ where });
+    }), "conversation deleted").toEqual(always);
+  });
+
+  it("shares an answer only between tabs that see the same conversations", async () => {
+    const { prisma } = await import("../lib/prisma");
+    vi.stubEnv("SHORT_CACHE_FORCE", "1");
+    try {
+      const add = (id: string, tenantId: string, assignee: string) => prisma.customer.create({ data: { id, name: id, phone: id, initial: "ع", tenantId, conversations: { create: { id, channel: "whatsapp", lastMessage: "hi", status: "assigned", assignee, tenantId } } } });
+      await add("scope-a1", "tenant-scope-a", "سارة");
+      await add("scope-a2", "tenant-scope-a", "خالد");
+      await add("scope-b1", "tenant-scope-b", "سارة");
+      const as = async (tenantId: string, names?: string[]) => {
+        signedInTenant = tenantId;
+        visibleNames = names;
+        return (await version()).version;
+      };
+      const seen = [await as("tenant-scope-a"), await as("tenant-scope-a", ["سارة"]), await as("tenant-scope-a", ["خالد"]), await as("tenant-scope-b", ["سارة"])];
+      expect(new Set(seen).size).toBe(4);
+
+      // Within the few shared seconds another tab of the same scope gets the same answer; no other scope does.
+      const both = await as("tenant-scope-a", ["سارة", "خالد"]);
+      await prisma.conversation.update({ where: { id: "scope-a1" }, data: { status: "closed" } });
+      expect(await as("tenant-scope-a", ["خالد", "سارة"])).toBe(both);
+      expect(await as("tenant-scope-a", ["سارة", "منى"])).not.toBe(seen[1]);
+    } finally {
+      vi.stubEnv("SHORT_CACHE_FORCE", "");
+      signedInTenant = tenantId;
+      visibleNames = undefined;
+    }
   });
 });
