@@ -326,6 +326,8 @@ model CampaignRecipient {
   @@index([tenantId, status])
   @@index([campaignId, status])
   @@index([trackingCode])
+  @@index([messageId])
+  @@index([tenantId, phone])
   @@map("campaign_recipients")
 }
 
